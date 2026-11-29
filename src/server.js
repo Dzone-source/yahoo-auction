@@ -118,7 +118,7 @@ export function createApp() {
       const q = String(one(req.query.q) ?? '');
       const [page, sort, condition, type, min, max, category] = ['page', 'sort', 'condition', 'type', 'min', 'max', 'category']
         .map((k) => one(req.query[k]));
-      const wantTranslate = req.query.translate !== '0';
+      const wantTranslate = req.query.translate === '1'; // mặc định không dịch: trình duyệt của khách tự dịch bằng Google
 
       // Người dùng dán link/mã sản phẩm vào ô tìm kiếm -> chuyển thẳng tới trang sản phẩm.
       const directId = /auction\/|aID=/i.test(q) || /^[a-z]?\d{9,11}$/i.test(q.trim()) ? yahoo.parseAuctionId(q) : null;
@@ -186,7 +186,7 @@ export function createApp() {
       item.vi = null;
       item.translation = null;
 
-      if (req.query.translate !== '0') {
+      if (req.query.translate === '1') {
         const fields = [
           item.title,
           item.productName || '',

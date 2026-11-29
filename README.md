@@ -36,7 +36,7 @@ vẫn dùng được bằng địa chỉ IP: chỉ cần bỏ qua bước 5 và 
 **Mục lục:** [1. Chuẩn bị](#1-chuẩn-bị) · [2. Đăng nhập VPS](#2-đăng-nhập-vps) ·
 [3. Cập nhật hệ thống](#3-cập-nhật-hệ-thống-và-cài-công-cụ-cơ-bản) · [4. Tường lửa](#4-mở-tường-lửa) ·
 [5. Tên miền](#5-trỏ-tên-miền-về-vps-nếu-có) · [6. Tải mã nguồn](#6-tải-mã-nguồn) ·
-[7. Cài đặt](#7-cài-đặt-và-chạy) · [8. Kiểm tra](#8-kiểm-tra) · [9. Key dịch](#9-cấu-hình-dịch-ổn-định-khuyên-làm) ·
+[7. Cài đặt](#7-cài-đặt-và-chạy) · [8. Kiểm tra](#8-kiểm-tra) · [9. Dịch tiếng Việt](#9-dịch-tiếng-việt-không-cần-cấu-hình) ·
 [10. Trang quản trị](#10-đăng-nhập-trang-quản-trị) · [11. Vận hành & sao lưu](#11-vận-hành-hằng-ngày) ·
 [12. Cập nhật từ GitHub](#12-cập-nhật-khi-có-code-mới-trên-github) · [13. Sự cố](#13-xử-lý-sự-cố-thường-gặp)
 
@@ -233,10 +233,21 @@ Kết quả đúng là `{"ok":true}` (nghĩa là website chạy và kết nối 
 
 Thử tìm một từ khóa (ví dụ `ポケモンカード`) và mở một sản phẩm để chắc chắn VPS lấy được dữ liệu từ Yahoo.
 
-### 9. Cấu hình dịch ổn định (khuyên làm)
+### 9. Dịch tiếng Việt (không cần cấu hình)
 
-Không có key, website dùng Google Dịch miễn phí. Cách này **thường bị Google chặn trên IP của VPS**, khi đó tiêu đề
-và mô tả sẽ hiện nguyên tiếng Nhật. Để dịch ổn định, hãy dùng **Google Cloud Translation API**:
+Website dịch bằng **Google Dịch chạy trên trình duyệt của khách**, nên không bị Google chặn như khi máy chủ (VPS) tự
+gọi Google:
+
+- **Nút nổi "Dịch trang"** ở góc dưới bên phải. Bật thì mọi chữ tiếng Nhật trên trang (tiêu đề, danh mục, thông tin
+  sản phẩm, mô tả…) được dịch sang tiếng Việt; bấm **"Bản gốc"** để xem lại tiếng Nhật. Lựa chọn được nhớ trên trình
+  duyệt của khách (mặc định bật). Bản dịch được lưu tạm trên trình duyệt nên mở lại trang không phải dịch lại.
+- Nếu Google từ chối (khách mạng yếu hoặc gửi quá nhiều), nút chuyển màu cam **"Dịch lỗi – thử lại"**; trang vẫn
+  hiện bản gốc.
+- Ô **"Dịch từ khóa sang tiếng Nhật"** cạnh ô tìm kiếm cũng dịch trên trình duyệt của khách.
+
+**Không bắt buộc:** máy chủ vẫn dùng dịch vụ dịch riêng cho hai việc nhỏ: dự phòng khi trình duyệt không dịch được từ
+khóa, và lưu tên tiếng Việt của sản phẩm trong đơn đặt giá. Muốn hai việc này luôn chạy được thì cấu hình **Google
+Cloud Translation API**:
 
 1. Vào <https://console.cloud.google.com/>, đăng nhập và tạo một Project mới.
 2. Bật thanh toán (Billing) cho project. Google có hạn mức miễn phí hằng tháng cho Translation; xem mức hiện tại
@@ -651,17 +662,17 @@ TEST_DATABASE_URL=mysql://test:testpw@127.0.0.1:3306/yahoo_test npm test
 
 ### Về dịch tự động
 
-Mặc định (không cần key) website dùng endpoint công khai miễn phí của Google Translate. Endpoint này **không chính
-thức**: Google có thể tạm chặn khi có nhiều yêu cầu, đặc biệt từ IP của máy chủ thuê (VPS/cloud). Khi đó trang vẫn
-hiển thị bản gốc tiếng Nhật, kèm nút "Thử dịch lại" và liên kết mở bằng Google Dịch.
+Trang được dịch bằng Google Dịch **trên trình duyệt của khách** (nút nổi "Dịch trang", xem mục 9). Máy chủ
+không dịch tiêu đề/mô tả nữa (API vẫn nhận `translate=1` nếu cần). Endpoint Google dùng ở đây là endpoint công khai
+**không chính thức**; nếu Google từ chối thì trang hiện bản gốc tiếng Nhật kèm nút thử lại.
 
 **Dịch từ khóa tìm kiếm** (ô "Dịch từ khóa sang tiếng Nhật") được dịch ngay trên **trình duyệt của khách** bằng
 Google Dịch (dùng IP của khách nên không bị chặn như IP máy chủ), rồi gửi từ khóa tiếng Nhật về website để tìm. Trang
 kết quả hiện ô "Tìm bằng tiếng Nhật" để khách sửa lại từ khóa nếu bản dịch chưa đúng. Nếu trình duyệt không gọi được
 Google, máy chủ sẽ tự thử dịch như trước.
 
-Để chạy ổn định (nhất là khi đưa lên máy chủ), nên đặt `GOOGLE_API_KEY` (Google Cloud Translation) hoặc
-`DEEPL_API_KEY`, ví dụ:
+Dịch vụ dịch phía máy chủ (dự phòng dịch từ khóa, tên sản phẩm trong đơn) có thể dùng `GOOGLE_API_KEY` (Google Cloud
+Translation) hoặc `DEEPL_API_KEY`, ví dụ:
 
 ```bash
 GOOGLE_API_KEY=xxxx npm start

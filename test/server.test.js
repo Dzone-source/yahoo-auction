@@ -49,7 +49,7 @@ after(async () => {
 });
 
 test('GET /api/search trả về sản phẩm có tiêu đề đã dịch', async () => {
-  const r = await realFetch(`${base}/api/search?q=nintendo`);
+  const r = await realFetch(`${base}/api/search?q=nintendo&translate=1`);
   assert.equal(r.status, 200);
   const data = await r.json();
   assert.equal(data.items.length, 5);
@@ -58,6 +58,14 @@ test('GET /api/search trả về sản phẩm có tiêu đề đã dịch', asyn
   }
   assert.equal(data.translation.provider, 'google');
   assert.ok(data.categories[0].nameVi.startsWith('VI:'));
+});
+
+test('GET /api/search mặc định không dịch trên máy chủ (trình duyệt tự dịch)', async () => {
+  calls.length = 0;
+  const data = await (await realFetch(`${base}/api/search?q=nintendo`)).json();
+  assert.equal(data.items.length, 5);
+  assert.ok(data.items.every((it) => it.titleVi === null));
+  assert.ok(!calls.some((u) => u.startsWith('https://translate.googleapis.com/')));
 });
 
 test('GET /api/search với qja (từ khóa tiếng Nhật do trình duyệt dịch sẵn) -> tìm bằng qja, không gọi dịch từ khóa', async () => {
@@ -78,7 +86,7 @@ test('GET /api/search với link Yahoo -> chuyển hướng tới trang sản ph
 });
 
 test('GET /api/item/:id trả về ảnh và mô tả đã dịch', async () => {
-  const r = await realFetch(`${base}/api/item/u1253589055`);
+  const r = await realFetch(`${base}/api/item/u1253589055?translate=1`);
   assert.equal(r.status, 200);
   const it = await r.json();
   assert.ok(it.images.length >= 5);

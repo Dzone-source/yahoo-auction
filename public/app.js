@@ -24,8 +24,6 @@ const store = {
 };
 
 const settings = {
-  showOriginal: store.get('showOriginal', true),
-  autoTranslate: store.get('autoTranslate', true),
   qvi: store.get('qvi', false),
 };
 let serverConfig = { jpyToVnd: 170, translateProviders: [], allowRegistration: true, requireLogin: false };
@@ -333,7 +331,6 @@ async function renderSearch(params) {
         Array.from({ length: 8 }, () => h('div', { class: 'skeleton sk-card', style: viewMode() === 'list' ? 'height:120px;border-radius:0' : '' }))))));
 
   const apiParams = new URLSearchParams(params);
-  if (!settings.autoTranslate) apiParams.set('translate', '0');
   let data;
   try {
     data = await api(`/api/search?${apiParams}`);
@@ -363,7 +360,7 @@ async function renderSearch(params) {
   // --- Cột bộ lọc ---
   const optionList = (key, options) => h('ul', { class: 'filter-list' }, options.map(([value, label]) =>
     h('li', {}, h('a', { href: setParam(key, value), 'data-link': true, class: (params.get(key) || '') === value ? 'active' : null }, label))));
-  const curCatName = data.currentCategory?.nameVi || data.currentCategory?.name;
+  const curCatName = data.currentCategory?.name;
   const minIn = h('input', { type: 'number', min: 0, inputmode: 'numeric', placeholder: 'Từ ¥', value: params.get('min') || '', 'aria-label': 'Giá từ (¥)' });
   const maxIn = h('input', { type: 'number', min: 0, inputmode: 'numeric', placeholder: 'Đến ¥', value: params.get('max') || '', 'aria-label': 'Giá đến (¥)' });
 
@@ -378,7 +375,7 @@ async function renderSearch(params) {
         category && curCatName ? h('li', {}, h('a', { class: 'active', href: `/search?${params}`, 'data-link': true }, curCatName)) : null,
         data.categories.map((c) => h('li', {},
           h('a', { href: setParam('category', c.id), 'data-link': true, title: c.name },
-            h('span', {}, c.nameVi || c.name), c.count ? h('span', { class: 'count' }, fmtCount(c.count)) : null))))),
+            h('span', {}, c.name), c.count ? h('span', { class: 'count' }, fmtCount(c.count)) : null))))),
     h('div', { class: 'filter' }, h('h3', {}, 'Tình trạng'),
       optionList('condition', [['', 'Tất cả'], ['new', 'Hàng mới / chưa dùng'], ['used', 'Đã qua sử dụng']])),
     h('div', { class: 'filter' }, h('h3', {}, 'Hình thức bán'),
@@ -457,10 +454,7 @@ async function renderSearch(params) {
     ? h('div', { class: 'notice' }, 'Không dịch được từ khóa sang tiếng Nhật lúc này, đang tìm bằng từ khóa gốc.')
     : null;
 
-  const notice = data.translation?.error
-    ? h('div', { class: 'notice' }, 'Không dịch được tiêu đề lúc này (', data.translation.error, '). Đang hiển thị bản gốc tiếng Nhật. ',
-        h('a', { href: location.href, onclick: (e) => { e.preventDefault(); route(); } }, 'Thử dịch lại'))
-    : null;
+  const notice = null;
 
   setChildren(app, h('div', { class: 'results' },
     sidebar,
@@ -516,13 +510,11 @@ function cardShip(it) {
 
 function productCard(it) {
   const left = timeLeftShort(it.endTime);
-  const title = it.titleVi || it.title;
-  const showOrig = settings.showOriginal && it.titleVi && it.titleVi !== it.title;
+  const title = it.title;
   return h('a', { class: 'card', href: `/item/${it.id}`, 'data-link': true, title: it.title },
     h('div', { class: 'card-img' }, it.image ? img(it.image) : null, h('div', { class: 'badges' }, cardBadges(it))),
     h('div', { class: 'card-body' },
       h('div', { class: 'card-title' }, title),
-      showOrig ? h('div', { class: 'card-orig', lang: 'ja' }, it.title) : null,
       h('div', { class: 'card-price' },
         h('span', { class: 'lbl' }, it.isFixedPrice ? 'Giá' : 'Hiện tại'),
         h('span', { class: 'price' }, yen(it.price)),
@@ -547,7 +539,7 @@ async function renderItem(id) {
   );
   let item;
   try {
-    item = await api(`/api/item/${encodeURIComponent(id)}${settings.autoTranslate ? '' : '?translate=0'}`);
+    item = await api(`/api/item/${encodeURIComponent(id)}`);
   } catch (err) {
     if (seq === itemSeq) renderError(err.message, id, err.status);
     return;
@@ -644,7 +636,7 @@ async function renderItem(id) {
   renderDesc(modes[0][0]);
 
   const descSection = h('div', {},
-    h('div', { class: 'lang-switch', role: 'group', 'aria-label': 'Ngôn ngữ mô tả' }, modeBtns),
+    modeBtns.length > 1 ? h('div', { class: 'lang-switch', role: 'group', 'aria-label': 'Ngôn ngữ mô tả' }, modeBtns) : null,
     descBody,
     item.descriptionImages.length
       ? h('div', { class: 'desc-images' }, item.descriptionImages.map((u) => img(u, { onclick: () => openLightbox(allImages, allImages.indexOf(u)) })))
@@ -658,7 +650,7 @@ async function renderItem(id) {
       setChildren(secBody, content);
     } }, label));
 
-  const translateNotice = item.translation?.error || (!descTranslated && item.descriptionText && settings.autoTranslate)
+  const translateNotice = item.translation?.error
     ? h('div', { class: 'notice' },
         descTranslated && vi.title ? 'Một vài mục chưa dịch được' : 'Không dịch tự động được',
         ' (', item.translation?.error || 'lỗi dịch vụ dịch', '). ',
@@ -1343,24 +1335,6 @@ async function copyText(text, btn) {
   }
 }
 
-// Hộp thoại cài đặt
-const dlg = document.getElementById('settings');
-const showOrigIn = document.getElementById('show-original');
-const autoTrIn = document.getElementById('auto-translate');
-function openSettings() {
-  document.getElementById('rate-info').textContent = `${rate().toLocaleString('vi-VN')} ₫ / 1 ¥${serverConfig.jpyToVndUpdatedAt ? ` · cập nhật ${new Date(serverConfig.jpyToVndUpdatedAt).toLocaleString('vi-VN')}` : ''}`;
-  showOrigIn.checked = settings.showOriginal;
-  autoTrIn.checked = settings.autoTranslate;
-  document.getElementById('provider-info').textContent = `Dịch vụ dịch trên máy chủ: ${serverConfig.translateProviders.join(' → ') || 'không có'}.`;
-  dlg.showModal();
-}
-dlg.addEventListener('close', () => {
-  if (dlg.returnValue !== 'save') return;
-  store.set('showOriginal', (settings.showOriginal = showOrigIn.checked));
-  store.set('autoTranslate', (settings.autoTranslate = autoTrIn.checked));
-  route();
-});
-
 async function loadConfig() {
   try {
     serverConfig = await api('/api/config');
@@ -1522,7 +1496,6 @@ function renderUserMenu() {
   const loginHref = onAuthPage ? '/login' : `/login?next=${here}`;
   const registerHref = onAuthPage ? '/register' : `/register?next=${here}`;
   const bar = document.getElementById('hdr-actions');
-  const settingsBtn = hbtn({ icon: '⚙', label: 'Cài đặt', onclick: openSettings, cls: 'hb-settings' });
   bar.classList.toggle('logged', !!currentUser);
   if (currentUser) {
     setChildren(bar,
@@ -1531,13 +1504,11 @@ function renderUserMenu() {
       currentUser.role === 'admin' ? hbtn({ icon: '🛠', label: 'Quản trị', href: '/admin', link: false }) : null,
       currentUser.tier ? tierButton(currentUser.tier) : null,
       hbtn({ icon: '👤', label: 'Tài khoản', href: '/account', title: `${currentUser.name} (${currentUser.email})` }),
-      settingsBtn,
       hbtn({ icon: '⎋', label: 'Thoát', onclick: logout, title: 'Đăng xuất', cls: 'hb-logout' }));
   } else {
     setChildren(bar,
       hbtn({ icon: '👤', label: 'Đăng nhập', href: loginHref, cls: 'hb-primary' }),
-      serverConfig.allowRegistration ? hbtn({ icon: '✚', label: 'Đăng ký', href: registerHref }) : null,
-      settingsBtn);
+      serverConfig.allowRegistration ? hbtn({ icon: '✚', label: 'Đăng ký', href: registerHref }) : null);
   }
 }
 
@@ -1733,9 +1704,211 @@ function renderAccount() {
     h('section', { class: 'panel' }, h('h2', {}, 'Thông tin'), profile),
     h('section', { class: 'panel' }, h('h2', {}, 'Đổi mật khẩu'), pw),
     h('div', { style: 'margin-top:12px;display:flex;gap:8px;justify-content:center' },
-      h('button', { class: 'btn', type: 'button', onclick: openSettings }, '⚙ Cài đặt hiển thị'),
       h('button', { class: 'btn', type: 'button', onclick: logout }, 'Đăng xuất'))));
   if (location.hash === '#tier') document.getElementById('tier')?.scrollIntoView({ block: 'start' });
 }
+
+// ---- Dịch trang bằng Google Dịch ngay trên trình duyệt của khách -------------------------
+// Nút nổi "Dịch": bật thì mọi chữ tiếng Nhật trên trang (tiêu đề, danh mục, thông tin, mô tả…) được dịch sang
+// tiếng Việt; tắt thì trả lại bản gốc. Gọi Google bằng IP của khách nên không bị chặn như máy chủ.
+// Bỏ qua phần tử có class "notranslate" hoặc translate="no".
+const pageTr = (() => {
+  const JA_RE = /[぀-ヿ㐀-鿿ｦ-ﾟ]/;
+  const MAX_BATCH = 1800; // ký tự mỗi yêu cầu
+  const CACHE_KEY = 'trCache';
+  const cache = new Map(Object.entries(store.get(CACHE_KEY, {})));
+  const done = new Map(); // text node -> { orig, vi }
+  let on = store.get('pageTranslate', true);
+  let busy = 0;
+  let failed = false;
+  let timer = null;
+  let saveTimer = null;
+  const root = document.getElementById('app');
+  const fab = document.createElement('button');
+  fab.type = 'button';
+  fab.className = 'fab-tr notranslate';
+  fab.setAttribute('translate', 'no');
+
+  function paint() {
+    fab.classList.toggle('on', on);
+    fab.classList.toggle('busy', on && busy > 0);
+    fab.classList.toggle('err', on && failed);
+    const label = !on ? 'Dịch trang' : failed ? 'Dịch lỗi – thử lại' : busy ? 'Đang dịch…' : 'Bản gốc';
+    fab.innerHTML = '';
+    fab.append(h('span', { class: 'fab-ico', 'aria-hidden': 'true' }, on && !failed ? 'あ' : '文A'), h('span', {}, label));
+    fab.title = on
+      ? 'Đang hiển thị bản dịch tiếng Việt (Google Dịch). Bấm để xem bản gốc tiếng Nhật.'
+      : 'Đang hiển thị bản gốc tiếng Nhật. Bấm để dịch trang sang tiếng Việt bằng Google Dịch.';
+    fab.setAttribute('aria-pressed', String(on));
+  }
+
+  function saveCache() {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => {
+      // Chỉ lưu chuỗi ngắn, tối đa 3000 mục gần nhất.
+      const entries = [...cache].filter(([k]) => k.length <= 300).slice(-3000);
+      store.set(CACHE_KEY, Object.fromEntries(entries));
+    }, 1000);
+  }
+
+  function skip(el) {
+    for (let e = el; e && e !== root; e = e.parentElement) {
+      if (e.classList?.contains('notranslate') || e.getAttribute?.('translate') === 'no') return true;
+      if (['SCRIPT', 'STYLE', 'TEXTAREA', 'INPUT', 'SELECT', 'OPTION', 'NOSCRIPT'].includes(e.tagName)) return true;
+    }
+    return false;
+  }
+
+  // Các text node cần dịch (chưa dịch hoặc bị thay nội dung).
+  function pendingNodes() {
+    const out = [];
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      const v = n.nodeValue;
+      const rec = done.get(n);
+      if (rec && v === rec.vi) continue;
+      if (!JA_RE.test(v) || skip(n.parentElement)) continue;
+      out.push(n);
+    }
+    return out;
+  }
+
+  // Văn bản -> các dòng (mỗi dòng là một đơn vị dịch).
+  const linesOf = (text) => text.split('\n').map((l) => l.trim()).filter((l) => JA_RE.test(l));
+
+  function translatedText(orig) {
+    return orig.split('\n').map((line) => {
+      const t = line.trim();
+      if (!t || !JA_RE.test(t)) return line;
+      const vi = cache.get(t);
+      if (vi === undefined) return null;
+      return line.replace(t, vi);
+    });
+  }
+
+  function apply(nodes) {
+    for (const n of nodes) {
+      if (!n.isConnected) continue;
+      const rec = done.get(n);
+      const orig = rec && n.nodeValue === rec.vi ? rec.orig : n.nodeValue;
+      const parts = translatedText(orig);
+      if (parts.includes(null)) continue;
+      const vi = parts.join('\n');
+      done.set(n, { orig, vi });
+      n.nodeValue = vi;
+    }
+  }
+
+  async function google(lines) {
+    const url = 'https://translate.googleapis.com/translate_a/single?' +
+      new URLSearchParams({ client: 'gtx', sl: 'ja', tl: 'vi', dt: 't', ie: 'UTF-8', oe: 'UTF-8' });
+    const res = await fetch(url, {
+      method: 'POST',
+      body: new URLSearchParams({ q: lines.join('\n') }),
+      credentials: 'omit',
+      referrerPolicy: 'no-referrer',
+      signal: AbortSignal.timeout(15000),
+    });
+    if (!res.ok) throw new Error(`Google HTTP ${res.status}`);
+    const data = await res.json();
+    if (!Array.isArray(data?.[0])) throw new Error('Phản hồi Google không hợp lệ');
+    return data[0].map((seg) => (Array.isArray(seg) ? seg[0] ?? '' : '')).join('').split('\n').map((x) => x.trim());
+  }
+
+  async function translateLines(lines) {
+    // Gom thành nhiều yêu cầu, mỗi yêu cầu tối đa MAX_BATCH ký tự.
+    const batches = [];
+    let cur = [];
+    let len = 0;
+    for (const l of lines) {
+      if (cur.length && len + l.length > MAX_BATCH) {
+        batches.push(cur);
+        cur = [];
+        len = 0;
+      }
+      cur.push(l.slice(0, 4500));
+      len += l.length + 1;
+    }
+    if (cur.length) batches.push(cur);
+    const run = async (batch) => {
+      let out = await google(batch);
+      if (out.length !== batch.length) {
+        // Google gộp/tách dòng khác đi: dịch từng dòng.
+        out = [];
+        for (const l of batch) out.push((await google([l])).join(' '));
+      }
+      batch.forEach((l, i) => cache.set(l, out[i] || l));
+    };
+    // Tối đa 3 yêu cầu song song.
+    let idx = 0;
+    await Promise.all(Array.from({ length: Math.min(3, batches.length) }, async () => {
+      while (idx < batches.length) await run(batches[idx++]);
+    }));
+  }
+
+  const inflight = new Set();
+  async function pass() {
+    if (!on) return;
+    let nodes = pendingNodes();
+    if (!nodes.length) return;
+    apply(nodes); // phần đã có trong bộ nhớ đệm hiện ngay
+    if (failed) return;
+    nodes = nodes.filter((n) => done.get(n)?.vi !== n.nodeValue);
+    const need = [...new Set(nodes.flatMap((n) => linesOf(n.nodeValue)))].filter((l) => !cache.has(l) && !inflight.has(l));
+    if (!need.length) return;
+    need.forEach((l) => inflight.add(l));
+    busy++;
+    paint();
+    try {
+      await translateLines(need);
+      saveCache();
+    } catch (err) {
+      failed = true;
+      console.warn('Dịch trang:', err.message);
+    } finally {
+      need.forEach((l) => inflight.delete(l));
+      busy--;
+      paint();
+      if (on && !failed) schedule(); // áp bản dịch vào mọi chữ đang chờ
+    }
+  }
+
+  function schedule() {
+    clearTimeout(timer);
+    timer = setTimeout(pass, 120);
+  }
+
+  function restore() {
+    for (const [n, rec] of done) {
+      if (n.isConnected && n.nodeValue === rec.vi) n.nodeValue = rec.orig;
+    }
+    done.clear();
+  }
+
+  fab.addEventListener('click', () => {
+    if (on && failed) {
+      failed = false; // thử lại
+      paint();
+      pass();
+      return;
+    }
+    on = !on;
+    store.set('pageTranslate', on);
+    failed = false;
+    if (on) pass();
+    else restore();
+    paint();
+  });
+
+  new MutationObserver(() => {
+    // Dọn text node đã bị gỡ khỏi trang.
+    if (done.size > 2000) for (const n of done.keys()) if (!n.isConnected) done.delete(n);
+    if (on) schedule();
+  }).observe(root, { childList: true, subtree: true });
+
+  document.body.append(fab);
+  paint();
+  return { get on() { return on; } };
+})();
 
 loadConfig().finally(route);

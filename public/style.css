@@ -783,3 +783,30 @@ body.has-mobile-bar .site-toast { bottom: 88px; }
 .qja-box .input { flex: 1 1 200px; min-width: 0; height: 32px; padding: 0 10px; border: 1px solid var(--border); border-radius: 6px; font: inherit; background: var(--surface); color: var(--text); }
 .searchbox.translating .search-btn { opacity: .7; cursor: progress; }
 .searchbox.translating .search-btn .hide-sm::after { content: '…'; }
+
+/* ---- Nút nổi dịch trang (Google Dịch trên trình duyệt) ---- */
+.fab-tr {
+  position: fixed; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); z-index: 38;
+  display: inline-flex; align-items: center; gap: 8px; height: 46px; padding: 0 16px 0 6px; border-radius: 23px;
+  border: 1px solid var(--border); background: var(--surface); color: var(--text);
+  font: inherit; font-size: 14px; font-weight: 700; cursor: pointer;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, .18); transition: transform .1s, background .15s;
+}
+.fab-tr:hover { transform: translateY(-1px); }
+.fab-tr:active { transform: scale(.97); }
+.fab-tr .fab-ico {
+  display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: 50%;
+  background: #4285f4; color: #fff; font-size: 13px; font-weight: 800; letter-spacing: -.5px;
+}
+.fab-tr.on { background: #1a73e8; border-color: #1a73e8; color: #fff; }
+.fab-tr.on .fab-ico { background: #fff; color: #1a73e8; font-size: 16px; }
+.fab-tr.busy .fab-ico { animation: fab-spin 1s linear infinite; }
+.fab-tr.err { background: #fff4e5; border-color: #f0a020; color: #8a4b00; }
+.fab-tr.err .fab-ico { background: #f0a020; color: #fff; }
+@keyframes fab-spin { to { transform: rotate(360deg); } }
+body.has-mobile-bar .fab-tr { bottom: calc(84px + env(safe-area-inset-bottom)); }
+@media (max-width: 640px) {
+  .fab-tr { right: 12px; height: 42px; font-size: 13px; padding-right: 12px; }
+  .fab-tr .fab-ico { width: 30px; height: 30px; }
+}
+@media print { .fab-tr { display: none; } }
