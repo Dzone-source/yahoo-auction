@@ -14,6 +14,8 @@ const DEFAULT_SETTINGS = {
   bid_fee_percent: '0',
   bid_fee_fixed_vnd: '0',
   topup_instructions: '',
+  auto_bid_enabled: '0',
+  auto_bid_dry_run: '1',
 };
 
 let pool = null;
@@ -92,6 +94,13 @@ const SCHEMA = [
      status          ENUM('pending','placed','won','lost','rejected','cancelled','completed','forfeited') NOT NULL DEFAULT 'pending',
      customer_note   VARCHAR(500) NULL,
      admin_note      VARCHAR(500) NULL,
+     auto_status     ENUM('none','queued','running','success','failed','unknown','dry_run') NOT NULL DEFAULT 'none',
+     auto_message    VARCHAR(1000) NULL,
+     auto_account_id INT UNSIGNED NULL,
+     auto_requested_by INT UNSIGNED NULL,
+     auto_started_at DATETIME NULL,
+     auto_finished_at DATETIME NULL,
+     auto_screenshot VARCHAR(255) NULL,
      created_at      DATETIME NOT NULL,
      updated_at      DATETIME NOT NULL,
      updated_by      INT UNSIGNED NULL,
@@ -100,6 +109,19 @@ const SCHEMA = [
      KEY idx_bids_auction (auction_id),
      CONSTRAINT fk_bids_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
      CONSTRAINT fk_bids_updated_by FOREIGN KEY (updated_by) REFERENCES users(id) ON DELETE SET NULL
+   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+  `CREATE TABLE IF NOT EXISTS yahoo_accounts (
+     id            INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+     label         VARCHAR(100) NOT NULL,
+     cookies_enc   MEDIUMTEXT NOT NULL,
+     cookie_count  INT UNSIGNED NOT NULL DEFAULT 0,
+     is_default    TINYINT(1) NOT NULL DEFAULT 0,
+     enabled       TINYINT(1) NOT NULL DEFAULT 1,
+     status        ENUM('unknown','ok','expired','error') NOT NULL DEFAULT 'unknown',
+     last_check_at DATETIME NULL,
+     last_check_message VARCHAR(500) NULL,
+     last_used_at  DATETIME NULL,
+     created_at    DATETIME NOT NULL
    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
   `CREATE TABLE IF NOT EXISTS wallet_transactions (
      id            INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
@@ -130,6 +152,18 @@ async function migrate(p) {
   };
   if (!(await column('users', 'balance_vnd'))) {
     await p.query('ALTER TABLE users ADD COLUMN balance_vnd BIGINT NOT NULL DEFAULT 0 AFTER status');
+  }
+  const autoCols = {
+    auto_status: "ENUM('none','queued','running','success','failed','unknown','dry_run') NOT NULL DEFAULT 'none'",
+    auto_message: 'VARCHAR(1000) NULL',
+    auto_account_id: 'INT UNSIGNED NULL',
+    auto_requested_by: 'INT UNSIGNED NULL',
+    auto_started_at: 'DATETIME NULL',
+    auto_finished_at: 'DATETIME NULL',
+    auto_screenshot: 'VARCHAR(255) NULL',
+  };
+  for (const [col, def] of Object.entries(autoCols)) {
+    if (!(await column('bid_requests', col))) await p.query(`ALTER TABLE bid_requests ADD COLUMN ${col} ${def}`);
   }
   if ((await column('settings', 'value')) === 'varchar') {
     await p.query('ALTER TABLE settings MODIFY value TEXT NOT NULL');
@@ -234,6 +268,8 @@ export async function getSettings() {
     bidFeePercent: Number(map.bid_fee_percent ?? 0),
     bidFeeFixedVnd: Number(map.bid_fee_fixed_vnd ?? 0),
     topupInstructions: map.topup_instructions ?? '',
+    autoBidEnabled: map.auto_bid_enabled === '1',
+    autoBidDryRun: map.auto_bid_dry_run !== '0',
   };
   settingsCache = { value, expires: Date.now() + SETTINGS_TTL_MS };
   return value;

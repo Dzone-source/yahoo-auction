@@ -39,6 +39,10 @@ services:
     depends_on:
       db:
         condition: service_healthy
+    # Ảnh chụp màn hình của trình duyệt tự đặt giá; bộ nhớ chia sẻ cho Chromium.
+    volumes:
+      - app_data:/app/data
+    shm_size: 512m
     # Mặc định chỉ mở cổng cho máy chủ nội bộ (127.0.0.1).
     # Muốn truy cập trực tiếp qua http://IP-VPS:3000 thì đặt APP_BIND=0.0.0.0 trong .env.
     ports:
@@ -71,5 +75,6 @@ services:
 
 volumes:
   db_data:
+  app_data:
   caddy_data:
   caddy_config:

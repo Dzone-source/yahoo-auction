@@ -52,6 +52,7 @@ default_env DB_NAME yahoo_auction
 default_env DB_USER yahoo
 default_env DB_PASSWORD "$(random_secret 32)"
 default_env DB_ROOT_PASSWORD "$(random_secret 32)"
+default_env SECRET_KEY "$(random_secret 48)"
 NEW_ADMIN_PASSWORD=""
 if [ -z "$(get_env ADMIN_EMAIL)" ]; then
   set_env ADMIN_EMAIL "admin@${DOMAIN_IN_ENV:-yahoo-auction.local}"

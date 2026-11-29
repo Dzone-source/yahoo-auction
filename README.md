@@ -44,8 +44,8 @@ vẫn dùng được bằng địa chỉ IP: chỉ cần bỏ qua bước 5 và 
 
 | Thứ cần có | Ghi chú |
 | --- | --- |
-| VPS Ubuntu 22.04 hoặc 24.04 | Tối thiểu 1 CPU, 1 GB RAM, 10 GB ổ đĩa là đủ. |
-| Vị trí VPS | Nên chọn **châu Á** (Nhật, Singapore, Việt Nam…). Yahoo Japan **chặn truy cập từ châu Âu (EU/EEA) và Anh**, nên VPS đặt ở đó sẽ không lấy được dữ liệu. |
+| VPS Ubuntu 22.04 hoặc 24.04 | Tối thiểu 1 CPU, 1 GB RAM, 15 GB ổ đĩa. Dùng **tự động đặt giá** thì nên có **2 GB RAM** (trình duyệt Chromium chạy nền). |
+| Vị trí VPS | Nên chọn **Nhật Bản (Tokyo)**. Yahoo Japan **chặn truy cập từ châu Âu (EU/EEA) và Anh**; với tự động đặt giá, Yahoo đánh dấu truy cập từ nước ngoài và có thể không cho đặt giá. |
 | Quyền root hoặc user có `sudo` | Nhà cung cấp VPS gửi kèm IP và mật khẩu/khóa SSH. |
 | Tên miền (tùy chọn) | Cần nếu muốn có HTTPS, ví dụ `yahoo.tenmien.com`. |
 | Key dịch (tùy chọn, nên có) | Google Cloud Translation, xem bước 9. |
@@ -302,6 +302,35 @@ có sẵn của Yahoo: nhập giá tối đa của khách, Yahoo tự nâng giá
    | Thắng – chờ thanh toán | Thu tiền khách (tổng – cọc) | **Đã thanh toán – Hoàn tất** (trừ cọc vào tiền hàng hoặc hoàn cọc về ví) / **Không thanh toán – Mất cọc** |
 
    Nếu khách nâng giá sau khi bạn đã đặt, đơn quay về "Chờ đặt giá" để bạn cập nhật giá mới trên Yahoo.
+
+#### Tự động đặt giá khi duyệt đơn
+
+Khi có nhiều đơn, máy chủ có thể tự đặt giá trên Yahoo bằng tài khoản Yahoo của bạn: mở trình duyệt Chromium chạy
+nền, vào trang sản phẩm, bấm 入札する, nhập giá tối đa của khách và xác nhận, giống thao tác tay.
+
+> **Rủi ro:** tự động hóa có thể vi phạm điều khoản của Yahoo. Yahoo có thể yêu cầu xác minh (SMS/CAPTCHA) hoặc khóa
+> tài khoản. Hệ thống **không** lách các bước xác minh này: gặp là dừng và báo để bạn làm tay. Hãy theo dõi kết quả.
+
+1. **Thêm tài khoản Yahoo** (mục **Tài khoản Yahoo** trong `/admin`): trên máy tính, đăng nhập auctions.yahoo.co.jp
+   bằng Chrome (chọn ログインしたままにする), dùng tiện ích **Cookie-Editor** → Export → JSON, dán vào ô cookie, lưu.
+   Cookie được mã hóa bằng `SECRET_KEY` (tự sinh trong `.env`), không hiển thị lại.
+2. Bấm **Kiểm tra đăng nhập**. Có ảnh chụp để xem trang Yahoo máy chủ thấy được.
+3. Bật **"Bật tự đặt giá khi duyệt đơn"**. **Chế độ thử** được bật sẵn: hệ thống chỉ đi tới bước xác nhận cuối rồi
+   dừng, **không đặt thật**.
+4. Ở mục **Đơn đặt giá**, bấm **⚡ Tự đặt giá** cho một đơn (hoặc **⚡ Tự đặt giá N đơn đang chờ**). Xem dòng kết quả
+   và bấm **Xem ảnh chụp**: phải thấy hộp thoại Yahoo với đúng giá tối đa của khách.
+5. Khi đã chắc chắn, tắt **Chế độ thử**. Từ đó, duyệt đơn là hệ thống đặt giá thật; thành công thì đơn tự chuyển
+   "Đã đặt giá".
+
+Kết quả của mỗi lần tự đặt giá:
+
+| Kết quả | Ý nghĩa | Việc cần làm |
+| --- | --- | --- |
+| ✓ Thành công | Yahoo xác nhận đã nhận giá | Không cần làm gì, đơn đã "Đã đặt giá" |
+| ✗ Thất bại | Chưa đặt được (giá đã vượt, phiên kết thúc, Yahoo báo lỗi, cookie hết hạn…) | Đọc lý do. Đặt tay hoặc từ chối đơn. Cookie hết hạn thì cập nhật cookie |
+| ⚠ Không rõ | Đã bấm đặt giá nhưng không thấy thông báo thành công | Kiểm tra trên Yahoo (My オク → 入札中). Hệ thống **không tự thử lại** để tránh đặt hai lần |
+
+Mỗi lần chỉ đặt một đơn, đơn sắp kết thúc được đặt trước. Ảnh chụp được giữ 30 ngày.
 
 **Quên mật khẩu quản trị?** Đặt lại bằng dòng lệnh trên VPS:
 
@@ -565,6 +594,9 @@ TEST_DATABASE_URL=mysql://test:testpw@127.0.0.1:3306/yahoo_test npm test
 | `DB_ROOT_PASSWORD` | Chỉ dùng trong Docker, là mật khẩu root của container MariaDB. |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `ADMIN_NAME` | Khi khởi động: tạo tài khoản quản trị nếu email chưa có; nếu có rồi thì chỉ đảm bảo là quản trị viên (không đổi mật khẩu). |
 | `AUTH_RATE_LIMIT` | Số lần thử đăng nhập/đăng ký tối đa mỗi IP trong 15 phút (mặc định `20`). |
+| `SECRET_KEY` | Khóa mã hóa cookie Yahoo (tự sinh). **Không đổi** sau khi đã lưu tài khoản Yahoo. |
+| `CHROMIUM_PATH` | Đường dẫn Chromium khi chạy không dùng Docker (Docker đã cài sẵn). |
+| `AUTO_BID_WORKER` | Đặt `0` để tắt bộ xử lý tự đặt giá. |
 | `TRUST_PROXY` | Proxy được tin để lấy IP thật và nhận biết HTTPS (mặc định `loopback, uniquelocal`, hợp với Caddy/Nginx trên cùng máy). |
 | `TRANSLATE_PROVIDERS` | Thứ tự thử các dịch vụ dịch, mặc định `deepl,googlecloud,libre,google`. Dịch vụ thiếu key sẽ bị bỏ qua. |
 | `DEEPL_API_KEY` | Key DeepL (key kết thúc bằng `:fx` sẽ dùng gói Free). |
@@ -601,6 +633,9 @@ src/auth.js       Đăng ký, đăng nhập, phiên cookie, phân quyền, chố
 src/admin.js      API quản trị /api/admin/*: thống kê, tỷ giá, người dùng, cài đặt
 src/bids.js       Đơn đặt giá hộ, ví tiền cọc (giữ/hoàn/mất cọc), hàng đợi quản trị
 src/items.js      Bộ nhớ đệm sản phẩm Yahoo dùng chung
+src/autobid.js    Tự đặt giá: tài khoản Yahoo (cookie mã hóa), hàng đợi, API quản trị
+src/yahoo-bot.js  Điều khiển Chromium (playwright-core): kiểm tra đăng nhập, đặt giá, chụp màn hình
+src/crypto.js     Mã hóa AES-256-GCM bằng SECRET_KEY
 src/cli.js        Lệnh quản trị: create-admin, reset-password, unlock, list-admins
 src/yahoo.js      Tải trang Yahoo, đọc JSON __NEXT_DATA__, chuẩn hóa dữ liệu, làm sạch HTML mô tả
 src/translate.js  Dịch nhiều nhà cung cấp, gộp yêu cầu, chia nhỏ văn bản dài, bộ nhớ đệm

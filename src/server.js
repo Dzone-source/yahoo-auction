@@ -12,6 +12,7 @@ import { authRouter, loadUser, csrfGuard, ensureAdminFromEnv, publicUser, HttpEr
 import { adminRouter } from './admin.js';
 import { getItemCached } from './items.js';
 import { bidsRouter, adminBidsRouter } from './bids.js';
+import { autoBidAdminRouter, startAutoBidWorker } from './autobid.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
@@ -60,6 +61,7 @@ export function createApp() {
   app.use('/api/admin', adminRouter());
   app.use('/api/bids', bidsRouter());
   app.use('/api/admin', adminBidsRouter());
+  app.use('/api/admin', autoBidAdminRouter());
 
   app.get('/api/config', async (req, res, next) => {
     try {
@@ -289,6 +291,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   try {
     await initDb();
     await ensureAdminFromEnv();
+    if (process.env.AUTO_BID_WORKER !== '0') await startAutoBidWorker();
   } catch (err) {
     console.error(err.message);
     process.exit(1);

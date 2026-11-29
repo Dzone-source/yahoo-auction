@@ -95,7 +95,7 @@ function openForm(title, fields, submitLabel, onSubmit) {
 function show(tab, ...children) {
   if (currentTab() === tab) setChildren(main, ...children);
 }
-const TABS = { overview: renderOverview, bids: renderBids, rate: renderRate, users: renderUsers, settings: renderSettings };
+const TABS = { overview: renderOverview, bids: renderBids, yahoo: renderYahoo, rate: renderRate, users: renderUsers, settings: renderSettings };
 function currentTab() {
   const t = location.hash.replace('#', '').split('?')[0];
   return TABS[t] ? t : 'overview';
@@ -444,6 +444,43 @@ async function setBidStatus(b, status, extra = {}) {
   renderBids();
 }
 
+// Trạng thái tự đặt giá (chỉ admin thấy).
+let autoInfo = { autoBidEnabled: false, autoBidDryRun: true, accounts: [] };
+const AUTO_STATUS = {
+  queued: ['⏳ Đang chờ tự đặt giá', 'badge-buy'],
+  running: ['⚙ Đang đặt giá trên Yahoo…', 'badge-buy'],
+  success: ['✓ Tự đặt giá thành công', 'badge-ship'],
+  failed: ['✗ Tự đặt giá thất bại', 'badge-lost'],
+  unknown: ['⚠ Không rõ kết quả, kiểm tra trên Yahoo', 'badge-store'],
+  dry_run: ['Chế độ thử: đã tới bước xác nhận', 'badge-store'],
+};
+
+function autoLine(b) {
+  const a = b.auto;
+  if (!a || a.status === 'none') return null;
+  const [label, cls] = AUTO_STATUS[a.status] || [a.status, ''];
+  return h('div', { class: 'auto-line' },
+    h('span', { class: `badge ${cls}` }, label),
+    a.message ? h('span', { class: 'small' }, ' ', a.message) : null,
+    a.screenshotUrl ? [' ', h('a', { href: a.screenshotUrl, target: '_blank', class: 'small' }, 'Xem ảnh chụp')] : null,
+    ['failed', 'unknown', 'dry_run'].includes(a.status)
+      ? [' ', h('button', { class: 'link-btn small', type: 'button', onclick: async () => {
+          try {
+            await api(`/api/admin/bids/${b.id}/auto-reset`, { method: 'POST', json: {} });
+            renderBids();
+          } catch (ex) {
+            toast(ex.message, true);
+          }
+        } }, 'Bỏ đánh dấu')]
+      : null);
+}
+
+async function queueAuto(ids) {
+  const r = await api('/api/admin/bids/auto', { method: 'POST', json: { ids } });
+  toast(`Đã đưa ${r.queued} đơn vào hàng đợi tự đặt giá (tài khoản: ${r.account.label})${r.skipped ? `, bỏ qua ${r.skipped}` : ''}.`);
+  renderBids();
+}
+
 function bidActions(b) {
   const yahoo = h('a', { class: `btn btn-sm${b.status === 'pending' ? ' btn-bid' : ''}`, href: `https://auctions.yahoo.co.jp/jp/auction/${b.auctionId}`, target: '_blank', rel: 'noopener' },
     b.status === 'pending' ? 'Mở Yahoo để đặt giá ↗' : 'Yahoo ↗');
@@ -460,9 +497,17 @@ function bidActions(b) {
   ], label, async (f) => setBidStatus(b, status, { adminNote: f.note.value, ...build(f) }));
 
   const list = [yahoo];
+  const autoBusy = ['queued', 'running'].includes(b.auto?.status);
+  if (autoBusy) return list;
   if (b.status === 'pending') {
+    if (autoInfo.autoBidEnabled) {
+      list.push(btn(autoInfo.autoBidDryRun ? '⚡ Tự đặt giá (chế độ thử)' : '⚡ Duyệt & tự đặt giá', () => {
+        if (!autoInfo.autoBidDryRun && !confirm(`Tự đặt giá tối đa ${yen(b.maxBidJpy)} cho đơn #${b.id} trên Yahoo?`)) return;
+        return queueAuto([b.id]);
+      }, 'btn-bid'));
+    }
     list.push(
-      btn('✓ Đã đặt giá trên Yahoo', () => setBidStatus(b, 'placed'), 'btn-primary'),
+      btn('✓ Đã đặt giá tay trên Yahoo', () => setBidStatus(b, 'placed'), autoInfo.autoBidEnabled ? '' : 'btn-primary'),
       btn('Từ chối', withNote(`Từ chối đơn #${b.id} (hoàn cọc)`, 'rejected', 'Từ chối đơn'), 'btn-danger'));
   } else if (b.status === 'placed') {
     list.push(
@@ -484,7 +529,13 @@ function bidActions(b) {
   return list;
 }
 
+let bidsRefreshTimer = null;
 async function renderBids() {
+  try {
+    autoInfo = await api('/api/admin/yahoo-accounts');
+  } catch {
+    /* giữ thông tin cũ */
+  }
   const params = new URLSearchParams({ page: bidFilter.page, status: bidFilter.status });
   if (bidFilter.q) params.set('q', bidFilter.q);
   const data = await api(`/api/admin/bids?${params}`);
@@ -536,8 +587,13 @@ async function renderBids() {
         over ? h('div', { class: 'warn-text' }, '⚠ Giá trên Yahoo đã vượt giá tối đa của khách.') : null,
         b.customerNote ? h('div', { class: 'order-note' }, 'Khách ghi chú: ', b.customerNote) : null,
         b.adminNote ? h('div', { class: 'order-note' }, 'Ghi chú của bạn: ', b.adminNote) : null,
+        autoLine(b),
         h('div', { class: 'order-actions' }, bidActions(b))));
   });
+  const autoReady = data.bids.filter((b) => b.status === 'pending' && !['queued', 'running'].includes(b.auto?.status));
+  const anyBusy = data.bids.some((b) => ['queued', 'running'].includes(b.auto?.status));
+  clearTimeout(bidsRefreshTimer);
+  if (anyBusy) bidsRefreshTimer = setTimeout(() => { if (currentTab() === 'bids') renderBids().catch(() => {}); }, 4000);
   const totalPages = Math.max(1, Math.ceil(data.total / data.pageSize));
 
   show('bids',
@@ -545,6 +601,22 @@ async function renderBids() {
       h('h1', { style: 'margin:0' }, 'Đơn đặt giá'),
       h('button', { class: 'btn btn-sm', type: 'button', onclick: renderBids }, '↻ Làm mới')),
     seg,
+    autoInfo.autoBidEnabled
+      ? h('div', { class: `auto-banner${autoInfo.autoBidDryRun ? ' dry' : ''}` },
+          h('span', {}, autoInfo.autoBidDryRun
+            ? '⚡ Tự đặt giá: CHẾ ĐỘ THỬ (chỉ chạy tới bước xác nhận, không đặt thật).'
+            : '⚡ Tự đặt giá đang BẬT: duyệt là hệ thống đặt giá thật trên Yahoo.'),
+          autoReady.length
+            ? h('button', { class: 'btn btn-sm btn-bid', type: 'button', onclick: async () => {
+                if (!confirm(`${autoInfo.autoBidDryRun ? 'Chạy thử' : 'Tự đặt giá thật'} cho ${autoReady.length} đơn đang chờ trên trang này?`)) return;
+                try {
+                  await queueAuto(autoReady.map((b) => b.id));
+                } catch (ex) {
+                  toast(ex.message, true);
+                }
+              } }, `⚡ Tự đặt giá ${autoReady.length} đơn đang chờ`)
+            : null)
+      : h('div', { class: 'auto-banner off' }, 'Tự đặt giá đang tắt. ', h('a', { href: '#yahoo' }, 'Cài đặt tài khoản Yahoo ›')),
     h('div', { class: 'toolbar' }, search),
     h('p', { class: 'muted small' }, `${fmtNum(data.total)} đơn · giá hiện tại lấy từ Yahoo (cập nhật mỗi 5 phút)`),
     cards.length ? h('div', { class: 'order-list' }, cards) : h('div', { class: 'empty panel' }, 'Không có đơn nào.'),
@@ -554,6 +626,114 @@ async function renderBids() {
           h('span', { class: 'muted' }, `Trang ${bidFilter.page} / ${totalPages}`),
           bidFilter.page < totalPages ? h('button', { class: 'btn', type: 'button', onclick: () => { bidFilter.page++; renderBids(); } }, 'Sau ›') : null)
       : null);
+}
+
+// ---- Tài khoản Yahoo & tự đặt giá -------------------------------------------------------
+const ACC_STATUS = { ok: ['Đăng nhập OK', 'badge-ship'], expired: ['Hết hạn – cần cookie mới', 'badge-lost'], error: ['Lỗi kiểm tra', 'badge-lost'], unknown: ['Chưa kiểm tra', 'badge'] };
+
+function cookieField(required = true) {
+  return h('label', { class: 'field' }, h('span', {}, 'Cookie Yahoo (JSON xuất từ tiện ích Cookie-Editor, hoặc chuỗi "a=1; b=2")'),
+    h('textarea', { name: 'cookies', rows: 6, required, class: 'input', style: 'height:auto;padding:8px 10px;width:100%;font-family:monospace;font-size:12px', placeholder: '[{"name":"Y","value":"...","domain":".yahoo.co.jp",...}]' }));
+}
+
+async function renderYahoo() {
+  const info = await api('/api/admin/yahoo-accounts');
+  autoInfo = info;
+  const toggle = (key, checked, title, desc, danger) => {
+    const input = h('input', { type: 'checkbox', checked, onchange: async (e) => {
+      const value = e.target.checked;
+      if (key === 'dryRun' && !value && !confirm('Tắt chế độ thử: từ giờ duyệt đơn là hệ thống ĐẶT GIÁ THẬT trên Yahoo bằng tài khoản của bạn. Bạn đã chạy thử và xem ảnh chụp thấy đúng chưa?')) {
+        e.target.checked = true;
+        return;
+      }
+      try {
+        await api('/api/admin/auto-bid/settings', { method: 'PUT', json: { [key]: value } });
+        toast('Đã lưu.');
+        renderYahoo();
+      } catch (ex) {
+        e.target.checked = !value;
+        toast(ex.message, true);
+      }
+    } });
+    return h('label', { class: 'switch' }, input, h('div', {}, h('div', {}, h('strong', { style: danger ? 'color:var(--price)' : '' }, title)), h('div', { class: 'desc' }, desc)));
+  };
+
+  const accountCard = (a) => {
+    const [stLabel, stCls] = ACC_STATUS[a.status] || [a.status, ''];
+    const result = h('div');
+    const act = (label, fn, cls = '') => h('button', { class: `btn btn-sm ${cls}`, type: 'button', onclick: async (e) => {
+      const b = e.currentTarget;
+      b.disabled = true;
+      try {
+        await fn();
+      } catch (ex) {
+        if (ex.message !== 'Đã hủy.') toast(ex.message, true);
+      } finally {
+        b.disabled = false;
+      }
+    } }, label);
+    return h('article', { class: 'panel acc-card' },
+      h('div', { class: 'order-top' },
+        h('strong', {}, a.label, a.isDefault ? h('span', { class: 'badge badge-buy', style: 'margin-left:6px' }, 'Mặc định') : null,
+          a.enabled ? null : h('span', { class: 'badge', style: 'margin-left:6px' }, 'Đang tắt')),
+        h('span', { class: `badge ${stCls}` }, stLabel)),
+      h('div', { class: 'small muted' },
+        `${a.cookieCount} cookie · thêm ${fmtDate(a.createdAt)} · kiểm tra ${fmtDate(a.lastCheckAt)} · dùng lần cuối ${fmtDate(a.lastUsedAt)}`),
+      a.lastCheckMessage ? h('div', { class: 'small' }, a.lastCheckMessage) : null,
+      result,
+      h('div', { class: 'order-actions' },
+        act('Kiểm tra đăng nhập', async () => {
+          setChildren(result, h('div', { class: 'small muted' }, 'Đang mở trình duyệt và kiểm tra (10–40 giây)…'));
+          const r = await api(`/api/admin/yahoo-accounts/${a.id}/check`, { method: 'POST', json: {} });
+          toast(r.loggedIn ? 'Đăng nhập Yahoo hợp lệ.' : 'Cookie đã hết hạn.', !r.loggedIn);
+          await renderYahoo();
+        }, 'btn-primary'),
+        a.isDefault ? null : act('Đặt mặc định', async () => { await api(`/api/admin/yahoo-accounts/${a.id}`, { method: 'PATCH', json: { isDefault: true } }); renderYahoo(); }),
+        act(a.enabled ? 'Tắt' : 'Bật', async () => { await api(`/api/admin/yahoo-accounts/${a.id}`, { method: 'PATCH', json: { enabled: !a.enabled } }); renderYahoo(); }),
+        act('Cập nhật cookie', async () => openForm(`Cập nhật cookie: ${a.label}`, [cookieField()], 'Lưu', async (f) => {
+          await api(`/api/admin/yahoo-accounts/${a.id}`, { method: 'PATCH', json: { cookies: f.cookies.value } });
+          toast('Đã cập nhật cookie. Hãy bấm "Kiểm tra đăng nhập".');
+          renderYahoo();
+        })),
+        act('Xóa', async () => {
+          if (!confirm(`Xóa tài khoản "${a.label}" khỏi hệ thống? (Không ảnh hưởng tài khoản trên Yahoo)`)) return;
+          await api(`/api/admin/yahoo-accounts/${a.id}`, { method: 'DELETE' });
+          renderYahoo();
+        }, 'btn-danger')));
+  };
+
+  const addForm = h('form', { onsubmit: async (e) => {
+    e.preventDefault();
+    try {
+      await api('/api/admin/yahoo-accounts', { method: 'POST', json: { label: addForm.label.value, cookies: addForm.cookies.value } });
+      toast('Đã lưu tài khoản (cookie được mã hóa). Bấm "Kiểm tra đăng nhập".');
+      renderYahoo();
+    } catch (ex) {
+      toast(ex.message, true);
+    }
+  } },
+  field('Tên gợi nhớ', h('input', { name: 'label', maxlength: 100, placeholder: 'Ví dụ: Yahoo chính (abc***)' })),
+  cookieField(),
+  h('button', { class: 'btn btn-primary', type: 'submit', disabled: !info.secretKeyConfigured }, 'Lưu tài khoản'));
+
+  show('yahoo',
+    h('h1', {}, 'Tài khoản Yahoo & tự đặt giá'),
+    info.secretKeyConfigured ? null : h('div', { class: 'notice' }, 'Máy chủ chưa có SECRET_KEY nên chưa lưu được cookie. Chạy lại: sudo bash deploy/update.sh (script tự tạo SECRET_KEY).'),
+    h('section', { class: 'panel' },
+      toggle('enabled', info.autoBidEnabled, 'Bật tự đặt giá khi duyệt đơn', 'Hiện nút "⚡ Duyệt & tự đặt giá" ở mục Đơn đặt giá. Hệ thống mở trình duyệt, đăng nhập bằng cookie, bấm 入札する với giá tối đa của khách.'),
+      toggle('dryRun', info.autoBidDryRun, 'Chế độ thử (khuyên bật khi mới dùng)', 'Chỉ chạy tới bước xác nhận cuối rồi dừng, KHÔNG đặt giá thật. Xem ảnh chụp của từng đơn để chắc chắn hệ thống thao tác đúng rồi mới tắt.', !info.autoBidDryRun),
+      h('p', { class: 'small muted' }, `Hàng đợi: ${info.queue.queued} đơn chờ, ${info.queue.running} đang chạy. Mỗi lần chỉ đặt 1 đơn; đơn sắp kết thúc được đặt trước.`)),
+    h('section', { class: 'section' }, h('div', { class: 'section-head' }, h('h2', {}, `Tài khoản đã lưu (${info.accounts.length})`)),
+      info.accounts.length ? h('div', { class: 'order-list' }, info.accounts.map(accountCard)) : h('div', { class: 'empty panel' }, 'Chưa có tài khoản nào.')),
+    h('section', { class: 'panel', style: 'margin-top:16px' },
+      h('h2', {}, 'Thêm tài khoản Yahoo'),
+      h('ol', { class: 'howto' },
+        h('li', {}, 'Trên máy tính, mở Chrome và đăng nhập ', h('a', { href: 'https://auctions.yahoo.co.jp/', target: '_blank', rel: 'noopener' }, 'auctions.yahoo.co.jp'), ' (chọn "ログインしたままにする" để giữ đăng nhập lâu).'),
+        h('li', {}, 'Cài tiện ích ', h('b', {}, 'Cookie-Editor'), ' (Chrome Web Store), mở nó khi đang ở trang Yahoo Auctions → ', h('b', {}, 'Export → JSON'), '.'),
+        h('li', {}, 'Dán vào ô dưới đây và lưu. Cookie được mã hóa bằng SECRET_KEY của máy chủ, không hiển thị lại.'),
+        h('li', {}, 'Bấm "Kiểm tra đăng nhập". Khi Yahoo bắt đăng nhập lại (cookie hết hạn), làm lại bước 1–3 và bấm "Cập nhật cookie".')),
+      h('div', { class: 'notice' }, 'Cookie đăng nhập có quyền như mật khẩu: ai có nó là dùng được tài khoản Yahoo của bạn. Không gửi cho người khác. Tự động hóa có thể vi phạm điều khoản của Yahoo; Yahoo có thể yêu cầu xác minh hoặc khóa tài khoản, nên hãy theo dõi kết quả và ảnh chụp.'),
+      addForm));
 }
 
 // ---- Khởi động ------------------------------------------------------------------------

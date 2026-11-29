@@ -86,3 +86,10 @@ table.data .actions { display: flex; gap: 4px; justify-content: flex-end; }
 .dialog .tx-wrap table.data th, .dialog .tx-wrap table.data td { padding: 6px 8px; font-size: 12px; }
 #dlg { width: min(560px, calc(100vw - 24px)); }
 @media (max-width: 760px) { .grid-2 { grid-template-columns: 1fr; } }
+
+.auto-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; font-size: 13px; background: var(--surface-2); border-radius: 6px; padding: 6px 10px; }
+.auto-banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px; border-radius: 8px; margin-bottom: 10px; font-size: 13px; background: var(--ok-soft); color: var(--ok); font-weight: 600; }
+.auto-banner.dry { background: var(--warn-soft); color: var(--warn); }
+.auto-banner.off { background: var(--surface-2); color: var(--muted); font-weight: 400; justify-content: flex-start; }
+.acc-card { display: grid; gap: 6px; }
+.howto { margin: 0 0 12px; padding-left: 20px; font-size: 13px; line-height: 1.8; }

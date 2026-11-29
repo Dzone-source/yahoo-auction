@@ -62,6 +62,15 @@ function publicBid(r, live = null) {
     estimate: estimate(jpy, r.rate_vnd, r.fee_percent, r.fee_fixed_vnd),
     live,
     user: r.user_email ? { id: r.user_id, email: r.user_email, name: r.user_name } : undefined,
+    // Thông tin tự đặt giá: chỉ trả cho quản trị viên (truy vấn admin có kèm user_email).
+    auto: r.user_email
+      ? {
+          status: r.auto_status,
+          message: r.auto_message,
+          screenshotUrl: r.auto_screenshot ? `/api/admin/screens/${encodeURIComponent(r.auto_screenshot)}` : null,
+          finishedAt: iso(r.auto_finished_at),
+        }
+      : undefined,
   };
 }
 
@@ -238,7 +247,9 @@ export function bidsRouter() {
       const cur = await c.one('SELECT status FROM bid_requests WHERE id = ? FOR UPDATE', [id]);
       if (!OPEN_STATUSES.includes(cur.status)) throw new HttpError(409, 'Đơn vừa được cập nhật, vui lòng tải lại.');
       await c.q(
-        "UPDATE bid_requests SET max_bid_jpy = ?, status = 'pending', updated_at = UTC_TIMESTAMP(), updated_by = ? WHERE id = ?",
+        `UPDATE bid_requests SET max_bid_jpy = ?, status = 'pending', updated_at = UTC_TIMESTAMP(), updated_by = ?,
+           auto_status = IF(auto_status IN ('queued','running'), auto_status, 'none'), auto_message = IF(auto_status IN ('queued','running'), auto_message, NULL)
+         WHERE id = ?`,
         [maxBid, req.user.id, id],
       );
       return c.one('SELECT * FROM bid_requests WHERE id = ?', [id]);
@@ -254,6 +265,9 @@ export function bidsRouter() {
       if (!bid) throw new HttpError(404, 'Không tìm thấy đơn.');
       if (bid.status !== 'pending') {
         throw new HttpError(400, 'Chỉ hủy được đơn đang chờ duyệt. Đơn đã đặt giá trên Yahoo thì không rút lại được.');
+      }
+      if (['queued', 'running'].includes(bid.auto_status)) {
+        throw new HttpError(400, 'Đơn đang được hệ thống đặt giá trên Yahoo, không hủy được lúc này.');
       }
       await c.q("UPDATE bid_requests SET status = 'cancelled', updated_at = UTC_TIMESTAMP(), updated_by = ? WHERE id = ?", [req.user.id, id]);
       await refundDeposit(c, bid, req.user.id, 'khách hủy');
@@ -312,6 +326,7 @@ export function adminBidsRouter() {
     const result = await withTransaction(async (c) => {
       const bid = await c.one('SELECT * FROM bid_requests WHERE id = ? FOR UPDATE', [id]);
       if (!bid) throw new HttpError(404, 'Không tìm thấy đơn.');
+      if (bid.auto_status === 'running') throw new HttpError(409, 'Đơn đang được tự động đặt giá, đợi xong rồi thao tác.');
       if (!(ADMIN_TRANSITIONS[bid.status] || []).includes(next)) {
         throw new HttpError(400, `Không thể chuyển đơn từ "${bid.status}" sang "${next}".`);
       }
