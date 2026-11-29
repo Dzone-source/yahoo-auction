@@ -1,4 +1,6 @@
 import express from 'express';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
@@ -17,6 +19,23 @@ const itemCache = new TTLCache({ ttlMs: 5 * 60 * 1000, max: 500 });
 
 const IMAGE_HOSTS = /(^|\.)(yimg\.jp|yahoo\.co\.jp|yahoo\.net)$/i;
 const MAX_TRANSLATE_CHARS = 30000;
+
+// Gắn ?v=<mã băm nội dung> vào các file /xxx.js và /xxx.css trong HTML để trình duyệt luôn tải bản mới
+// sau khi cập nhật. Kết quả được tính một lần cho mỗi trang (file không đổi khi đang chạy).
+const htmlCache = new Map();
+function versionedHtml(name) {
+  if (htmlCache.has(name)) return htmlCache.get(name);
+  const html = fs
+    .readFileSync(path.join(PUBLIC_DIR, name), 'utf8')
+    .replace(/(src|href)="\/([\w.-]+\.(?:js|css))"/g, (m, attr, file) => {
+      const full = path.join(PUBLIC_DIR, file);
+      if (!fs.existsSync(full)) return m;
+      const hash = crypto.createHash('sha256').update(fs.readFileSync(full)).digest('hex').slice(0, 10);
+      return `${attr}="/${file}?v=${hash}"`;
+    });
+  if (process.env.NODE_ENV === 'production') htmlCache.set(name, html);
+  return html;
+}
 
 export function createApp() {
   const app = express();
@@ -222,12 +241,26 @@ export function createApp() {
     }
   });
 
-  app.use(express.static(PUBLIC_DIR, { maxAge: '1h' }));
+  // File tĩnh: URL có ?v=<mã nội dung> được lưu đệm lâu dài; còn lại trình duyệt phải hỏi lại máy chủ mỗi lần
+  // (dùng ETag, file không đổi thì trả 304 rất nhanh). Nhờ vậy cập nhật phiên bản mới là trình duyệt thấy ngay.
+  app.use(
+    express.static(PUBLIC_DIR, {
+      index: false,
+      cacheControl: false,
+      setHeaders: (res) => {
+        const versioned = /[?&]v=[0-9a-f]{8,}/.test(res.req.originalUrl);
+        res.setHeader('Cache-Control', versioned ? 'public, max-age=31536000, immutable' : 'no-cache');
+      },
+    }),
+  );
 
   // Ứng dụng một trang: mọi đường dẫn giao diện đều trả về index.html.
-  app.get(['/', '/search', '/item/:id', '/login', '/register', '/account'], (_req, res) =>
-    res.sendFile(path.join(PUBLIC_DIR, 'index.html')));
-  app.get(['/admin', '/admin/*'], (_req, res) => res.sendFile(path.join(PUBLIC_DIR, 'admin.html')));
+  const sendPage = (name) => (_req, res) => {
+    res.setHeader('Cache-Control', 'no-cache');
+    res.type('html').send(versionedHtml(name));
+  };
+  app.get(['/', '/search', '/item/:id', '/login', '/register', '/account'], sendPage('index.html'));
+  app.get(['/admin', '/admin/*'], sendPage('admin.html'));
 
   app.use('/api', (_req, res) => res.status(404).json({ error: 'Không tìm thấy API.' }));
 
