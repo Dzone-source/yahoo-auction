@@ -1,5 +1,8 @@
 // API quản trị: /api/admin/*  (chỉ tài khoản role = 'admin').
+import { tierConfig, tierFor, spentByUser, saveTierConfig, isTierKey } from './tiers.js';
 import express from 'express';
+
+const withTiers = (s) => ({ ...s, memberTiers: tierConfig(s) });
 import { query, one, getSettings, setSetting } from './db.js';
 import {
   HttpError,
@@ -59,7 +62,7 @@ export function adminRouter() {
       FROM rate_history h LEFT JOIN users u ON u.id = h.changed_by
       ORDER BY h.id DESC LIMIT 20`);
     res.json({
-      settings: await getSettings(),
+      settings: withTiers(await getSettings()),
       rateHistory: history.map((h) => ({
         rate: Number(h.rate),
         changedAt: new Date(h.changed_at).toISOString(),
@@ -120,11 +123,12 @@ export function adminRouter() {
     await textSetting('topupContentPrefix', 'topup_content_prefix', 10, /^[A-Za-z0-9]*$/, 'Tiền tố nội dung (chỉ chữ và số)');
     await vndSetting('topupMinVnd', 'topup_min_vnd', 'Số tiền nạp tối thiểu');
     await textSetting('shipDestPref', 'ship_dest_pref', 2, /^(0[1-9]|[1-3]\d|4[0-7])$/, 'Mã tỉnh nhận hàng (01–47)');
+    if (body.memberTiers !== undefined) await saveTierConfig(body.memberTiers, req.user.id);
     if (body.topupInstructions !== undefined) {
       const t = String(body.topupInstructions).slice(0, 2000);
       await setSetting('topup_instructions', t, req.user.id);
     }
-    res.json({ settings: await getSettings() });
+    res.json({ settings: withTiers(await getSettings()) });
   }));
 
   // ---- Người dùng -------------------------------------------------------------------
@@ -154,7 +158,10 @@ export function adminRouter() {
       `SELECT * FROM users ${whereSql} ORDER BY id DESC LIMIT ${pageSize} OFFSET ${(page - 1) * pageSize}`,
       params,
     );
-    res.json({ users: rows.map(publicUser), total, page, pageSize });
+    const s = await getSettings();
+    const cfg = tierConfig(s);
+    const spent = await spentByUser(rows.map((u) => u.id));
+    res.json({ users: rows.map((u) => ({ ...publicUser(u), tier: tierFor(u, spent.get(u.id) ?? 0, cfg) })), total, page, pageSize, tiers: cfg });
   }));
 
   r.post('/users', wrap(async (req, res) => {
@@ -165,7 +172,7 @@ export function adminRouter() {
 
   r.patch('/users/:id', wrap(async (req, res) => {
     const target = await findUser(req.params.id);
-    const { name, email, role, status } = req.body || {};
+    const { name, email, role, status, tierOverride } = req.body || {};
     const isSelf = target.id === req.user.id;
     const sets = [];
     const params = [];
@@ -199,6 +206,12 @@ export function adminRouter() {
       }
       sets.push('status = ?');
       params.push(status);
+    }
+    if (tierOverride !== undefined) {
+      const t = tierOverride === null || tierOverride === '' ? null : String(tierOverride);
+      if (t !== null && !isTierKey(t)) throw new HttpError(400, 'Hạng thành viên không hợp lệ.');
+      sets.push('tier_override = ?');
+      params.push(t);
     }
     if (sets.length) {
       await query(`UPDATE users SET ${sets.join(', ')} WHERE id = ?`, [...params, target.id]);

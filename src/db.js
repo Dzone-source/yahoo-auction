@@ -232,6 +232,9 @@ async function migrate(p) {
     auto_finished_at: 'DATETIME NULL',
     auto_screenshot: 'VARCHAR(255) NULL',
   };
+  if (!(await column('users', 'tier_override'))) {
+    await p.query('ALTER TABLE users ADD COLUMN tier_override VARCHAR(16) NULL');
+  }
   if (!(await column('users', 'email_verified_at'))) {
     await p.query('ALTER TABLE users ADD COLUMN email_verified_at DATETIME NULL');
   }
@@ -363,6 +366,7 @@ export async function getSettings() {
     bidMinBalanceVnd: Number(map.bid_min_balance_vnd ?? DEFAULT_SETTINGS.bid_min_balance_vnd),
     bidFeePercent: Number(map.bid_fee_percent ?? 0),
     bidFeeFixedVnd: Number(map.bid_fee_fixed_vnd ?? 0),
+    memberTiersRaw: map.member_tiers || '',
     topupInstructions: map.topup_instructions ?? '',
     bank: {
       bin: map.bank_bin ?? DEFAULT_SETTINGS.bank_bin,

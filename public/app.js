@@ -896,7 +896,7 @@ async function renderBidBox(box, item) {
     setChildren(est,
       estRow(`Tiền hàng (${yen(v)} × ${st.rateVnd.toLocaleString('vi-VN')})`, fmtVnd(e.goodsVnd)),
       estRow(`Ship tới kho ${destName(ship)} (${shipText(ship)})`, shipKnown(ship) ? fmtVnd(e.shipVnd) : '—'),
-      estRow(`Phí đặt hộ (${feeText(st)})`, fmtVnd(e.feeVnd)),
+      estRow(`Phí đặt hộ${st.tier ? ` – hạng ${st.tier.label}` : ''} (${feeText(st)})`, fmtVnd(e.feeVnd)),
       estRow(shipKnown(ship) ? 'Tổng tối đa (gồm ship tới Osaka)' : 'Tổng tối đa (chưa gồm ship)', fmtVnd(e.totalVnd), true),
       estRow('Tiền cọc giữ lại ngay', fmtVnd(st.depositVnd)));
   };
@@ -1335,6 +1335,43 @@ function hbtn({ icon, label, href, onclick, title, cls = '', link = true }) {
   return h('button', { class: `hbtn ${cls}`, type: 'button', onclick, title: title || label }, inner);
 }
 
+// ---- Hạng thành viên -----------------------------------------------------------------
+const TIER_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 3h11l4.5 6-10 12L2 9z" fill="var(--t2)"/><path d="M2 9h20L12 21z" fill="var(--t1)"/><path d="M6.5 3 9 9h6l2.5-6M2 9h20M9 9l3 12 3-12" fill="none" stroke="#fff" stroke-opacity=".55" stroke-width=".9" stroke-linejoin="round"/></svg>';
+function tierIcon(key) {
+  const el = h('span', { class: `tier-ico tier-${key}` });
+  el.innerHTML = TIER_SVG; // SVG tĩnh, không chứa dữ liệu người dùng
+  return el;
+}
+function tierBadge(tier, { big = false } = {}) {
+  if (!tier) return null;
+  return h('span', { class: `tier-badge tier-${tier.key}${big ? ' big' : ''}`, title: `Hạng thành viên ${tier.label}` }, tierIcon(tier.key), h('span', {}, tier.label));
+}
+
+function tierPanel() {
+  const t = currentUser?.tier;
+  const tiers = serverConfig.tiers || [];
+  if (!t || !tiers.length) return null;
+  const pct = t.next ? Math.min(100, Math.round((t.spentVnd / t.next.minSpendVnd) * 100)) : 100;
+  return h('section', { class: 'panel tier-panel', id: 'tier' },
+    h('h2', {}, 'Hạng thành viên'),
+    h('div', { class: 'tier-head' },
+      tierBadge(t, { big: true }),
+      h('div', { class: 'tier-head-info' },
+        h('div', {}, 'Phí đặt hộ của bạn: ', h('strong', {}, feeText(t))),
+        h('div', { class: 'muted small' }, `Tổng giá trị đơn đã hoàn tất: ${fmtVnd(t.spentVnd)}`),
+        t.manual ? h('div', { class: 'muted small' }, 'Hạng do quản trị viên chỉ định.') : null)),
+    t.next
+      ? h('div', { class: 'tier-progress' },
+        h('div', { class: 'tier-bar' }, h('span', { style: `width:${pct}%` })),
+        h('div', { class: 'small' }, 'Còn ', h('strong', {}, fmtVnd(t.next.remainingVnd)), ' để lên hạng ', tierBadge(t.next)))
+      : (!t.manual ? h('div', { class: 'small muted' }, 'Bạn đang ở hạng cao nhất. Cảm ơn bạn!') : null),
+    h('div', { class: 'tier-table' },
+      tiers.map((x) => h('div', { class: `tier-row${x.key === t.key ? ' current' : ''}` },
+        tierBadge(x),
+        h('span', { class: 'small' }, x.minSpendVnd ? `từ ${fmtVnd(x.minSpendVnd)}` : 'mặc định'),
+        h('span', { class: 'small' }, 'phí ', h('strong', {}, feeText(x)))))));
+}
+
 function withBadge(el, n) {
   if (n > 0) el.append(h('span', { class: 'hb-badge', 'aria-label': `${n} thông báo mới` }, n > 9 ? '9+' : n));
   return el;
@@ -1418,6 +1455,12 @@ function askNotificationPermission() {
   if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission().catch(() => {});
 }
 
+function tierButton(t) {
+  const b = hbtn({ icon: '', label: t.label, href: '/account#tier', title: `Hạng thành viên ${t.label} – phí đặt hộ ${feeText(t)}`, cls: `hb-tier tier-${t.key}` });
+  b.querySelector('.hb-icon').replaceWith(tierIcon(t.key));
+  return b;
+}
+
 function renderUserMenu() {
   const here = encodeURIComponent(location.pathname + location.search);
   const onAuthPage = ['/login', '/register'].includes(location.pathname);
@@ -1431,6 +1474,7 @@ function renderUserMenu() {
       hbtn({ icon: '💰', label: fmtShort(currentUser.balanceVnd), href: '/account#wallet', title: `Số dư ví: ${fmtVnd(currentUser.balanceVnd)} – bấm để nạp tiền`, cls: 'hb-wallet' }),
       withBadge(hbtn({ icon: '📦', label: 'Đơn', href: '/orders', title: 'Đơn đấu giá của tôi' }), unreadCount),
       currentUser.role === 'admin' ? hbtn({ icon: '🛠', label: 'Quản trị', href: '/admin', link: false }) : null,
+      currentUser.tier ? tierButton(currentUser.tier) : null,
       hbtn({ icon: '👤', label: 'Tài khoản', href: '/account', title: `${currentUser.name} (${currentUser.email})` }),
       settingsBtn,
       hbtn({ icon: '⎋', label: 'Thoát', onclick: logout, title: 'Đăng xuất', cls: 'hb-logout' }));
@@ -1590,7 +1634,7 @@ function renderAccount() {
     pOk.hidden = true;
     try {
       const data = await api('/api/auth/profile', { method: 'POST', json: { name: profile.name.value } });
-      currentUser = data.user;
+      currentUser = { ...currentUser, ...data.user };
       renderUserMenu();
       pOk.textContent = 'Đã lưu.';
       pOk.hidden = false;
@@ -1626,15 +1670,17 @@ function renderAccount() {
   h('button', { class: 'btn btn-primary', type: 'submit' }, 'Đổi mật khẩu'));
 
   setChildren(app, h('div', { class: 'account' },
-    h('h1', {}, 'Tài khoản của tôi'),
+    h('h1', { class: 'account-title' }, 'Tài khoản của tôi', tierBadge(currentUser.tier)),
     h('p', { class: 'muted small' },
       `Vai trò: ${currentUser.role === 'admin' ? 'Quản trị viên' : 'Thành viên'} · Tham gia: ${new Date(currentUser.createdAt).toLocaleDateString('vi-VN')}`),
     walletPanel(),
+    tierPanel(),
     h('section', { class: 'panel' }, h('h2', {}, 'Thông tin'), profile),
     h('section', { class: 'panel' }, h('h2', {}, 'Đổi mật khẩu'), pw),
     h('div', { style: 'margin-top:12px;display:flex;gap:8px;justify-content:center' },
       h('button', { class: 'btn', type: 'button', onclick: openSettings }, '⚙ Cài đặt hiển thị'),
       h('button', { class: 'btn', type: 'button', onclick: logout }, 'Đăng xuất'))));
+  if (location.hash === '#tier') document.getElementById('tier')?.scrollIntoView({ block: 'start' });
 }
 
 loadConfig().finally(route);

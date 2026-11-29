@@ -351,6 +351,17 @@ Kết quả của mỗi lần tự đặt giá:
 
 Mỗi lần chỉ đặt một đơn, đơn sắp kết thúc được đặt trước. Ảnh chụp được giữ 30 ngày.
 
+#### Hạng thành viên & phí đặt hộ
+
+Khách được xếp 5 hạng **BRONZE → SILVER → GOLD → PLATINUM → TITANIUM**, mỗi hạng có phí đặt hộ riêng
+(% trên tiền hàng + phí cố định mỗi đơn).
+
+- **Cài đặt → Hạng thành viên & phí đặt hộ**: chỉnh mốc chi tiêu và phí của từng hạng. Khách tự lên hạng khi tổng
+  tiền hàng của các đơn **đã hoàn tất** đạt mốc (mặc định 20tr / 50tr / 100tr / 200tr ₫, chỉnh được).
+- **Người dùng → Sửa → Hạng thành viên**: gán hạng tay cho khách (VIP…) hoặc để "Tự động theo chi tiêu".
+- Khách thấy biểu tượng hạng trên header (cạnh nút Tài khoản), trong trang Tài khoản (phí hiện tại, còn bao nhiêu để
+  lên hạng, bảng các mốc) và trong khung đặt giá. Phí được chốt vào đơn lúc tạo; đổi phí không ảnh hưởng đơn cũ.
+
 #### Email xác minh khi đăng ký (SMTP)
 
 Mục **Email** trong `/admin`:

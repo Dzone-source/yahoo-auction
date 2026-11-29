@@ -736,3 +736,41 @@ body.has-mobile-bar .site-toast { bottom: 88px; }
 @media (max-width: 380px) {
   .header-main .logo-text { display: none; }
 }
+
+/* ---- Hạng thành viên ---- */
+.tier-bronze   { --t1: #e8a96a; --t2: #a0612b; --tbg: linear-gradient(135deg, #f6d3b0, #d99a5e); --tfg: #5c3311; }
+.tier-silver   { --t1: #e9edf2; --t2: #8a95a3; --tbg: linear-gradient(135deg, #f4f6f9, #c3cad3); --tfg: #3b4450; }
+.tier-gold     { --t1: #ffe27a; --t2: #c8930e; --tbg: linear-gradient(135deg, #fff1b8, #f2c335); --tfg: #6b4a00; }
+.tier-platinum { --t1: #d4f3f7; --t2: #4fa3b5; --tbg: linear-gradient(135deg, #e6fbfd, #9fd8e3); --tfg: #1d5662; }
+.tier-titanium { --t1: #a7b3c4; --t2: #2e3747; --tbg: linear-gradient(135deg, #5d6878, #232a36); --tfg: #f1f4f8; }
+.tier-ico { display: inline-flex; width: 18px; height: 18px; flex-shrink: 0; }
+.tier-ico svg { width: 100%; height: 100%; display: block; filter: drop-shadow(0 1px 1px rgba(0,0,0,.18)); }
+.tier-badge {
+  display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px 2px 4px; border-radius: 999px;
+  background: var(--tbg); color: var(--tfg); font-size: 11px; font-weight: 800; letter-spacing: .4px;
+  line-height: 18px; vertical-align: middle; white-space: nowrap; box-shadow: inset 0 0 0 1px rgba(0,0,0,.08);
+}
+.tier-badge .tier-ico { width: 16px; height: 16px; }
+.tier-badge.big { font-size: 15px; padding: 5px 14px 5px 8px; gap: 6px; line-height: 24px; }
+.tier-badge.big .tier-ico { width: 24px; height: 24px; }
+.hbtn.hb-tier { background: var(--tbg); color: var(--tfg); border-color: transparent; font-weight: 800; letter-spacing: .3px; }
+.hbtn.hb-tier:hover, .hbtn.hb-tier[aria-current=page] { background: var(--tbg); color: var(--tfg); border-color: var(--t2); }
+.hbtn.hb-tier .tier-ico { width: 20px; height: 20px; }
+.hbtn.hb-tier .tier-ico svg { filter: drop-shadow(0 1px 1px rgba(0,0,0,.3)); }
+.account-title { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.tier-head { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-bottom: 12px; }
+.tier-head-info { display: grid; gap: 3px; }
+.tier-progress { display: grid; gap: 6px; margin-bottom: 12px; }
+.tier-bar { height: 8px; border-radius: 4px; background: var(--surface-2); overflow: hidden; box-shadow: inset 0 0 0 1px var(--border); }
+.tier-bar span { display: block; height: 100%; background: linear-gradient(90deg, var(--bid), #f5a623); border-radius: 4px; }
+.tier-table { display: grid; gap: 4px; }
+.tier-row {
+  display: grid; grid-template-columns: 120px minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: 8px;
+  padding: 6px 8px; border-radius: 8px; border: 1px solid transparent;
+}
+.tier-row.current { border-color: var(--bid); background: var(--surface-2); }
+@media (max-width: 640px) {
+  .hbtn.hb-tier .tier-ico { width: 18px; height: 18px; }
+  .tier-row { grid-template-columns: 104px minmax(0, 1fr); }
+  .tier-row > :last-child { grid-column: 2; }
+}

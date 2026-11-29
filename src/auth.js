@@ -1,4 +1,5 @@
 // Đăng ký, đăng nhập, phiên làm việc (cookie) và phân quyền.
+import { userTier } from './tiers.js';
 import crypto from 'node:crypto';
 import { promisify } from 'node:util';
 import express from 'express';
@@ -71,6 +72,7 @@ export function publicUser(u) {
     role: u.role,
     status: u.status,
     balanceVnd: Number(u.balance_vnd ?? 0),
+    tierOverride: u.tier_override ?? null,
     createdAt: iso(u.created_at),
     lastLoginAt: iso(u.last_login_at),
   };
@@ -258,7 +260,7 @@ export function authRouter() {
       const st = await getSettings();
       // Chỉ trả cài đặt công khai (không lộ cấu hình SMTP…).
       res.json({
-        user: publicUser(req.user),
+        user: req.user ? { ...publicUser(req.user), tier: await userTier(req.user, st) } : null,
         settings: {
           jpyToVnd: st.jpyToVnd, jpyToVndUpdatedAt: st.jpyToVndUpdatedAt, allowRegistration: st.allowRegistration,
           requireLogin: st.requireLogin, bidsEnabled: st.bidsEnabled, emailVerifyRequired: st.emailVerifyRequired,

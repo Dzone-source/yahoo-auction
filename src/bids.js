@@ -7,6 +7,7 @@
 //   - Thắng và khách đã thanh toán (completed): quản trị viên chọn trừ cọc vào tiền thanh toán (captured)
 //     hoặc hoàn cọc về số dư.
 //   - Thắng nhưng khách không thanh toán (forfeited): khách mất cọc, không hoàn.
+import { userTier } from './tiers.js';
 import express from 'express';
 import { query, one, withTransaction, getSettings } from './db.js';
 import { HttpError, requireUser, requireAdmin, publicUser } from './auth.js';
@@ -186,13 +187,14 @@ async function walletOf(userId) {
   };
 }
 
-function bidSettings(s) {
+function bidSettings(s, tier) {
   return {
     bidsEnabled: s.bidsEnabled,
     depositVnd: s.bidDepositVnd,
     minBalanceVnd: s.bidMinBalanceVnd,
-    feePercent: s.bidFeePercent,
-    feeFixedVnd: s.bidFeeFixedVnd,
+    feePercent: tier.feePercent,
+    feeFixedVnd: tier.feeFixedVnd,
+    tier,
     rateVnd: s.jpyToVnd,
     topupInstructions: s.topupInstructions,
   };
@@ -221,7 +223,8 @@ export function bidsRouter() {
 
   // Ví: số dư, lịch sử, hướng dẫn nạp tiền.
   r.get('/wallet', wrap(async (req, res) => {
-    res.json({ ...(await walletOf(req.user.id)), settings: bidSettings(await getSettings()) });
+    const s = await getSettings();
+    res.json({ ...(await walletOf(req.user.id)), settings: bidSettings(s, await userTier(req.user, s)) });
   }));
 
   // Danh sách đơn của tôi (đơn đang xử lý kèm giá hiện tại trên Yahoo).
@@ -235,7 +238,7 @@ export function bidsRouter() {
     res.json({
       bids: rows.map((b) => publicBid(b, live.get(b.auction_id) ?? null)),
       balanceVnd: Number(user.balance_vnd),
-      settings: bidSettings(await getSettings()),
+      settings: bidSettings(await getSettings(), await userTier(req.user, await getSettings())),
     });
   }));
 
@@ -254,6 +257,7 @@ export function bidsRouter() {
       throw Object.assign(new HttpError(402, `Số dư cần tối thiểu ${need.toLocaleString('vi-VN')} ₫ để đặt giá. Vui lòng nạp thêm tiền.`), { code: 'insufficient_balance' });
     }
 
+    const tier = await userTier(req.user, s);
     const item = await checkAuction(auctionId, maxBid);
     const ship = await getShippingCached(item, s.shipDestPref).catch(() => null);
     let titleVi = null;
@@ -280,7 +284,7 @@ export function bidsRouter() {
         [
           req.user.id, auctionId, item.title.slice(0, 500), titleVi ? titleVi.slice(0, 500) : null,
           item.images[0]?.thumb?.slice(0, 1000) || null, toMysqlDate(item.endTime), item.price, maxBid,
-          s.jpyToVnd, s.bidFeePercent, s.bidFeeFixedVnd, s.bidDepositVnd, ship?.feeJpy ?? null, ship?.status ?? 'unknown', note, req.user.id,
+          s.jpyToVnd, tier.feePercent, tier.feeFixedVnd, s.bidDepositVnd, ship?.feeJpy ?? null, ship?.status ?? 'unknown', note, req.user.id,
         ],
       );
       await changeBalance(c, req.user.id, -s.bidDepositVnd, 'deposit_hold', {

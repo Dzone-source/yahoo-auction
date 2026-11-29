@@ -226,6 +226,8 @@ async function renderUsers() {
     const self = u.id === me.id;
     return h('tr', {},
       h('td', { class: 'wrap' }, h('div', {}, u.name, self ? h('span', { class: 'muted small' }, ' (bạn)') : null), h('div', { class: 'email' }, u.email)),
+      h('td', { 'data-label': 'Hạng' }, tierBadge(u.tier),
+        h('div', { class: 'email' }, u.tier ? `${u.tier.manual ? 'Chỉ định · ' : ''}chi ${fmtVnd(u.tier.spentVnd)} · phí ${feeOf(u.tier)}` : '')),
       h('td', { 'data-label': 'Vai trò' }, roleLabel(u.role)),
       h('td', { 'data-label': 'Trạng thái' }, statusLabel(u.status)),
       h('td', { 'data-label': 'Số dư' }, h('b', {}, fmtVnd(u.balanceVnd))),
@@ -233,7 +235,7 @@ async function renderUsers() {
       h('td', { 'data-label': 'Đăng nhập gần nhất' }, fmtDate(u.lastLoginAt)),
       h('td', { class: 'cell-actions' }, h('div', { class: 'actions' },
         h('button', { class: 'btn btn-sm btn-primary', type: 'button', onclick: () => walletDialog(u) }, 'Ví'),
-        h('button', { class: 'btn btn-sm', type: 'button', onclick: () => editUser(u) }, 'Sửa'),
+        h('button', { class: 'btn btn-sm', type: 'button', onclick: () => editUser(u, data.tiers) }, 'Sửa'),
         h('button', { class: 'btn btn-sm', type: 'button', onclick: () => resetPassword(u) }, 'Đặt mật khẩu'),
         u.status === 'unverified' ? h('button', { class: 'btn btn-sm btn-primary', type: 'button', onclick: () => activateUser(u) }, 'Kích hoạt') : null,
         self || u.status === 'unverified' ? null : h('button', { class: 'btn btn-sm', type: 'button', onclick: () => toggleLock(u) }, u.status === 'locked' ? 'Mở khóa' : 'Khóa'),
@@ -250,7 +252,7 @@ async function renderUsers() {
     h('p', { class: 'muted small' }, `${fmtNum(data.total)} người dùng`),
     h('div', { class: 'table-wrap' }, rows.length
       ? h('table', { class: 'data users' },
-          h('thead', {}, h('tr', {}, ['Người dùng', 'Vai trò', 'Trạng thái', 'Số dư', 'Ngày tạo', 'Đăng nhập gần nhất', ''].map((t) => h('th', {}, t)))),
+          h('thead', {}, h('tr', {}, ['Người dùng', 'Hạng', 'Vai trò', 'Trạng thái', 'Số dư', 'Ngày tạo', 'Đăng nhập gần nhất', ''].map((t) => h('th', {}, t)))),
           h('tbody', {}, rows))
       : h('div', { class: 'empty' }, 'Không có người dùng phù hợp.')),
     totalPages > 1
@@ -281,14 +283,18 @@ function createUserDialog() {
   });
 }
 
-function editUser(u) {
+function editUser(u, tiers = []) {
   const self = u.id === me.id;
+  const tierSel = h('select', { name: 'tier' },
+    h('option', { value: '', selected: !u.tierOverride }, 'Tự động theo chi tiêu'),
+    tiers.map((t) => h('option', { value: t.key, selected: u.tierOverride === t.key }, `${t.label} – phí ${feeOf(t)}`)));
   openForm(`Sửa: ${u.name}`, [
     field('Tên hiển thị', h('input', { name: 'name', required: true, maxlength: 60, value: u.name })),
     field('Email', h('input', { name: 'email', type: 'email', required: true, value: u.email })),
     field(self ? 'Vai trò (không thể tự đổi)' : 'Vai trò', roleSelect(u.role, self)),
+    field(`Hạng thành viên (đã chi ${fmtVnd(u.tier?.spentVnd ?? 0)})`, tierSel),
   ], 'Lưu', async (f) => {
-    const body = { name: f.name.value, email: f.email.value };
+    const body = { name: f.name.value, email: f.email.value, tierOverride: f.tier.value || null };
     if (!self) body.role = f.role.value;
     await api(`/api/admin/users/${u.id}`, { method: 'PATCH', json: body });
     if (self) me = { ...me, name: body.name, email: body.email };
@@ -342,6 +348,48 @@ async function deleteUser(u) {
   }
 }
 
+// ---- Hạng thành viên -------------------------------------------------------------------
+const TIER_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 3h11l4.5 6-10 12L2 9z" fill="var(--t2)"/><path d="M2 9h20L12 21z" fill="var(--t1)"/><path d="M6.5 3 9 9h6l2.5-6M2 9h20M9 9l3 12 3-12" fill="none" stroke="#fff" stroke-opacity=".55" stroke-width=".9" stroke-linejoin="round"/></svg>';
+function tierBadge(t) {
+  if (!t) return null;
+  const ico = h('span', { class: `tier-ico tier-${t.key}` });
+  ico.innerHTML = TIER_SVG; // SVG tĩnh
+  return h('span', { class: `tier-badge tier-${t.key}` }, ico, h('span', {}, t.label));
+}
+const feeOf = (t) => [t.feePercent ? `${t.feePercent}%` : null, t.feeFixedVnd ? fmtVnd(t.feeFixedVnd) : null].filter(Boolean).join(' + ') || 'miễn phí';
+
+function tierSettingsPanel(settings) {
+  const tiers = settings.memberTiers || [];
+  const inp = (name, value, attrs = {}) => h('input', { class: 'input', name, type: 'number', min: 0, step: 'any', required: true, value, ...attrs });
+  const rows = tiers.map((t) => h('tr', { 'data-key': t.key },
+    h('td', {}, tierBadge(t)),
+    h('td', { 'data-label': 'Mốc chi tiêu từ (₫)' }, t.key === 'bronze'
+      ? h('span', { class: 'muted small' }, '0 (mặc định)')
+      : inp('minSpendVnd', t.minSpendVnd, { step: 1000000 })),
+    h('td', { 'data-label': 'Phí %' }, inp('feePercent', t.feePercent, { max: 100, step: 0.1 })),
+    h('td', { 'data-label': 'Phí cố định/đơn (₫)' }, inp('feeFixedVnd', t.feeFixedVnd, { step: 1000 }))));
+  const form = h('form', { onsubmit: async (e) => {
+    e.preventDefault();
+    const memberTiers = [...form.querySelectorAll('tr[data-key]')].map((tr) => {
+      const v = (n) => Number(tr.querySelector(`[name=${n}]`)?.value ?? 0);
+      return { key: tr.dataset.key, minSpendVnd: v('minSpendVnd'), feePercent: v('feePercent'), feeFixedVnd: v('feeFixedVnd') };
+    });
+    try {
+      await api('/api/admin/settings', { method: 'PUT', json: { memberTiers } });
+      toast('Đã lưu hạng thành viên và phí đặt hộ.');
+    } catch (ex) {
+      toast(ex.message, true);
+    }
+  } },
+  h('div', { class: 'table-wrap' }, h('table', { class: 'data tiers' },
+    h('thead', {}, h('tr', {}, ['Hạng', 'Mốc chi tiêu từ (₫)', 'Phí đặt hộ (%)', 'Phí cố định/đơn (₫)'].map((x) => h('th', {}, x)))),
+    h('tbody', {}, rows))),
+  h('button', { class: 'btn btn-primary', type: 'submit', style: 'margin-top:10px' }, 'Lưu hạng & phí đặt hộ'));
+  return h('section', { class: 'panel', id: 'tiers' }, h('h2', {}, 'Hạng thành viên & phí đặt hộ'),
+    h('p', { class: 'muted small' }, 'Khách tự lên hạng khi tổng tiền hàng của các đơn đã hoàn tất đạt mốc. Phí % tính trên tiền hàng (giá thắng × tỷ giá), cộng phí cố định mỗi đơn. Có thể gán hạng tay cho từng khách ở mục Người dùng → Sửa. Phí mới chỉ áp dụng cho đơn tạo sau khi lưu.'),
+    form);
+}
+
 // ---- Cài đặt -----------------------------------------------------------------------
 async function renderSettings() {
   const { settings } = await api('/api/admin/settings');
@@ -364,6 +412,7 @@ async function renderSettings() {
       sw('allowRegistration', 'Cho phép đăng ký tài khoản mới', 'Tắt để chỉ quản trị viên mới tạo được tài khoản (ở mục Người dùng).'),
       sw('requireLogin', 'Yêu cầu đăng nhập để xem', 'Bật để khách phải đăng nhập mới tìm kiếm và xem sản phẩm được.'),
       sw('bidsEnabled', 'Nhận đặt giá hộ', 'Tắt để tạm ngừng nhận đơn đặt giá mới (đơn cũ vẫn xử lý bình thường).')),
+    tierSettingsPanel(settings),
     bankSettingsPanel(settings),
     bidSettingsPanel(settings),
   );
@@ -415,8 +464,6 @@ function bidSettingsPanel(settings) {
       await api('/api/admin/settings', { method: 'PUT', json: {
         bidDepositVnd: Number(form.deposit.value),
         bidMinBalanceVnd: Number(form.minBalance.value),
-        bidFeePercent: Number(form.feePercent.value),
-        bidFeeFixedVnd: Number(form.feeFixed.value),
         topupInstructions: instr.value,
       } });
       toast('Đã lưu cài đặt đặt giá hộ.');
@@ -426,13 +473,11 @@ function bidSettingsPanel(settings) {
   } },
   h('div', { class: 'grid-2' },
     num('deposit', settings.bidDepositVnd, 'Tiền cọc giữ mỗi đơn (₫)', { step: 1000 }),
-    num('minBalance', settings.bidMinBalanceVnd, 'Số dư tối thiểu để được đặt giá (₫)', { step: 1000 }),
-    num('feePercent', settings.bidFeePercent, 'Phí đặt hộ theo % giá thắng', { max: 100 }),
-    num('feeFixed', settings.bidFeeFixedVnd, 'Phí đặt hộ cố định mỗi đơn (₫)', { step: 1000 })),
+    num('minBalance', settings.bidMinBalanceVnd, 'Số dư tối thiểu để được đặt giá (₫)', { step: 1000 })),
   h('label', { class: 'field' }, h('span', {}, 'Hướng dẫn nạp tiền (hiện cho khách trong trang Tài khoản)'), instr),
   h('button', { class: 'btn btn-primary', type: 'submit' }, 'Lưu cài đặt đặt giá hộ'));
   return h('section', { class: 'panel' }, h('h2', {}, 'Đặt giá hộ & tiền cọc'),
-    h('p', { class: 'muted small' }, 'Khách cần số dư ≥ mức tối thiểu và ≥ tiền cọc mới tạo được đơn. Mỗi đơn giữ tiền cọc; không thắng / bị từ chối / khách hủy thì hoàn cọc; thắng mà không thanh toán thì đánh dấu “Mất cọc”. Phí mới chỉ áp dụng cho đơn tạo sau khi lưu.'),
+    h('p', { class: 'muted small' }, 'Khách cần số dư ≥ mức tối thiểu và ≥ tiền cọc mới tạo được đơn. Mỗi đơn giữ tiền cọc; không thắng / bị từ chối / khách hủy thì hoàn cọc; thắng mà không thanh toán thì đánh dấu “Mất cọc”. Phí đặt hộ chỉnh theo hạng ở mục “Hạng thành viên & phí đặt hộ”.'),
     form);
 }
 

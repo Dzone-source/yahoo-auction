@@ -1,3 +1,4 @@
+import { userTier, tierConfig } from './tiers.js';
 import express from 'express';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -74,6 +75,7 @@ export function createApp() {
   app.get('/api/config', async (req, res, next) => {
     try {
       const s = await getSettings();
+      const tier = req.user ? await userTier(req.user, s) : null;
       res.json({
         jpyToVnd: s.jpyToVnd,
         jpyToVndUpdatedAt: s.jpyToVndUpdatedAt,
@@ -83,11 +85,12 @@ export function createApp() {
         emailVerifyRequired: s.emailVerifyRequired,
         bidDepositVnd: s.bidDepositVnd,
         bidMinBalanceVnd: s.bidMinBalanceVnd,
-        bidFeePercent: s.bidFeePercent,
-        bidFeeFixedVnd: s.bidFeeFixedVnd,
+        bidFeePercent: tier ? tier.feePercent : s.bidFeePercent,
+        bidFeeFixedVnd: tier ? tier.feeFixedVnd : s.bidFeeFixedVnd,
+        tiers: tierConfig(s),
         shipDestPref: s.shipDestPref,
         translateProviders: providerOrder().map((p) => p.name),
-        user: publicUser(req.user),
+        user: req.user ? { ...publicUser(req.user), tier } : null,
       });
     } catch (err) {
       next(err);
