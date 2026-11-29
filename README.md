@@ -303,6 +303,20 @@ có sẵn của Yahoo: nhập giá tối đa của khách, Yahoo tự nâng giá
 
    Nếu khách nâng giá sau khi bạn đã đặt, đơn quay về "Chờ đặt giá" để bạn cập nhật giá mới trên Yahoo.
 
+#### Nạp tiền (VietQR) và hóa đơn
+
+- **Khách nạp tiền:** Tài khoản → **+ Nạp tiền** → chọn số tiền → hiện **mã VietQR** của tài khoản nhận tiền
+  (mặc định Vietcombank 1026126306 – VU VIET DUNG), **nội dung chuyển khoản là mã khách hàng (ID)**. Quét bằng app
+  ngân hàng, chuyển xong bấm **Tôi đã chuyển khoản** → tạo yêu cầu chờ duyệt.
+- **Admin duyệt** (mục **Nạp tiền & hóa đơn → Yêu cầu nạp tiền**): đối chiếu sao kê theo nội dung (mã khách) và số
+  tiền → **Duyệt & cộng tiền** (sửa được số tiền thực nhận) hoặc **Từ chối** (ghi lý do, khách thấy).
+- **Hóa đơn** (mục **Nạp tiền & hóa đơn → Hóa đơn**): các đơn đã thắng, gồm tiền hàng + phí đặt hộ + phụ phí (nhập khi
+  bấm "Thắng", ví dụ ship nội địa Nhật) − tiền cọc. Thu bằng **Thu từ ví** (trừ số dư khách) hoặc **Đã nhận chuyển
+  khoản**; khách không trả thì **Không thanh toán – Mất cọc**. Khách cũng tự bấm **Thanh toán bằng số dư** ở trang
+  Đơn đấu giá. Nếu tổng hóa đơn nhỏ hơn tiền cọc, phần cọc dư được hoàn về ví.
+- Đổi tài khoản nhận tiền, tiền tố nội dung (ví dụ `DGN` → nội dung `DGN15`) và số tiền nạp tối thiểu ở **Cài đặt →
+  Tài khoản nhận tiền nạp (VietQR)**.
+
 #### Tự động đặt giá khi duyệt đơn
 
 Khi có nhiều đơn, máy chủ có thể tự đặt giá trên Yahoo bằng tài khoản Yahoo của bạn: mở trình duyệt Chromium chạy
@@ -636,6 +650,8 @@ src/items.js      Bộ nhớ đệm sản phẩm Yahoo dùng chung
 src/autobid.js    Tự đặt giá: tài khoản Yahoo (cookie mã hóa), hàng đợi, API quản trị
 src/yahoo-bot.js  Điều khiển Chromium (playwright-core): kiểm tra đăng nhập, đặt giá, chụp màn hình
 src/crypto.js     Mã hóa AES-256-GCM bằng SECRET_KEY
+src/topups.js     Yêu cầu nạp tiền, duyệt nạp, hóa đơn, thu tiền từ ví
+src/vietqr.js     Tạo mã VietQR (chuẩn EMVCo/NAPAS) và ảnh QR SVG
 src/cli.js        Lệnh quản trị: create-admin, reset-password, unlock, list-admins
 src/yahoo.js      Tải trang Yahoo, đọc JSON __NEXT_DATA__, chuẩn hóa dữ liệu, làm sạch HTML mô tả
 src/translate.js  Dịch nhiều nhà cung cấp, gộp yêu cầu, chia nhỏ văn bản dài, bộ nhớ đệm

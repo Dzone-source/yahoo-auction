@@ -215,11 +215,6 @@ const CATEGORIES = [
   [24242, 'Sở thích, văn hóa', '🎨'], [22152, 'Âm nhạc', '🎵'], [21600, 'Sách, tạp chí', '📚'],
   [24698, 'Thể thao, dã ngoại', '⛳'], [42177, 'Làm đẹp, sức khỏe', '💄'], [26318, 'Ô tô, xe máy', '🚗'],
 ];
-const KEYWORDS = [
-  ['ニンテンドースイッチ', 'Nintendo Switch'], ['ポケモンカード', 'Thẻ Pokémon'], ['セイコー 腕時計', 'Đồng hồ Seiko'],
-  ['ガンプラ', 'Mô hình Gundam'], ['フィルムカメラ', 'Máy ảnh phim'], ['ルイヴィトン', 'Louis Vuitton'],
-  ['レコード', 'Đĩa than'], ['釣り リール', 'Máy câu cá'], ['日本刀 鍔', 'Phụ kiện kiếm Nhật'], ['ゴルフクラブ', 'Gậy golf'],
-];
 
 const catSelect = document.getElementById('search-cat');
 catSelect.append(...CATEGORIES.map(([id, name]) => h('option', { value: id }, name)));
@@ -258,30 +253,17 @@ function renderHome() {
   catSelect.value = '';
   renderCatnav(null);
   const recent = store.get('recent', []);
-  const step = (n, text) => h('div', { class: 'step' }, h('b', {}, n), text);
-
   setChildren(app, h('div', { class: 'home' },
-    h('aside', { class: 'side-cats', 'aria-label': 'Danh mục' }, h('h2', {}, 'Tìm theo danh mục'), CATEGORIES.map(catLink)),
-    h('div', {},
-      h('div', { class: 'cat-grid', style: 'margin-bottom:12px' }, CATEGORIES.map(catLink)),
-      h('section', { class: 'welcome' },
-        h('h1', {}, 'Săn hàng Yahoo! Auctions Nhật Bản bằng tiếng Việt'),
-        h('p', {}, 'Tìm kiếm, xem toàn bộ ảnh và đọc mô tả sản phẩm đã được dịch tự động sang tiếng Việt, kèm giá quy đổi ra tiền Việt.'),
-        h('div', { class: 'steps' },
-          step('Bước 1', 'Gõ từ khóa tiếng Việt/Nhật, hoặc dán link sản phẩm Yahoo vào ô tìm kiếm.'),
-          step('Bước 2', 'Xem ảnh, mô tả đã dịch, giá ¥ và ₫, thời gian còn lại.'),
-          step('Bước 3', 'Bấm “Đấu giá trên Yahoo” hoặc gửi link cho dịch vụ mua hộ.'))),
-      h('section', { class: 'section' },
-        h('div', { class: 'section-head' }, h('h2', {}, 'Từ khóa phổ biến')),
-        h('div', { class: 'chips' }, KEYWORDS.map(([ja, vi]) =>
-          h('a', { class: 'chip', href: `/search?q=${encodeURIComponent(ja)}`, 'data-link': true }, vi, h('small', { lang: 'ja' }, ja))))),
-      recent.length
-        ? h('section', { class: 'section' },
-            h('div', { class: 'section-head' },
-              h('h2', {}, 'Đã xem gần đây'),
-              h('button', { class: 'link-btn small', type: 'button', onclick: () => { store.set('recent', []); renderHome(); } }, 'Xóa lịch sử')),
-            h('div', { class: 'hscroll' }, recent.map(miniCard)))
-        : null)));
+    h('section', {},
+      h('div', { class: 'section-head' }, h('h2', {}, 'Danh mục')),
+      h('div', { class: 'cat-grid' }, CATEGORIES.map(catLink))),
+    recent.length
+      ? h('section', { class: 'section' },
+          h('div', { class: 'section-head' },
+            h('h2', {}, 'Đã xem gần đây'),
+            h('button', { class: 'link-btn small', type: 'button', onclick: () => { store.set('recent', []); renderHome(); } }, 'Xóa lịch sử')),
+          h('div', { class: 'hscroll' }, recent.map(miniCard)))
+      : null));
 }
 
 // ---- Tìm kiếm ----------------------------------------------------------------
@@ -749,7 +731,7 @@ const DEPOSIT_STATUS = {
   captured: 'Cọc đã trừ vào thanh toán',
   forfeited: 'Mất cọc',
 };
-const TX_TYPE = { topup: 'Nạp tiền', adjust: 'Điều chỉnh', deposit_hold: 'Giữ cọc', deposit_refund: 'Hoàn cọc' };
+const TX_TYPE = { topup: 'Nạp tiền', adjust: 'Điều chỉnh', deposit_hold: 'Giữ cọc', deposit_refund: 'Hoàn cọc', payment: 'Thanh toán' };
 const statusBadge = (st) => h('span', { class: `badge ${BID_STATUS[st]?.[1] || ''}` }, BID_STATUS[st]?.[0] || st);
 const OPEN_BID = ['pending', 'placed'];
 
@@ -965,11 +947,9 @@ async function renderOrders() {
           left ? h('div', {}, h('span', {}, 'Còn lại'), h('b', { class: left.soon ? 'price' : '' }, left.text)) : null,
           h('div', {}, h('span', {}, b.finalPriceJpy ? 'Tổng (chưa ship)' : 'Tổng tối đa (chưa ship)'), h('b', {}, fmtVnd(b.estimate.totalVnd))),
           h('div', {}, h('span', {}, 'Tiền cọc'), h('b', {}, fmtVnd(b.depositVnd)), h('small', {}, ` · ${DEPOSIT_STATUS[b.depositStatus]}`)),
-          b.status === 'won' && b.depositStatus === 'held'
-            ? h('div', {}, h('span', {}, 'Còn phải trả (đã trừ cọc)'), h('b', { class: 'price' }, fmtVnd(Math.max(0, b.estimate.totalVnd - b.depositVnd))))
-            : null),
+          null),
         outbid ? h('div', { class: 'warn-text' }, 'Đang bị vượt giá. Nâng giá nếu muốn tiếp tục đấu.') : null,
-        b.status === 'won' ? h('div', { class: 'notice' }, 'Bạn đã thắng! Vui lòng thanh toán theo hướng dẫn của chúng tôi. Không thanh toán sẽ mất tiền cọc.') : null,
+        b.invoice ? invoiceBox(b) : null,
         b.adminNote ? h('div', { class: 'order-note' }, 'Ghi chú từ chúng tôi: ', b.adminNote) : null,
         h('div', { class: 'order-actions' },
           OPEN_BID.includes(b.status) ? h('button', { class: 'btn btn-sm', type: 'button', onclick: async () => {
@@ -997,6 +977,39 @@ async function renderOrders() {
           h('a', { class: 'btn btn-sm', href: `https://auctions.yahoo.co.jp/jp/auction/${b.auctionId}`, target: '_blank', rel: 'noopener' }, 'Yahoo ↗'))));
   }
 
+  function invoiceBox(b) {
+    const inv = b.invoice;
+    const row = (label, value, cls = '') => h('div', { class: `est-row ${cls}` }, h('span', {}, label), h('span', {}, value));
+    const canPay = data.balanceVnd >= inv.dueVnd;
+    return h('div', { class: `invoice${inv.paid ? ' paid' : ''}` },
+      h('div', { class: 'invoice-title' }, inv.paid ? '✓ Hóa đơn đã thanh toán' : b.status === 'won' ? 'Hóa đơn – chờ thanh toán' : 'Hóa đơn'),
+      row(`Tiền hàng (${yen(b.finalPriceJpy)} × ${b.rateVnd.toLocaleString('vi-VN')})`, fmtVnd(inv.goodsVnd)),
+      row('Phí đặt hộ', fmtVnd(inv.feeVnd)),
+      inv.extraFeeVnd ? row('Phụ phí (ship nội địa…)', fmtVnd(inv.extraFeeVnd)) : null,
+      row('Tổng', fmtVnd(inv.totalVnd), 'strong'),
+      inv.depositAppliedVnd ? row('Trừ tiền cọc', `−${fmtVnd(inv.depositAppliedVnd)}`) : null,
+      inv.depositRefundVnd ? row('Cọc dư hoàn về ví khi thanh toán', `+${fmtVnd(inv.depositRefundVnd)}`) : null,
+      row(inv.paid ? 'Đã thanh toán' : 'Còn phải trả', fmtVnd(inv.dueVnd), 'strong due'),
+      b.status === 'won'
+        ? h('div', { class: 'order-actions', style: 'margin-top:8px' },
+            canPay
+              ? h('button', { class: 'btn btn-primary', type: 'button', onclick: async () => {
+                  if (!confirm(`Thanh toán ${fmtVnd(inv.dueVnd)} cho đơn #${b.id} bằng số dư ví?`)) return;
+                  try {
+                    const r = await api(`/api/bids/${b.id}/pay`, { method: 'POST', json: {} });
+                    setBalance(r.balanceVnd);
+                    toast('Đã thanh toán. Cảm ơn bạn!');
+                    renderOrders();
+                  } catch (ex) {
+                    toast(ex.message, true);
+                  }
+                } }, `Thanh toán ${fmtVnd(inv.dueVnd)} bằng số dư`)
+              : [h('span', { class: 'warn-text' }, `Số dư ${fmtVnd(data.balanceVnd)} chưa đủ. `),
+                  h('button', { class: 'btn btn-primary', type: 'button', onclick: () => openTopupDialog(() => {}) }, 'Nạp tiền')],
+            h('span', { class: 'small muted' }, 'Không thanh toán sẽ mất tiền cọc.'))
+        : null);
+  }
+
   draw();
   setChildren(app, h('div', { class: 'orders' },
     h('div', { class: 'orders-head' },
@@ -1006,35 +1019,151 @@ async function renderOrders() {
     list));
 }
 
+// ---- Nạp tiền bằng VietQR ---------------------------------------------------------------
+const TOPUP_STATUS = {
+  pending: ['Chờ duyệt', 'badge-store'],
+  approved: ['Đã cộng tiền', 'badge-ship'],
+  rejected: ['Bị từ chối', 'badge-lost'],
+  cancelled: ['Đã hủy', 'badge-closed'],
+};
+const TOPUP_PRESETS = [200000, 500000, 1000000, 2000000, 5000000];
+
+function copyBtn(text) {
+  return h('button', { class: 'btn btn-sm copy-btn', type: 'button', onclick: (e) => copyText(String(text), e.currentTarget) }, 'Sao chép');
+}
+
+// Hộp thoại nạp tiền: chọn số tiền -> mã VietQR -> khách báo đã chuyển khoản.
+async function openTopupDialog(onDone) {
+  let info;
+  try {
+    info = await api('/api/topups');
+  } catch (err) {
+    toast(err.message, true);
+    return;
+  }
+  const dlg = h('dialog', { class: 'dialog topup-dialog' });
+  document.body.append(dlg);
+  dlg.addEventListener('close', () => dlg.remove());
+  const close = () => dlg.close();
+
+  function stepAmount(preset) {
+    const input = h('input', { type: 'number', min: info.minVnd, step: 1000, inputmode: 'numeric', required: true, placeholder: 'Số tiền (₫)', value: preset || '' });
+    const chips = TOPUP_PRESETS.map((v) => h('button', { type: 'button', class: 'chip', onclick: () => { input.value = v; } }, fmtVnd(v)));
+    const form = h('form', { onsubmit: (e) => {
+      e.preventDefault();
+      stepQr(Number(input.value));
+    } },
+    h('h2', {}, 'Nạp tiền vào ví'),
+    h('p', { class: 'small muted' }, `Mã khách hàng của bạn: `, h('b', {}, info.customerId), `. Tối thiểu ${fmtVnd(info.minVnd)}.`),
+    h('div', { class: 'chips', style: 'margin-bottom:10px' }, chips),
+    h('label', { class: 'field' }, h('span', {}, 'Số tiền muốn nạp (₫)'), input),
+    h('div', { class: 'dialog-actions' },
+      h('button', { class: 'btn', type: 'button', onclick: close }, 'Đóng'),
+      h('button', { class: 'btn btn-primary', type: 'submit' }, 'Tạo mã QR')));
+    setChildren(dlg, form);
+    input.focus();
+  }
+
+  async function stepQr(amount) {
+    setChildren(dlg, h('div', { class: 'skeleton', style: 'height:320px' }));
+    let qr;
+    try {
+      qr = await api(`/api/topups/qr?amount=${amount}`);
+    } catch (err) {
+      toast(err.message, true);
+      return stepAmount(amount);
+    }
+    const qrBox = h('div', { class: 'qr-box', html: qr.svg });
+    const row = (label, value, copy, strong) => h('div', { class: 'bank-row' },
+      h('span', { class: 'muted' }, label), h('b', { class: strong ? 'hl' : '' }, value), copy ? copyBtn(copy) : h('span'));
+    const err = h('div', { class: 'form-error', hidden: true });
+    const confirmBtn = h('button', { class: 'btn btn-primary', type: 'button', onclick: async () => {
+      confirmBtn.disabled = true;
+      try {
+        const r = await api('/api/topups', { method: 'POST', json: { amountVnd: amount } });
+        setChildren(dlg,
+          h('h2', {}, 'Đã gửi yêu cầu nạp tiền'),
+          h('p', {}, `Yêu cầu #${r.request.id}: ${fmtVnd(amount)}. Tiền sẽ được cộng vào ví ngay khi chúng tôi xác nhận đã nhận chuyển khoản.`),
+          h('div', { class: 'dialog-actions' }, h('button', { class: 'btn btn-primary', type: 'button', onclick: close }, 'Đóng')));
+        onDone?.();
+      } catch (ex) {
+        err.textContent = ex.message;
+        err.hidden = false;
+        confirmBtn.disabled = false;
+      }
+    } }, 'Tôi đã chuyển khoản');
+    setChildren(dlg,
+      h('h2', {}, 'Quét mã để chuyển khoản'),
+      h('p', { class: 'small muted' }, 'Mở ứng dụng ngân hàng → Quét QR. Số tiền và nội dung được điền sẵn.'),
+      qrBox,
+      h('div', { class: 'bank-info' },
+        row('Ngân hàng', qr.bank.name),
+        row('Số tài khoản', qr.bank.account, qr.bank.account),
+        row('Chủ tài khoản', qr.bank.accountName),
+        row('Số tiền', fmtVnd(qr.amountVnd), qr.amountVnd),
+        row('Nội dung', qr.transferContent, qr.transferContent, true)),
+      h('p', { class: 'notice small' }, 'Ghi ĐÚNG nội dung chuyển khoản là mã khách hàng ', h('b', {}, qr.transferContent), ' để chúng tôi cộng tiền đúng tài khoản. Sau khi chuyển xong, bấm "Tôi đã chuyển khoản".'),
+      err,
+      h('div', { class: 'dialog-actions' },
+        h('button', { class: 'btn', type: 'button', onclick: () => stepAmount(amount) }, '‹ Đổi số tiền'),
+        confirmBtn));
+  }
+
+  stepAmount();
+  dlg.showModal();
+}
+
 // Mục "Ví" trong trang tài khoản.
 function walletPanel() {
   const body = h('div', {}, h('div', { class: 'skeleton loading-line' }));
-  const panel = h('section', { class: 'panel', id: 'wallet' }, h('h2', {}, 'Ví tiền cọc'), body);
-  api('/api/bids/wallet').then((w) => {
+  const panel = h('section', { class: 'panel', id: 'wallet' }, h('h2', {}, 'Ví tiền'), body);
+  const load = () => Promise.all([api('/api/bids/wallet'), api('/api/topups')]).then(([w, t]) => {
     setBalance(w.balanceVnd);
     const st = w.settings;
+    const requests = t.requests.slice(0, 10);
     setChildren(body,
-      h('div', { class: 'wallet-balance' }, h('span', { class: 'muted' }, 'Số dư khả dụng'), h('strong', {}, fmtVnd(w.balanceVnd))),
+      h('div', { class: 'wallet-balance' },
+        h('div', {}, h('div', { class: 'muted small' }, 'Số dư khả dụng'), h('strong', {}, fmtVnd(w.balanceVnd))),
+        h('button', { class: 'btn btn-primary btn-lg', type: 'button', onclick: () => openTopupDialog(load) }, '+ Nạp tiền')),
       h('p', { class: 'small muted' },
-        `Mỗi đơn đặt giá giữ ${fmtVnd(st.depositVnd)} tiền cọc (cần số dư tối thiểu ${fmtVnd(Math.max(st.minBalanceVnd, st.depositVnd))}). `,
-        'Không thắng: hoàn cọc. Thắng nhưng không thanh toán: mất cọc.'),
-      h('h3', { class: 'wallet-h3' }, 'Cách nạp tiền'),
-      st.topupInstructions
-        ? h('div', { class: 'topup' }, st.topupInstructions, h('div', { class: 'small muted', style: 'margin-top:6px' }, `Nội dung chuyển khoản nên ghi email: ${currentUser.email}`))
-        : h('p', { class: 'muted' }, 'Liên hệ quản trị viên để được hướng dẫn nạp tiền.'),
+        'Mã khách hàng: ', h('b', {}, t.customerId), ' (dùng làm nội dung chuyển khoản). ',
+        `Mỗi đơn đặt giá giữ ${fmtVnd(st.depositVnd)} tiền cọc: không thắng thì hoàn cọc, thắng mà không thanh toán thì mất cọc.`),
+      st.topupInstructions ? h('div', { class: 'topup' }, st.topupInstructions) : null,
+      requests.length
+        ? [h('h3', { class: 'wallet-h3' }, 'Yêu cầu nạp tiền'),
+            h('div', { class: 'tx-wrap' }, h('table', { class: 'facts tx-table' },
+              h('thead', {}, h('tr', {}, ['#', 'Thời gian', 'Số tiền', 'Trạng thái', ''].map((x) => h('th', {}, x)))),
+              h('tbody', {}, requests.map((r) => h('tr', {},
+                h('td', {}, r.id),
+                h('td', { class: 'nowrap' }, new Date(r.createdAt).toLocaleString('vi-VN', { dateStyle: 'short', timeStyle: 'short' })),
+                h('td', { class: 'nowrap' }, fmtVnd(r.amountVnd), r.creditedVnd !== null && r.creditedVnd !== r.amountVnd ? h('div', { class: 'small muted' }, `thực nhận ${fmtVnd(r.creditedVnd)}`) : null),
+                h('td', {}, h('span', { class: `badge ${TOPUP_STATUS[r.status][1]}` }, TOPUP_STATUS[r.status][0]), r.adminNote ? h('div', { class: 'small muted' }, r.adminNote) : null),
+                h('td', {}, r.status === 'pending'
+                  ? h('button', { class: 'link-btn small', type: 'button', onclick: async () => {
+                      if (!confirm(`Hủy yêu cầu nạp #${r.id}?`)) return;
+                      try {
+                        await api(`/api/topups/${r.id}/cancel`, { method: 'POST', json: {} });
+                        load();
+                      } catch (ex) {
+                        toast(ex.message, true);
+                      }
+                    } }, 'Hủy')
+                  : null))))))]
+        : null,
       h('h3', { class: 'wallet-h3' }, 'Lịch sử giao dịch'),
       w.transactions.length
         ? h('div', { class: 'tx-wrap' }, h('table', { class: 'facts tx-table' },
-            h('thead', {}, h('tr', {}, ['Thời gian', 'Loại', 'Số tiền', 'Số dư sau', 'Ghi chú'].map((t) => h('th', {}, t)))),
-            h('tbody', {}, w.transactions.map((t) => h('tr', {},
-              h('td', { class: 'nowrap' }, new Date(t.createdAt).toLocaleString('vi-VN', { dateStyle: 'short', timeStyle: 'short' })),
-              h('td', {}, TX_TYPE[t.type] || t.type),
-              h('td', { class: `nowrap ${t.amountVnd < 0 ? 'neg' : 'pos'}` }, `${t.amountVnd > 0 ? '+' : ''}${fmtVnd(t.amountVnd)}`),
-              h('td', { class: 'nowrap' }, fmtVnd(t.balanceAfter)),
-              h('td', {}, t.note || ''))))))
+            h('thead', {}, h('tr', {}, ['Thời gian', 'Loại', 'Số tiền', 'Số dư sau', 'Ghi chú'].map((x) => h('th', {}, x)))),
+            h('tbody', {}, w.transactions.map((x) => h('tr', {},
+              h('td', { class: 'nowrap' }, new Date(x.createdAt).toLocaleString('vi-VN', { dateStyle: 'short', timeStyle: 'short' })),
+              h('td', {}, TX_TYPE[x.type] || x.type),
+              h('td', { class: `nowrap ${x.amountVnd < 0 ? 'neg' : 'pos'}` }, `${x.amountVnd > 0 ? '+' : ''}${fmtVnd(x.amountVnd)}`),
+              h('td', { class: 'nowrap' }, fmtVnd(x.balanceAfter)),
+              h('td', {}, x.note || ''))))))
         : h('p', { class: 'muted' }, 'Chưa có giao dịch.'));
     if (location.hash === '#wallet') panel.scrollIntoView({ block: 'start' });
   }).catch((err) => setChildren(body, h('div', { class: 'form-error' }, err.message)));
+  load();
   return panel;
 }
 

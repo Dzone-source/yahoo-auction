@@ -47,6 +47,8 @@ export function adminRouter() {
              COALESCE(SUM(status = 'won'), 0) AS bidsWon,
              COALESCE(SUM(CASE WHEN deposit_status = 'held' THEN deposit_vnd ELSE 0 END), 0) AS depositsHeld
       FROM bid_requests`);
+    const topups = await one("SELECT COUNT(*) AS topupsPending, COALESCE(SUM(amount_vnd), 0) AS topupsPendingVnd FROM topup_requests WHERE status = 'pending'");
+    Object.assign(bids, topups);
     res.json(Object.fromEntries(Object.entries({ ...row, ...bids }).map(([k, v]) => [k, Number(v)])));
   }));
 
@@ -105,6 +107,18 @@ export function adminRouter() {
       if (!Number.isFinite(n) || n < 0 || n > 100) throw new HttpError(400, 'Phí phần trăm phải từ 0 đến 100.');
       await setSetting('bid_fee_percent', Math.round(n * 1000) / 1000, req.user.id);
     }
+    const textSetting = async (field, key, max, re, label) => {
+      if (body[field] === undefined) return;
+      const v = String(body[field]).trim().slice(0, max);
+      if (re && !re.test(v)) throw new HttpError(400, `${label} không hợp lệ.`);
+      await setSetting(key, v, req.user.id);
+    };
+    await textSetting('bankBin', 'bank_bin', 6, /^\d{6}$/, 'Mã BIN ngân hàng (6 số)');
+    await textSetting('bankName', 'bank_name', 60, /\S/, 'Tên ngân hàng');
+    await textSetting('bankAccount', 'bank_account', 19, /^\d{6,19}$/, 'Số tài khoản');
+    await textSetting('bankAccountName', 'bank_account_name', 60, /\S/, 'Tên chủ tài khoản');
+    await textSetting('topupContentPrefix', 'topup_content_prefix', 10, /^[A-Za-z0-9]*$/, 'Tiền tố nội dung (chỉ chữ và số)');
+    await vndSetting('topupMinVnd', 'topup_min_vnd', 'Số tiền nạp tối thiểu');
     if (body.topupInstructions !== undefined) {
       const t = String(body.topupInstructions).slice(0, 2000);
       await setSetting('topup_instructions', t, req.user.id);

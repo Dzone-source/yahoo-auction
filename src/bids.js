@@ -37,7 +37,48 @@ export function estimate(jpy, rate, feePercent, feeFixedVnd) {
   return { goodsVnd, feeVnd, totalVnd: goodsVnd + feeVnd };
 }
 
-function publicBid(r, live = null) {
+/** Hóa đơn của đơn thắng: tiền hàng + phí đặt hộ + phụ phí − cọc (nếu còn giữ). */
+export function invoiceOf(r) {
+  if (!r.final_price_jpy) return null;
+  const est = estimate(r.final_price_jpy, r.rate_vnd, r.fee_percent, r.fee_fixed_vnd);
+  const extraFeeVnd = Number(r.extra_fee_vnd || 0);
+  const totalVnd = est.totalVnd + extraFeeVnd;
+  // Cọc chỉ được trừ tối đa bằng tổng hóa đơn; phần dư hoàn về ví khi thanh toán.
+  const deposit = ['held', 'captured'].includes(r.deposit_status) ? Number(r.deposit_vnd) : 0;
+  const depositAppliedVnd = Math.min(deposit, totalVnd);
+  return {
+    ...est, extraFeeVnd, totalVnd, depositAppliedVnd,
+    depositRefundVnd: r.deposit_status === 'held' ? deposit - depositAppliedVnd : 0,
+    dueVnd: totalVnd - depositAppliedVnd,
+    paid: r.status === 'completed',
+  };
+}
+
+/** Thanh toán đơn thắng bằng số dư ví (khách tự trả hoặc admin thu). */
+export async function payFromWallet(bidId, { userId = null, by }) {
+  return withTransaction(async (c) => {
+    const bid = await c.one(`SELECT * FROM bid_requests WHERE id = ?${userId ? ' AND user_id = ?' : ''} FOR UPDATE`, userId ? [bidId, userId] : [bidId]);
+    if (!bid) throw new HttpError(404, 'Không tìm thấy đơn.');
+    if (bid.status !== 'won') throw new HttpError(400, 'Chỉ thanh toán được đơn đã thắng và chưa thanh toán.');
+    const inv = invoiceOf(bid);
+    const u = await c.one('SELECT balance_vnd FROM users WHERE id = ? FOR UPDATE', [bid.user_id]);
+    if (Number(u.balance_vnd) < inv.dueVnd) {
+      throw new HttpError(402, `Số dư ${Number(u.balance_vnd).toLocaleString('vi-VN')} ₫ chưa đủ để thanh toán ${inv.dueVnd.toLocaleString('vi-VN')} ₫. Vui lòng nạp thêm.`);
+    }
+    await changeBalance(c, bid.user_id, -inv.dueVnd, 'payment', { bidId: bid.id, note: `Thanh toán đơn #${bid.id}`, by });
+    if (inv.depositRefundVnd > 0) {
+      await changeBalance(c, bid.user_id, inv.depositRefundVnd, 'deposit_refund', { bidId: bid.id, note: `Hoàn phần cọc dư đơn #${bid.id}`, by });
+    }
+    await c.q(
+      `UPDATE bid_requests SET status = 'completed', deposit_status = IF(deposit_status = 'held', 'captured', deposit_status),
+         updated_at = UTC_TIMESTAMP(), updated_by = ? WHERE id = ?`,
+      [by, bid.id],
+    );
+    return c.one('SELECT * FROM bid_requests WHERE id = ?', [bid.id]);
+  });
+}
+
+export function publicBid(r, live = null) {
   const jpy = r.final_price_jpy ?? r.max_bid_jpy;
   return {
     id: r.id,
@@ -49,6 +90,8 @@ function publicBid(r, live = null) {
     priceAtRequestJpy: r.price_at_request_jpy,
     maxBidJpy: r.max_bid_jpy,
     finalPriceJpy: r.final_price_jpy,
+    extraFeeVnd: Number(r.extra_fee_vnd || 0),
+    invoice: invoiceOf(r),
     rateVnd: Number(r.rate_vnd),
     feePercent: Number(r.fee_percent),
     feeFixedVnd: Number(r.fee_fixed_vnd),
@@ -81,7 +124,7 @@ function parseJpy(v, label = 'Giá tối đa') {
 }
 
 /** Cộng/trừ số dư trong một giao dịch, ghi lịch sử. amount âm = trừ. Không cho số dư âm. */
-async function changeBalance(c, userId, amount, type, { bidId = null, note = null, by = null } = {}) {
+export async function changeBalance(c, userId, amount, type, { bidId = null, note = null, by = null } = {}) {
   const u = await c.one('SELECT balance_vnd FROM users WHERE id = ? FOR UPDATE', [userId]);
   if (!u) throw new HttpError(404, 'Không tìm thấy người dùng.');
   const after = Number(u.balance_vnd) + amount;
@@ -257,6 +300,13 @@ export function bidsRouter() {
     res.json({ bid: publicBid(result) });
   }));
 
+  // Khách thanh toán đơn thắng bằng số dư.
+  r.post('/:id/pay', wrap(async (req, res) => {
+    const bid = await payFromWallet(Number(req.params.id), { userId: req.user.id, by: req.user.id });
+    const u = await one('SELECT balance_vnd FROM users WHERE id = ?', [req.user.id]);
+    res.json({ bid: publicBid(bid), balanceVnd: Number(u.balance_vnd) });
+  }));
+
   // Khách hủy đơn (chỉ khi còn chờ duyệt) -> hoàn cọc.
   r.post('/:id/cancel', wrap(async (req, res) => {
     const id = Number(req.params.id);
@@ -331,11 +381,18 @@ export function adminBidsRouter() {
         throw new HttpError(400, `Không thể chuyển đơn từ "${bid.status}" sang "${next}".`);
       }
       let finalPrice = bid.final_price_jpy;
-      if (next === 'won') finalPrice = parseJpy(req.body?.finalPriceJpy, 'Giá thắng');
+      let extraFee = Number(bid.extra_fee_vnd || 0);
+      if (next === 'won') {
+        finalPrice = parseJpy(req.body?.finalPriceJpy, 'Giá thắng');
+        if (req.body?.extraFeeVnd !== undefined && req.body.extraFeeVnd !== '') {
+          extraFee = Number(req.body.extraFeeVnd);
+          if (!Number.isInteger(extraFee) || extraFee < 0 || extraFee > MAX_VND) throw new HttpError(400, 'Phụ phí phải là số nguyên ₫ không âm.');
+        }
+      }
       await c.q(
-        `UPDATE bid_requests SET status = ?, final_price_jpy = ?, admin_note = COALESCE(?, admin_note),
+        `UPDATE bid_requests SET status = ?, final_price_jpy = ?, extra_fee_vnd = ?, admin_note = COALESCE(?, admin_note),
            updated_at = UTC_TIMESTAMP(), updated_by = ? WHERE id = ?`,
-        [next, finalPrice, adminNote ?? null, req.user.id, id],
+        [next, finalPrice, extraFee, adminNote ?? null, req.user.id, id],
       );
       if (['rejected', 'lost'].includes(next)) {
         await refundDeposit(c, bid, req.user.id, next === 'lost' ? 'không thắng' : 'đơn bị từ chối');
@@ -344,6 +401,10 @@ export function adminBidsRouter() {
         if (req.body?.depositAction === 'refund') {
           await refundDeposit(c, bid, req.user.id, 'khách đã thanh toán đủ');
         } else {
+          const inv = invoiceOf({ ...bid, status: 'won' });
+          if (inv?.depositRefundVnd > 0) {
+            await changeBalance(c, bid.user_id, inv.depositRefundVnd, 'deposit_refund', { bidId: bid.id, note: `Hoàn phần cọc dư đơn #${bid.id}`, by: req.user.id });
+          }
           await c.q("UPDATE bid_requests SET deposit_status = 'captured' WHERE id = ?", [id]);
         }
       }

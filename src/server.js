@@ -13,6 +13,7 @@ import { adminRouter } from './admin.js';
 import { getItemCached } from './items.js';
 import { bidsRouter, adminBidsRouter } from './bids.js';
 import { autoBidAdminRouter, startAutoBidWorker } from './autobid.js';
+import { topupsRouter, adminTopupsRouter } from './topups.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
@@ -62,6 +63,8 @@ export function createApp() {
   app.use('/api/bids', bidsRouter());
   app.use('/api/admin', adminBidsRouter());
   app.use('/api/admin', autoBidAdminRouter());
+  app.use('/api/topups', topupsRouter());
+  app.use('/api/admin', adminTopupsRouter());
 
   app.get('/api/config', async (req, res, next) => {
     try {

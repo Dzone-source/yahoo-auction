@@ -16,6 +16,12 @@ const DEFAULT_SETTINGS = {
   topup_instructions: '',
   auto_bid_enabled: '0',
   auto_bid_dry_run: '1',
+  bank_bin: '970436',
+  bank_name: 'Vietcombank',
+  bank_account: '1026126306',
+  bank_account_name: 'VU VIET DUNG',
+  topup_content_prefix: '',
+  topup_min_vnd: '10000',
 };
 
 let pool = null;
@@ -86,6 +92,7 @@ const SCHEMA = [
      price_at_request_jpy INT UNSIGNED NULL,
      max_bid_jpy     INT UNSIGNED NOT NULL,
      final_price_jpy INT UNSIGNED NULL,
+     extra_fee_vnd   BIGINT NOT NULL DEFAULT 0,
      rate_vnd        DECIMAL(12,4) NOT NULL,
      fee_percent     DECIMAL(6,3) NOT NULL DEFAULT 0,
      fee_fixed_vnd   BIGINT NOT NULL DEFAULT 0,
@@ -123,12 +130,29 @@ const SCHEMA = [
      last_used_at  DATETIME NULL,
      created_at    DATETIME NOT NULL
    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+  `CREATE TABLE IF NOT EXISTS topup_requests (
+     id            INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+     user_id       INT UNSIGNED NOT NULL,
+     amount_vnd    BIGINT NOT NULL,
+     transfer_content VARCHAR(100) NOT NULL,
+     status        ENUM('pending','approved','rejected','cancelled') NOT NULL DEFAULT 'pending',
+     credited_vnd  BIGINT NULL,
+     customer_note VARCHAR(255) NULL,
+     admin_note    VARCHAR(255) NULL,
+     created_at    DATETIME NOT NULL,
+     processed_at  DATETIME NULL,
+     processed_by  INT UNSIGNED NULL,
+     KEY idx_topups_status (status, id),
+     KEY idx_topups_user (user_id, id),
+     CONSTRAINT fk_topups_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+     CONSTRAINT fk_topups_processed_by FOREIGN KEY (processed_by) REFERENCES users(id) ON DELETE SET NULL
+   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
   `CREATE TABLE IF NOT EXISTS wallet_transactions (
      id            INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
      user_id       INT UNSIGNED NOT NULL,
      amount_vnd    BIGINT NOT NULL,
      balance_after BIGINT NOT NULL,
-     type          ENUM('topup','adjust','deposit_hold','deposit_refund') NOT NULL,
+     type          ENUM('topup','adjust','deposit_hold','deposit_refund','payment') NOT NULL,
      bid_id        INT UNSIGNED NULL,
      note          VARCHAR(255) NULL,
      created_at    DATETIME NOT NULL,
@@ -162,6 +186,16 @@ async function migrate(p) {
     auto_finished_at: 'DATETIME NULL',
     auto_screenshot: 'VARCHAR(255) NULL',
   };
+  if (!(await column('bid_requests', 'extra_fee_vnd'))) {
+    await p.query('ALTER TABLE bid_requests ADD COLUMN extra_fee_vnd BIGINT NOT NULL DEFAULT 0 AFTER final_price_jpy');
+  }
+  const [[txType]] = await p.query(
+    "SELECT COLUMN_TYPE AS t FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'wallet_transactions' AND COLUMN_NAME = 'type'",
+    [db],
+  );
+  if (txType && !String(txType.t).includes("'payment'")) {
+    await p.query("ALTER TABLE wallet_transactions MODIFY type ENUM('topup','adjust','deposit_hold','deposit_refund','payment') NOT NULL");
+  }
   for (const [col, def] of Object.entries(autoCols)) {
     if (!(await column('bid_requests', col))) await p.query(`ALTER TABLE bid_requests ADD COLUMN ${col} ${def}`);
   }
@@ -268,6 +302,14 @@ export async function getSettings() {
     bidFeePercent: Number(map.bid_fee_percent ?? 0),
     bidFeeFixedVnd: Number(map.bid_fee_fixed_vnd ?? 0),
     topupInstructions: map.topup_instructions ?? '',
+    bank: {
+      bin: map.bank_bin ?? DEFAULT_SETTINGS.bank_bin,
+      name: map.bank_name ?? DEFAULT_SETTINGS.bank_name,
+      account: map.bank_account ?? DEFAULT_SETTINGS.bank_account,
+      accountName: map.bank_account_name ?? DEFAULT_SETTINGS.bank_account_name,
+    },
+    topupContentPrefix: map.topup_content_prefix ?? '',
+    topupMinVnd: Number(map.topup_min_vnd ?? DEFAULT_SETTINGS.topup_min_vnd),
     autoBidEnabled: map.auto_bid_enabled === '1',
     autoBidDryRun: map.auto_bid_dry_run !== '0',
   };
