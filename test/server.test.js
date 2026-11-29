@@ -60,6 +60,18 @@ test('GET /api/search trả về sản phẩm có tiêu đề đã dịch', asyn
   assert.ok(data.categories[0].nameVi.startsWith('VI:'));
 });
 
+test('GET /api/search với qja (từ khóa tiếng Nhật do trình duyệt dịch sẵn) -> tìm bằng qja, không gọi dịch từ khóa', async () => {
+  calls.length = 0;
+  const r = await realFetch(`${base}/api/search?q=${encodeURIComponent('đồng hồ seiko')}&qja=${encodeURIComponent('セイコー 時計')}&translate=0`);
+  const data = await r.json();
+  assert.equal(data.query, 'セイコー 時計');
+  assert.equal(data.queryJa, 'セイコー 時計');
+  assert.equal(data.queryJaBy, 'browser');
+  const yahooUrl = calls.find((u) => u.startsWith('https://auctions.yahoo.co.jp/search/'));
+  assert.equal(new URL(yahooUrl).searchParams.get('p'), 'セイコー 時計');
+  assert.ok(!calls.some((u) => u.startsWith('https://translate.googleapis.com/')));
+});
+
 test('GET /api/search với link Yahoo -> chuyển hướng tới trang sản phẩm', async () => {
   const r = await realFetch(`${base}/api/search?q=${encodeURIComponent('https://auctions.yahoo.co.jp/jp/auction/u1253589055')}`);
   assert.deepEqual(await r.json(), { redirect: '/item/u1253589055' });

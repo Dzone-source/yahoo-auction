@@ -176,13 +176,48 @@ document.addEventListener('click', (e) => {
 });
 window.addEventListener('popstate', route);
 
-form.addEventListener('submit', (e) => {
+// ---- Dịch từ khóa sang tiếng Nhật ngay trên trình duyệt của khách ------------------------
+// Gọi Google Dịch trực tiếp từ trình duyệt (IP của khách), tránh việc Google chặn IP máy chủ.
+// Không được thì để máy chủ tự dịch (qvi=1).
+const HAS_JA = /[\u3040-\u30ff\u3400-\u9fff]/;
+const jaCache = store.get('qjaCache', {});
+async function googleToJa(text) {
+  const key = text.toLowerCase();
+  if (jaCache[key]) return jaCache[key];
+  const url = 'https://translate.googleapis.com/translate_a/single?' +
+    new URLSearchParams({ client: 'gtx', sl: 'auto', tl: 'ja', dt: 't', q: text });
+  const res = await fetch(url, { credentials: 'omit', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(6000) });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const data = await res.json();
+  const ja = (Array.isArray(data?.[0]) ? data[0].map((seg) => seg?.[0] ?? '').join('') : '').trim();
+  if (!ja) throw new Error('Google không trả bản dịch');
+  const keys = Object.keys(jaCache);
+  if (keys.length > 200) delete jaCache[keys[0]];
+  jaCache[key] = ja;
+  store.set('qjaCache', jaCache);
+  return ja;
+}
+
+form.addEventListener('submit', async (e) => {
   e.preventDefault();
   const q = qInput.value.trim();
   if (!q) return qInput.focus();
   const params = new URLSearchParams({ q });
   if (catSelect.value) params.set('category', catSelect.value);
-  if (qviInput.checked) params.set('qvi', '1');
+  const directId = /auction\/|aID=/i.test(q) || /^[a-z]?\d{9,11}$/i.test(q);
+  if (qviInput.checked && !directId && !HAS_JA.test(q)) {
+    const btn = form.querySelector('.search-btn');
+    btn.disabled = true;
+    form.classList.add('translating');
+    try {
+      params.set('qja', await googleToJa(q));
+    } catch {
+      params.set('qvi', '1'); // để máy chủ thử dịch
+    } finally {
+      btn.disabled = false;
+      form.classList.remove('translating');
+    }
+  }
   navigate(`/search?${params}`);
 });
 
@@ -399,9 +434,28 @@ async function renderSearch(params) {
     priceLabel ? h('a', { href: without('min', 'max'), 'data-link': true }, priceLabel) : null,
   ].filter(Boolean);
 
-  const heading = q
-    ? [`“${q}”`, data.queryJa ? h('span', { class: 'muted small' }, ` (tìm bằng: ${data.queryJa})`) : null]
-    : curCatName || 'Danh mục';
+  const heading = q ? `“${q}”` : curCatName || 'Danh mục';
+  // Từ khóa tiếng Nhật đã dùng để tìm: cho khách sửa lại nếu bản dịch chưa đúng.
+  const jaBox = data.queryJa ? (() => {
+    const jaIn = h('input', { class: 'input', value: data.queryJa, maxlength: 200, 'aria-label': 'Từ khóa tiếng Nhật' });
+    return h('form', { class: 'qja-box', onsubmit: (e) => {
+      e.preventDefault();
+      const v = jaIn.value.trim();
+      if (!v) return;
+      const p = new URLSearchParams(params);
+      p.delete('qvi');
+      p.delete('page');
+      p.set('qja', v);
+      navigate(`/search?${p}`);
+    } },
+    h('span', { class: 'small' }, '🌐 Tìm bằng tiếng Nhật', data.queryJaBy === 'browser' ? ' (Google Dịch)' : '', ':'),
+    jaIn,
+    h('button', { class: 'btn btn-sm', type: 'submit' }, 'Tìm lại'),
+    h('a', { class: 'small', href: without('qja', 'qvi'), 'data-link': true }, 'Tìm từ khóa gốc'));
+  })() : null;
+  const qviFailed = params.get('qvi') === '1' && q && !data.queryJa && !HAS_JA.test(q)
+    ? h('div', { class: 'notice' }, 'Không dịch được từ khóa sang tiếng Nhật lúc này, đang tìm bằng từ khóa gốc.')
+    : null;
 
   const notice = data.translation?.error
     ? h('div', { class: 'notice' }, 'Không dịch được tiêu đề lúc này (', data.translation.error, '). Đang hiển thị bản gốc tiếng Nhật. ',
@@ -411,6 +465,7 @@ async function renderSearch(params) {
   setChildren(app, h('div', { class: 'results' },
     sidebar,
     h('div', {},
+      jaBox, qviFailed,
       h('div', { class: 'results-head' },
         h('h1', {}, heading),
         h('div', { class: 'sub' }, `${fmtCount(data.total)} sản phẩm · trang ${page}/${totalPages} · `,

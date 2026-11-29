@@ -655,6 +655,11 @@ Mặc định (không cần key) website dùng endpoint công khai miễn phí c
 thức**: Google có thể tạm chặn khi có nhiều yêu cầu, đặc biệt từ IP của máy chủ thuê (VPS/cloud). Khi đó trang vẫn
 hiển thị bản gốc tiếng Nhật, kèm nút "Thử dịch lại" và liên kết mở bằng Google Dịch.
 
+**Dịch từ khóa tìm kiếm** (ô "Dịch từ khóa sang tiếng Nhật") được dịch ngay trên **trình duyệt của khách** bằng
+Google Dịch (dùng IP của khách nên không bị chặn như IP máy chủ), rồi gửi từ khóa tiếng Nhật về website để tìm. Trang
+kết quả hiện ô "Tìm bằng tiếng Nhật" để khách sửa lại từ khóa nếu bản dịch chưa đúng. Nếu trình duyệt không gọi được
+Google, máy chủ sẽ tự thử dịch như trước.
+
 Để chạy ổn định (nhất là khi đưa lên máy chủ), nên đặt `GOOGLE_API_KEY` (Google Cloud Translation) hoặc
 `DEEPL_API_KEY`, ví dụ:
 

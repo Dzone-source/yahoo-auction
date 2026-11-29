@@ -126,11 +126,19 @@ export function createApp() {
 
       let query = q.trim();
       let queryJa = null;
-      if (req.query.qvi === '1' && query && !/[぀-ヿ㐀-鿿]/.test(query)) {
+      let queryJaBy = null;
+      // Từ khóa tiếng Nhật do trình duyệt của khách dịch sẵn (Google Dịch) hoặc khách tự sửa.
+      const qja = String(one(req.query.qja) ?? '').trim().slice(0, 200);
+      if (qja) {
+        queryJa = qja;
+        query = qja;
+        queryJaBy = 'browser';
+      } else if (req.query.qvi === '1' && query && !/[぀-ヿ㐀-鿿]/.test(query)) {
         const { texts } = await translateMany([query], { from: 'vi', to: 'ja' });
         if (texts[0]) {
           queryJa = texts[0];
           query = queryJa;
+          queryJaBy = 'server';
         }
       }
 
@@ -143,6 +151,7 @@ export function createApp() {
         ...data,
         query,
         queryJa,
+        queryJaBy,
         page: Math.max(1, parseInt(page, 10) || 1),
         items: data.items.map((it) => ({ ...it, titleVi: null })),
         categories: data.categories.map((c) => ({ ...c, nameVi: null })),
