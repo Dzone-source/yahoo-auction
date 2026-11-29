@@ -20,6 +20,8 @@ export function createApp() {
   app.disable('x-powered-by');
   app.use(express.json({ limit: '200kb' }));
 
+  app.get('/healthz', (_req, res) => res.json({ ok: true }));
+
   app.get('/api/config', (_req, res) => {
     res.json({
       jpyToVnd: Number(process.env.JPY_VND_RATE) || 170,

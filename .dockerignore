@@ -1,0 +1,11 @@
+node_modules
+npm-debug.log
+.git
+.gitignore
+.env
+test
+deploy/caddy_data
+deploy/caddy_config
+*.md
+Dockerfile
+docker-compose.yml

@@ -15,7 +15,74 @@ sản phẩm và tự động dịch tiêu đề, mô tả, danh mục sang ti�
 - Proxy ảnh (`/img`) chỉ cho phép máy chủ ảnh của Yahoo, dùng khi trình duyệt không tải được ảnh trực tiếp.
 - Bộ nhớ đệm trong RAM (trang Yahoo 2–5 phút, bản dịch 24 giờ), danh sách "Đã xem gần đây", chỉnh tỷ giá ¥→₫.
 
-## Chạy
+## Cài đặt trên VPS Ubuntu bằng Docker
+
+### Cách 1 – Script tự động (khuyên dùng)
+
+```bash
+git clone -b claude/loving-ramanujan-w1rh0t https://github.com/dzone-source/yahoo-auction.git
+```
+
+```bash
+cd yahoo-auction
+```
+
+Chạy với IP (truy cập qua `http://IP-VPS:3000`):
+
+```bash
+sudo bash deploy/install.sh
+```
+
+Hoặc chạy với tên miền + HTTPS tự động (tên miền phải trỏ bản ghi A về IP VPS trước, mở cổng 80 và 443):
+
+```bash
+sudo DOMAIN=yahoo.tenmien.com bash deploy/install.sh
+```
+
+Script sẽ: cài Docker nếu chưa có, tạo file `.env` từ `.env.example`, build image và chạy container
+(tự khởi động lại khi VPS reboot).
+
+### Cách 2 – Làm thủ công
+
+```bash
+cp .env.example .env
+```
+
+Sửa `.env` (đặt `APP_BIND=0.0.0.0` nếu muốn truy cập trực tiếp bằng IP, điền key dịch nếu có), rồi:
+
+```bash
+docker compose up -d --build
+```
+
+Có tên miền thì điền `DOMAIN=` trong `.env` và chạy kèm Caddy (HTTPS tự động):
+
+```bash
+docker compose --profile https up -d --build
+```
+
+### Tường lửa (nếu bật ufw)
+
+```bash
+sudo ufw allow 3000/tcp
+```
+
+Khi dùng HTTPS thì mở 80 và 443 thay cho 3000:
+
+```bash
+sudo ufw allow 80,443/tcp
+```
+
+### Vận hành
+
+| Việc | Lệnh |
+| --- | --- |
+| Xem log | `docker compose logs -f app` |
+| Khởi động lại (sau khi sửa `.env`) | `docker compose up -d` |
+| Cập nhật mã mới | `git pull && sudo bash deploy/install.sh` |
+| Dừng | `docker compose down` (thêm `--profile https` nếu đang dùng Caddy) |
+| Kiểm tra | `curl http://127.0.0.1:3000/healthz` |
+
+## Chạy không dùng Docker
 
 Cần Node.js 20 trở lên.
 
