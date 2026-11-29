@@ -110,7 +110,8 @@ test('admin nạp tiền, khách đặt giá: trừ cọc 200.000 ₫, ước t�
   assert.equal(bid.depositStatus, 'held');
   assert.equal(bid.depositVnd, 200000);
   // 20.000 ¥ × 170 = 3.400.000; phí 5% = 170.000 + 30.000 = 200.000
-  assert.deepEqual(bid.estimate, { goodsVnd: 3400000, feeVnd: 200000, totalVnd: 3600000 });
+  assert.deepEqual(bid.estimate, { goodsVnd: 3400000, shipVnd: 0, feeVnd: 200000, totalVnd: 3600000 });
+  assert.equal(bid.shipStatus, 'unknown'); // test không giả lập API ship của Yahoo
 
   // Đơn trùng sản phẩm -> 409 (sau khi nạp thêm cho đủ số dư)
   await admin.post(`/api/admin/users/${custId}/wallet`, { amountVnd: 200000 });

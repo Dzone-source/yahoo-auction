@@ -305,7 +305,12 @@ có sẵn của Yahoo: nhập giá tối đa của khách, Yahoo tự nâng giá
 
 #### Nạp tiền (VietQR) và hóa đơn
 
-- **Khách nạp tiền:** Tài khoản → **+ Nạp tiền** → chọn số tiền → hiện **mã VietQR** của tài khoản nhận tiền
+- **Phí ship nội địa Nhật (tới kho Osaka):** trang sản phẩm lấy phí ship từ người bán tới **Osaka** (đổi tỉnh ở
+  Cài đặt → "Tỉnh nhận hàng tại Nhật") bằng chính API mà trang Yahoo dùng, hiện "Ship tới Osaka" và **"Giá + ship"**
+  (¥ và ₫). Khung đặt giá và hóa đơn cộng luôn phí ship (phí đặt hộ % chỉ tính trên tiền hàng). Trường hợp người bán
+  báo phí sau khi kết thúc ("báo sau") hoặc trả khi nhận, hệ thống ghi rõ; admin nhập phí ship thực tế khi bấm
+  "Thắng". Trên trang tìm kiếm, phí ship chỉ là ước tính (`~` = phí tính cho Tokyo).
+- **Khách nạp tiền:** Tài khoản → **+ Nạp tiền** → chọn số tiền → hiện **mã VietQR** (ảnh tạo bởi img.vietqr.io) của tài khoản nhận tiền
   (mặc định Vietcombank 1026126306 – VU VIET DUNG), **nội dung chuyển khoản là mã khách hàng (ID)**. Quét bằng app
   ngân hàng, chuyển xong bấm **Tôi đã chuyển khoản** → tạo yêu cầu chờ duyệt.
 - **Admin duyệt** (mục **Nạp tiền & hóa đơn → Yêu cầu nạp tiền**): đối chiếu sao kê theo nội dung (mã khách) và số

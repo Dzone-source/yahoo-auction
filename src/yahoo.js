@@ -168,6 +168,9 @@ export function parseSearchHtml(html) {
       condition: it.itemCondition || null,
       conditionVi: conditionVi(it.itemCondition),
       freeShipping: !!it.isFreeShipping,
+      // Phí ship theo danh sách tìm kiếm (SINGLE: đồng giá; PREFECTURE: tính cho Tokyo, chỉ để ước tính).
+      shipFeeJpy: it.isFreeShipping ? 0 : Number.isFinite(it.currentPriceShippingFee) ? it.currentPriceShippingFee : null,
+      shipFeeType: it.isFreeShipping ? 'FREE' : it.currentPriceShippingFeeType || it.shippingFeeSetTiming || null,
       isStore: !!it.seller?.isStore,
       sellerRating: it.seller?.goodRating ?? null,
       watchCount: it.watchCount ?? 0,
@@ -237,6 +240,7 @@ export function parseItemHtml(html) {
     condition: it.conditionName || null,
     conditionVi: conditionVi(it.conditionName),
     chargeForShipping: it.chargeForShipping || null, // seller | winner
+    shippingInput: it.shippingInput || null, // NOW | LATER | ARRIVAL
     shipSchedule: it.shipScheduleName || null,
     shippingMethods: (it.shipping?.methods || []).map((m) => m.name).filter(Boolean),
     isWorldwideDelivery: !!it.isWorldwideDelivery,
@@ -344,6 +348,55 @@ function safeCodePoint(n) {
 function numOrNull(v) {
   const n = Number(v);
   return Number.isFinite(n) ? n : null;
+}
+
+// ---- Phí ship nội địa Nhật -------------------------------------------------------------
+
+export const PREFECTURES = {
+  '01': '北海道', '02': '青森県', '03': '岩手県', '04': '宮城県', '05': '秋田県', '06': '山形県', '07': '福島県', '08': '茨城県',
+  '09': '栃木県', '10': '群馬県', '11': '埼玉県', '12': '千葉県', '13': '東京都', '14': '神奈川県', '15': '新潟県', '16': '富山県',
+  '17': '石川県', '18': '福井県', '19': '山梨県', '20': '長野県', '21': '岐阜県', '22': '静岡県', '23': '愛知県', '24': '三重県',
+  '25': '滋賀県', '26': '京都府', '27': '大阪府', '28': '兵庫県', '29': '奈良県', '30': '和歌山県', '31': '鳥取県', '32': '島根県',
+  '33': '岡山県', '34': '広島県', '35': '山口県', '36': '徳島県', '37': '香川県', '38': '愛媛県', '39': '高知県', '40': '福岡県',
+  '41': '佐賀県', '42': '長崎県', '43': '熊本県', '44': '大分県', '45': '宮崎県', '46': '鹿児島県', '47': '沖縄県',
+};
+
+/**
+ * Phí ship từ người bán tới tỉnh prefCode (mặc định 27 = Osaka), dùng đúng API mà trang sản phẩm Yahoo gọi.
+ * status: free (người bán trả) | fixed (có giá) | later (người bán báo sau) | arrival (trả khi nhận) | unknown
+ * feeJpy: phí rẻ nhất trong các cách gửi (null nếu chưa biết).
+ */
+export async function getShipping(item, prefCode = '27') {
+  const base = { prefCode, prefecture: PREFECTURES[prefCode] || null, methods: [], feeJpy: null, methodName: null, size: null };
+  if (item.chargeForShipping === 'seller') return { ...base, status: 'free', feeJpy: 0 };
+  if (item.shippingInput === 'ARRIVAL') return { ...base, status: 'arrival' };
+  let data;
+  try {
+    const url = `${YAHOO_BASE}/web/api/itempage/v1/shipments/auction/items/${encodeURIComponent(item.id)}?aid=${encodeURIComponent(item.id)}&prefCode=${prefCode}`;
+    const res = await fetch(url, {
+      headers: { 'user-agent': USER_AGENT, accept: 'application/json', referer: `${YAHOO_BASE}/jp/auction/${item.id}` },
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!res.ok) return { ...base, status: item.shippingInput === 'LATER' ? 'later' : 'unknown' };
+    data = await res.json();
+  } catch {
+    return { ...base, status: item.shippingInput === 'LATER' ? 'later' : 'unknown' };
+  }
+  const methods = (data.methods || []).map((m) => ({
+    name: m.name,
+    priceJpy: Number.isFinite(m.shippingPrice) ? m.shippingPrice : null,
+    official: !!m.isOfficialDelivery,
+  }));
+  const priced = methods.filter((m) => m.priceJpy !== null);
+  const cheapest = priced.sort((a, b) => a.priceJpy - b.priceJpy)[0];
+  const result = {
+    ...base,
+    prefecture: data.prefecture || base.prefecture,
+    methods,
+    size: data.aucSize || null,
+  };
+  if (cheapest) return { ...result, status: cheapest.priceJpy === 0 ? 'free' : 'fixed', feeJpy: cheapest.priceJpy, methodName: cheapest.name };
+  return { ...result, status: item.shippingInput === 'LATER' ? 'later' : 'unknown', methodName: methods[0]?.name || null };
 }
 
 export async function search(params) {

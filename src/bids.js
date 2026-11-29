@@ -11,7 +11,7 @@ import express from 'express';
 import { query, one, withTransaction, getSettings } from './db.js';
 import { HttpError, requireUser, requireAdmin, publicUser } from './auth.js';
 import { parseAuctionId } from './yahoo.js';
-import { getItemCached, liveInfo } from './items.js';
+import { getItemCached, getShippingCached, liveInfo } from './items.js';
 import { translateMany } from './translate.js';
 
 const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
@@ -31,16 +31,18 @@ const ADMIN_TRANSITIONS = {
   won: ['completed', 'forfeited', 'lost'],
 };
 
-export function estimate(jpy, rate, feePercent, feeFixedVnd) {
+/** Ước tính: tiền hàng + ship nội địa Nhật (quy ra ₫) + phí đặt hộ (tính trên tiền hàng). */
+export function estimate(jpy, rate, feePercent, feeFixedVnd, shipJpy = 0) {
   const goodsVnd = Math.round(Number(jpy) * Number(rate));
+  const shipVnd = Math.round(Number(shipJpy || 0) * Number(rate));
   const feeVnd = Math.round((goodsVnd * Number(feePercent)) / 100) + Number(feeFixedVnd);
-  return { goodsVnd, feeVnd, totalVnd: goodsVnd + feeVnd };
+  return { goodsVnd, shipVnd, feeVnd, totalVnd: goodsVnd + shipVnd + feeVnd };
 }
 
 /** Hóa đơn của đơn thắng: tiền hàng + phí đặt hộ + phụ phí − cọc (nếu còn giữ). */
 export function invoiceOf(r) {
   if (!r.final_price_jpy) return null;
-  const est = estimate(r.final_price_jpy, r.rate_vnd, r.fee_percent, r.fee_fixed_vnd);
+  const est = estimate(r.final_price_jpy, r.rate_vnd, r.fee_percent, r.fee_fixed_vnd, r.ship_fee_jpy);
   const extraFeeVnd = Number(r.extra_fee_vnd || 0);
   const totalVnd = est.totalVnd + extraFeeVnd;
   // Cọc chỉ được trừ tối đa bằng tổng hóa đơn; phần dư hoàn về ví khi thanh toán.
@@ -49,6 +51,8 @@ export function invoiceOf(r) {
   return {
     ...est, extraFeeVnd, totalVnd, depositAppliedVnd,
     depositRefundVnd: r.deposit_status === 'held' ? deposit - depositAppliedVnd : 0,
+    shipFeeJpy: r.ship_fee_jpy,
+    shipPending: r.ship_fee_jpy === null || r.ship_fee_jpy === undefined,
     dueVnd: totalVnd - depositAppliedVnd,
     paid: r.status === 'completed',
   };
@@ -102,7 +106,9 @@ export function publicBid(r, live = null) {
     adminNote: r.admin_note,
     createdAt: iso(r.created_at),
     updatedAt: iso(r.updated_at),
-    estimate: estimate(jpy, r.rate_vnd, r.fee_percent, r.fee_fixed_vnd),
+    shipFeeJpy: r.ship_fee_jpy,
+    shipStatus: r.ship_status,
+    estimate: estimate(jpy, r.rate_vnd, r.fee_percent, r.fee_fixed_vnd, r.ship_fee_jpy),
     live,
     user: r.user_email ? { id: r.user_id, email: r.user_email, name: r.user_name } : undefined,
     // Thông tin tự đặt giá: chỉ trả cho quản trị viên (truy vấn admin có kèm user_email).
@@ -239,6 +245,7 @@ export function bidsRouter() {
     }
 
     const item = await checkAuction(auctionId, maxBid);
+    const ship = await getShippingCached(item, s.shipDestPref).catch(() => null);
     let titleVi = null;
     try {
       titleVi = (await translateMany([item.title])).texts[0];
@@ -258,12 +265,12 @@ export function bidsRouter() {
       if (dup) throw new HttpError(409, `Bạn đã có đơn #${dup.id} đang xử lý cho sản phẩm này. Hãy nâng giá trong đơn đó.`);
       const ins = await c.q(
         `INSERT INTO bid_requests (user_id, auction_id, title, title_vi, image_url, end_time, price_at_request_jpy, max_bid_jpy,
-           rate_vnd, fee_percent, fee_fixed_vnd, deposit_vnd, status, customer_note, created_at, updated_at, updated_by)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, UTC_TIMESTAMP(), UTC_TIMESTAMP(), ?)`,
+           rate_vnd, fee_percent, fee_fixed_vnd, deposit_vnd, ship_fee_jpy, ship_status, status, customer_note, created_at, updated_at, updated_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, UTC_TIMESTAMP(), UTC_TIMESTAMP(), ?)`,
         [
           req.user.id, auctionId, item.title.slice(0, 500), titleVi ? titleVi.slice(0, 500) : null,
           item.images[0]?.thumb?.slice(0, 1000) || null, toMysqlDate(item.endTime), item.price, maxBid,
-          s.jpyToVnd, s.bidFeePercent, s.bidFeeFixedVnd, s.bidDepositVnd, note, req.user.id,
+          s.jpyToVnd, s.bidFeePercent, s.bidFeeFixedVnd, s.bidDepositVnd, ship?.feeJpy ?? null, ship?.status ?? 'unknown', note, req.user.id,
         ],
       );
       await changeBalance(c, req.user.id, -s.bidDepositVnd, 'deposit_hold', {
@@ -382,7 +389,14 @@ export function adminBidsRouter() {
       }
       let finalPrice = bid.final_price_jpy;
       let extraFee = Number(bid.extra_fee_vnd || 0);
+      let shipFee = bid.ship_fee_jpy;
+      let shipStatus = bid.ship_status;
       if (next === 'won') {
+        if (req.body?.shipFeeJpy !== undefined && req.body.shipFeeJpy !== '' && req.body.shipFeeJpy !== null) {
+          shipFee = Number(req.body.shipFeeJpy);
+          if (!Number.isInteger(shipFee) || shipFee < 0 || shipFee > 1_000_000) throw new HttpError(400, 'Phí ship phải là số nguyên ¥ không âm.');
+          shipStatus = shipFee === 0 && bid.ship_status === 'free' ? 'free' : 'fixed';
+        }
         finalPrice = parseJpy(req.body?.finalPriceJpy, 'Giá thắng');
         if (req.body?.extraFeeVnd !== undefined && req.body.extraFeeVnd !== '') {
           extraFee = Number(req.body.extraFeeVnd);
@@ -390,9 +404,9 @@ export function adminBidsRouter() {
         }
       }
       await c.q(
-        `UPDATE bid_requests SET status = ?, final_price_jpy = ?, extra_fee_vnd = ?, admin_note = COALESCE(?, admin_note),
-           updated_at = UTC_TIMESTAMP(), updated_by = ? WHERE id = ?`,
-        [next, finalPrice, extraFee, adminNote ?? null, req.user.id, id],
+        `UPDATE bid_requests SET status = ?, final_price_jpy = ?, extra_fee_vnd = ?, ship_fee_jpy = ?, ship_status = ?,
+           admin_note = COALESCE(?, admin_note), updated_at = UTC_TIMESTAMP(), updated_by = ? WHERE id = ?`,
+        [next, finalPrice, extraFee, shipFee, shipStatus, adminNote ?? null, req.user.id, id],
       );
       if (['rejected', 'lost'].includes(next)) {
         await refundDeposit(c, bid, req.user.id, next === 'lost' ? 'không thắng' : 'đơn bị từ chối');

@@ -22,6 +22,7 @@ const DEFAULT_SETTINGS = {
   bank_account_name: 'VU VIET DUNG',
   topup_content_prefix: '',
   topup_min_vnd: '10000',
+  ship_dest_pref: '27',
 };
 
 let pool = null;
@@ -93,6 +94,8 @@ const SCHEMA = [
      max_bid_jpy     INT UNSIGNED NOT NULL,
      final_price_jpy INT UNSIGNED NULL,
      extra_fee_vnd   BIGINT NOT NULL DEFAULT 0,
+     ship_fee_jpy    INT UNSIGNED NULL,
+     ship_status     VARCHAR(16) NULL,
      rate_vnd        DECIMAL(12,4) NOT NULL,
      fee_percent     DECIMAL(6,3) NOT NULL DEFAULT 0,
      fee_fixed_vnd   BIGINT NOT NULL DEFAULT 0,
@@ -186,6 +189,9 @@ async function migrate(p) {
     auto_finished_at: 'DATETIME NULL',
     auto_screenshot: 'VARCHAR(255) NULL',
   };
+  if (!(await column('bid_requests', 'ship_fee_jpy'))) {
+    await p.query('ALTER TABLE bid_requests ADD COLUMN ship_fee_jpy INT UNSIGNED NULL, ADD COLUMN ship_status VARCHAR(16) NULL');
+  }
   if (!(await column('bid_requests', 'extra_fee_vnd'))) {
     await p.query('ALTER TABLE bid_requests ADD COLUMN extra_fee_vnd BIGINT NOT NULL DEFAULT 0 AFTER final_price_jpy');
   }
@@ -310,6 +316,7 @@ export async function getSettings() {
     },
     topupContentPrefix: map.topup_content_prefix ?? '',
     topupMinVnd: Number(map.topup_min_vnd ?? DEFAULT_SETTINGS.topup_min_vnd),
+    shipDestPref: /^\d{2}$/.test(map.ship_dest_pref || '') ? map.ship_dest_pref : '27',
     autoBidEnabled: map.auto_bid_enabled === '1',
     autoBidDryRun: map.auto_bid_dry_run !== '0',
   };

@@ -446,6 +446,15 @@ function cardBadges(it) {
   ];
 }
 
+// Phí ship trên thẻ sản phẩm (từ trang tìm kiếm): đồng giá thì chính xác; theo tỉnh thì ước tính (~).
+function cardShip(it) {
+  if (it.shipFeeType === 'FREE' || it.shipFeeJpy === 0) return null;
+  if (it.shipFeeJpy) return h('div', { class: 'card-ship' }, `+ ship ${it.shipFeeType === 'PREFECTURE' ? '~' : ''}${yen(it.shipFeeJpy)}`);
+  if (it.shipFeeType === 'LATER') return h('div', { class: 'card-ship' }, '+ ship báo sau');
+  if (it.shipFeeType === 'ARRIVAL') return h('div', { class: 'card-ship' }, '+ ship trả khi nhận');
+  return null;
+}
+
 function productCard(it) {
   const left = timeLeftShort(it.endTime);
   const title = it.titleVi || it.title;
@@ -458,7 +467,8 @@ function productCard(it) {
       h('div', { class: 'card-price' },
         h('span', { class: 'lbl' }, it.isFixedPrice ? 'Giá' : 'Hiện tại'),
         h('span', { class: 'price' }, yen(it.price)),
-        h('div', { class: 'vnd' }, vnd(it.price)),
+        cardShip(it),
+        h('div', { class: 'vnd' }, vnd(it.price + (it.shipFeeJpy || 0)), it.shipFeeJpy ? ' gồm ship' : ''),
         !it.isFixedPrice && it.buyNowPrice ? h('div', { class: 'card-sub' }, 'Mua ngay ', h('b', {}, yen(it.buyNowPrice))) : null),
       h('div', { class: 'card-badges-inline badges' }, cardBadges(it)),
       h('div', { class: 'card-meta' },
@@ -627,6 +637,19 @@ async function renderItem(id) {
           ? h('div', { class: 'bb-row' },
               h('span', { class: 'bb-label' }, 'Giá mua ngay'),
               h('div', { class: 'bb-value' }, h('div', { class: 'price sm' }, yen(item.buyNowPrice)), h('div', { class: 'vnd' }, vnd(item.buyNowPrice))))
+          : null,
+        h('div', { class: 'bb-row ship-row' },
+          h('span', { class: 'bb-label' }, `Ship tới ${destName(item.shipping)}`),
+          h('div', { class: 'bb-value' },
+            h('div', { class: shipKnown(item.shipping) ? 'ship-fee' : 'ship-fee muted' }, shipText(item.shipping)),
+            item.shipping?.status === 'fixed' ? h('div', { class: 'vnd' }, vnd(item.shipping.feeJpy)) : null,
+            item.shipping?.methodName ? h('div', { class: 'tax' }, item.shipping.methodName, item.shipping.size ? ` · ${item.shipping.size}` : '') : null)),
+        shipKnown(item.shipping)
+          ? h('div', { class: 'bb-row total-row' },
+              h('span', { class: 'bb-label' }, 'Giá + ship'),
+              h('div', { class: 'bb-value' },
+                h('div', { class: 'price sm' }, yen(item.price + item.shipping.feeJpy)),
+                h('div', { class: 'vnd' }, vnd(item.price + item.shipping.feeJpy))))
           : null),
       h('div', { class: 'bb-stats' },
         isBuyNowOnly
@@ -652,8 +675,9 @@ async function renderItem(id) {
 
   const mobileBar = h('div', { class: 'mobile-bar' },
     h('div', { class: 'mb-price' },
-      h('div', { class: 'small muted' }, mainLabel, ' · ', makeCountdown()),
-      h('span', { class: 'price' }, yen(item.price)), ' ', h('span', { class: 'vnd' }, vnd(item.price))),
+      h('div', { class: 'small muted' }, shipKnown(item.shipping) ? 'Giá + ship' : mainLabel, ' · ', makeCountdown()),
+      h('span', { class: 'price' }, yen(item.price + (shipKnown(item.shipping) ? item.shipping.feeJpy : 0))), ' ',
+      h('span', { class: 'vnd' }, vnd(item.price + (shipKnown(item.shipping) ? item.shipping.feeJpy : 0)))),
     serverConfig.bidsEnabled && !closed
       ? h('button', { class: 'btn btn-bid', type: 'button', onclick: () => bidBox.scrollIntoView({ behavior: 'smooth', block: 'center' }) }, 'Đặt giá')
       : h('a', { class: 'btn btn-bid', href: item.url, target: '_blank', rel: 'noopener' }, 'Xem trên Yahoo'));
@@ -735,11 +759,26 @@ const TX_TYPE = { topup: 'Nạp tiền', adjust: 'Điều chỉnh', deposit_hold
 const statusBadge = (st) => h('span', { class: `badge ${BID_STATUS[st]?.[1] || ''}` }, BID_STATUS[st]?.[0] || st);
 const OPEN_BID = ['pending', 'placed'];
 
-function estimateLocal(jpy, st) {
+function estimateLocal(jpy, st, shipJpy = 0) {
   const goodsVnd = Math.round(jpy * st.rateVnd);
+  const shipVnd = Math.round((shipJpy || 0) * st.rateVnd);
   const feeVnd = Math.round((goodsVnd * st.feePercent) / 100) + st.feeFixedVnd;
-  return { goodsVnd, feeVnd, totalVnd: goodsVnd + feeVnd };
+  return { goodsVnd, shipVnd, feeVnd, totalVnd: goodsVnd + shipVnd + feeVnd };
 }
+
+// Mô tả phí ship nội địa Nhật tới tỉnh nhận (mặc định Osaka).
+const destName = (ship) => (ship?.prefecture === '大阪府' || !ship?.prefecture ? 'Osaka' : ship.prefecture);
+function shipText(ship) {
+  if (!ship) return 'Chưa lấy được phí ship';
+  switch (ship.status) {
+    case 'free': return 'Miễn phí (người bán trả)';
+    case 'fixed': return yen(ship.feeJpy);
+    case 'later': return 'Người bán báo sau khi kết thúc';
+    case 'arrival': return 'Trả khi nhận hàng (着払い)';
+    default: return 'Chưa lấy được phí ship';
+  }
+}
+const shipKnown = (ship) => ship && (ship.status === 'fixed' || ship.status === 'free');
 
 let toastEl = null;
 let toastTimer = null;
@@ -851,11 +890,13 @@ async function renderBidBox(box, item) {
   const est = h('div', { class: 'bid-est' });
   const update = () => {
     const v = Number(input.value) >= minBid ? Number(input.value) : minBid;
-    const e = estimateLocal(v, st);
+    const ship = item.shipping;
+    const e = estimateLocal(v, st, shipKnown(ship) ? ship.feeJpy : 0);
     setChildren(est,
       estRow(`Tiền hàng (${yen(v)} × ${st.rateVnd.toLocaleString('vi-VN')})`, fmtVnd(e.goodsVnd)),
+      estRow(`Ship tới kho ${destName(ship)} (${shipText(ship)})`, shipKnown(ship) ? fmtVnd(e.shipVnd) : '—'),
       estRow(`Phí đặt hộ (${feeText(st)})`, fmtVnd(e.feeVnd)),
-      estRow('Tổng tối đa (chưa gồm ship)', fmtVnd(e.totalVnd), true),
+      estRow(shipKnown(ship) ? 'Tổng tối đa (gồm ship tới Osaka)' : 'Tổng tối đa (chưa gồm ship)', fmtVnd(e.totalVnd), true),
       estRow('Tiền cọc giữ lại ngay', fmtVnd(st.depositVnd)));
   };
   input.addEventListener('input', update);
@@ -945,7 +986,7 @@ async function renderOrders() {
           b.finalPriceJpy ? h('div', {}, h('span', {}, 'Giá thắng'), h('b', { class: 'price' }, yen(b.finalPriceJpy))) : null,
           live ? h('div', {}, h('span', {}, 'Giá hiện tại'), h('b', { class: outbid ? 'price' : '' }, yen(live.price)), h('small', {}, ` · ${live.bids} lượt`)) : null,
           left ? h('div', {}, h('span', {}, 'Còn lại'), h('b', { class: left.soon ? 'price' : '' }, left.text)) : null,
-          h('div', {}, h('span', {}, b.finalPriceJpy ? 'Tổng (chưa ship)' : 'Tổng tối đa (chưa ship)'), h('b', {}, fmtVnd(b.estimate.totalVnd))),
+          h('div', {}, h('span', {}, `${b.finalPriceJpy ? 'Tổng' : 'Tổng tối đa'} ${b.shipFeeJpy !== null ? '(gồm ship)' : '(chưa ship)'}`), h('b', {}, fmtVnd(b.estimate.totalVnd))),
           h('div', {}, h('span', {}, 'Tiền cọc'), h('b', {}, fmtVnd(b.depositVnd)), h('small', {}, ` · ${DEPOSIT_STATUS[b.depositStatus]}`)),
           null),
         outbid ? h('div', { class: 'warn-text' }, 'Đang bị vượt giá. Nâng giá nếu muốn tiếp tục đấu.') : null,
@@ -984,6 +1025,7 @@ async function renderOrders() {
     return h('div', { class: `invoice${inv.paid ? ' paid' : ''}` },
       h('div', { class: 'invoice-title' }, inv.paid ? '✓ Hóa đơn đã thanh toán' : b.status === 'won' ? 'Hóa đơn – chờ thanh toán' : 'Hóa đơn'),
       row(`Tiền hàng (${yen(b.finalPriceJpy)} × ${b.rateVnd.toLocaleString('vi-VN')})`, fmtVnd(inv.goodsVnd)),
+      row(`Ship nội địa Nhật${inv.shipFeeJpy !== null && inv.shipFeeJpy !== undefined ? ` (${yen(inv.shipFeeJpy)})` : ''}`, inv.shipPending ? 'chưa có' : fmtVnd(inv.shipVnd)),
       row('Phí đặt hộ', fmtVnd(inv.feeVnd)),
       inv.extraFeeVnd ? row('Phụ phí (ship nội địa…)', fmtVnd(inv.extraFeeVnd)) : null,
       row('Tổng', fmtVnd(inv.totalVnd), 'strong'),
@@ -1073,7 +1115,13 @@ async function openTopupDialog(onDone) {
       toast(err.message, true);
       return stepAmount(amount);
     }
-    const qrBox = h('div', { class: 'qr-box', html: qr.svg });
+    // Ảnh mã VietQR từ img.vietqr.io; nếu không tải được thì hiện mã tự tạo (cùng nội dung).
+    const qrBox = h('div', { class: 'qr-box vietqr' },
+      h('img', { src: qr.imageUrl, alt: `Mã VietQR chuyển ${fmtVnd(qr.amountVnd)} tới ${qr.bank.accountName}`, onerror: (e) => {
+        const box = e.currentTarget.parentElement;
+        box.classList.remove('vietqr');
+        box.innerHTML = qr.svg;
+      } }));
     const row = (label, value, copy, strong) => h('div', { class: 'bank-row' },
       h('span', { class: 'muted' }, label), h('b', { class: strong ? 'hl' : '' }, value), copy ? copyBtn(copy) : h('span'));
     const err = h('div', { class: 'form-error', hidden: true });

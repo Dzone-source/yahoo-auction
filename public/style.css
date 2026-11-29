@@ -426,6 +426,10 @@ main.wrap { padding-top: 16px; padding-bottom: 40px; min-height: 60vh; outline: 
 .facts .orig { display: block; color: var(--faint); font-size: 12px; }
 
 .mobile-bar { display: none; }
+.ship-row .ship-fee { font-weight: 700; font-size: 15px; }
+.ship-row .ship-fee.muted { font-weight: 400; font-size: 13px; }
+.total-row { border-top: 1px dashed var(--border-strong); padding-top: 8px; }
+.card-ship { font-size: 11px; color: var(--muted); }
 
 /* ---------------------------------------------------------------------
    Tài khoản / đăng nhập
@@ -555,7 +559,8 @@ body.has-mobile-bar .site-toast { bottom: 88px; }
    --------------------------------------------------------------------- */
 .topup-dialog { width: min(440px, calc(100vw - 24px)); max-height: calc(100vh - 24px); overflow-y: auto; }
 .qr-box { width: min(260px, 70vw); margin: 4px auto 12px; background: #fff; padding: 8px; border-radius: 10px; border: 1px solid var(--border); }
-.qr-box svg { display: block; width: 100%; height: auto; }
+.qr-box svg, .qr-box img { display: block; width: 100%; height: auto; }
+.qr-box.vietqr { width: min(300px, 78vw); padding: 4px; }
 .bank-info { display: grid; gap: 6px; margin-bottom: 10px; }
 .bank-row { display: grid; grid-template-columns: 110px minmax(0, 1fr) auto; align-items: center; gap: 8px; font-size: 14px; }
 .bank-row b { word-break: break-all; font-variant-numeric: tabular-nums; }

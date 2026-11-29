@@ -114,3 +114,50 @@ test('needsTranslation bỏ qua chuỗi không có chữ Nhật', () => {
   assert.equal(needsTranslation('ニンテンドー', 'ja'), true);
   assert.equal(needsTranslation('máy ảnh', 'vi'), true);
 });
+
+// ---- Phí ship tới Osaka ----
+import { getShipping } from '../src/yahoo.js';
+import { estimate } from '../src/bids.js';
+
+async function withFetch(handler, fn) {
+  const real = globalThis.fetch;
+  globalThis.fetch = handler;
+  try {
+    return await fn();
+  } finally {
+    globalThis.fetch = real;
+  }
+}
+
+test('getShipping: lấy phí rẻ nhất tới Osaka (prefCode=27)', async () => {
+  let calledUrl = '';
+  const r = await withFetch(async (url) => {
+    calledUrl = String(url);
+    return Response.json({ prefecture: '大阪府', aucSize: '～80cm', methods: [
+      { name: 'おてがる配送ゆうパック', shippingPrice: 910, isOfficialDelivery: true },
+      { name: '定形外郵便', shippingPrice: 510 },
+    ] });
+  }, () => getShipping({ id: 'v1243530822', chargeForShipping: 'winner', shippingInput: 'NOW' }));
+  assert.match(calledUrl, /\/web\/api\/itempage\/v1\/shipments\/auction\/items\/v1243530822\?aid=v1243530822&prefCode=27$/);
+  assert.equal(r.status, 'fixed');
+  assert.equal(r.feeJpy, 510);
+  assert.equal(r.methodName, '定形外郵便');
+  assert.equal(r.prefecture, '大阪府');
+});
+
+test('getShipping: miễn phí / báo sau / trả khi nhận / lỗi', async () => {
+  const fail = async () => new Response('{"error":{}}', { status: 500 });
+  assert.equal((await getShipping({ id: 'a1', chargeForShipping: 'seller' })).status, 'free');
+  assert.equal((await getShipping({ id: 'a1', chargeForShipping: 'winner', shippingInput: 'ARRIVAL' })).status, 'arrival');
+  const later = await withFetch(async () => Response.json({ methods: [{ name: 'ゆうパックなど', aucShippingPrices: [{ price: 0 }] }] }),
+    () => getShipping({ id: 'a1', chargeForShipping: 'winner', shippingInput: 'LATER' }));
+  assert.equal(later.status, 'later');
+  assert.equal(later.feeJpy, null);
+  assert.equal((await withFetch(fail, () => getShipping({ id: 'a1', chargeForShipping: 'winner', shippingInput: 'NOW' }))).status, 'unknown');
+});
+
+test('estimate: tiền hàng + ship + phí (phí % chỉ tính trên tiền hàng)', () => {
+  // 10.000 ¥ × 170 = 1.700.000; ship 910 ¥ = 154.700; phí 5% = 85.000 + 30.000
+  assert.deepEqual(estimate(10000, 170, 5, 30000, 910), { goodsVnd: 1700000, shipVnd: 154700, feeVnd: 115000, totalVnd: 1969700 });
+  assert.equal(estimate(10000, 170, 5, 30000, null).shipVnd, 0);
+});

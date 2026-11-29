@@ -3,6 +3,12 @@ import { TTLCache } from './cache.js';
 import * as yahoo from './yahoo.js';
 
 const itemCache = new TTLCache({ ttlMs: 5 * 60 * 1000, max: 1000 });
+const shipCache = new TTLCache({ ttlMs: 30 * 60 * 1000, max: 2000 });
+
+/** Phí ship từ người bán tới tỉnh nhận (mặc định Osaka), lưu đệm 30 phút. */
+export function getShippingCached(item, prefCode = '27') {
+  return shipCache.wrap(`${item.id}|${prefCode}`, () => yahoo.getShipping(item, prefCode));
+}
 
 /** Lấy sản phẩm (có bộ nhớ đệm 5 phút). fresh = true: luôn tải lại từ Yahoo. */
 export async function getItemCached(id, { fresh = false } = {}) {

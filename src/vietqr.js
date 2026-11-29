@@ -58,3 +58,16 @@ export async function vietQrSvg(opts) {
   const svg = await QRCode.toString(payload, { type: 'svg', margin: 1, errorCorrectionLevel: 'M', color: { dark: '#000000', light: '#ffffff' } });
   return { payload, svg };
 }
+
+/**
+ * Ảnh QR chính thức từ dịch vụ VietQR (img.vietqr.io): có logo VietQR, NAPAS, ngân hàng, tên và số tiền.
+ * template: compact2 (đủ thông tin), compact, qr_only, print.
+ */
+export function vietQrImageUrl({ bin, account, amount, content, accountName, template = 'compact2' }) {
+  const params = new URLSearchParams();
+  if (amount) params.set('amount', String(Math.round(amount)));
+  const info = cleanContent(content);
+  if (info) params.set('addInfo', info);
+  if (accountName) params.set('accountName', accountName);
+  return `https://img.vietqr.io/image/${encodeURIComponent(bin)}-${encodeURIComponent(account)}-${template}.png?${params}`;
+}

@@ -516,8 +516,9 @@ function bidActions(b) {
     list.push(
       btn('🏆 Thắng', withNote(`Đơn #${b.id} thắng`, 'won', 'Xác nhận thắng',
         [field('Giá thắng (¥)', h('input', { name: 'final', type: 'number', min: 1, step: 1, required: true, value: b.live?.price || '' })),
-          field('Phụ phí (₫) – ship nội địa Nhật, phí khác (không bắt buộc)', h('input', { name: 'extra', type: 'number', min: 0, step: 1000, value: 0 }))],
-        (f) => ({ finalPriceJpy: Number(f.final.value), extraFeeVnd: Number(f.extra.value || 0) })), 'btn-primary'),
+          field(`Phí ship nội địa tới kho (¥)${b.shipStatus === 'later' ? ' – người bán vừa báo' : ''}`, h('input', { name: 'ship', type: 'number', min: 0, step: 1, value: b.shipFeeJpy ?? '', placeholder: 'Nhập khi người bán báo phí' })),
+          field('Phụ phí khác (₫, không bắt buộc)', h('input', { name: 'extra', type: 'number', min: 0, step: 1000, value: 0 }))],
+        (f) => ({ finalPriceJpy: Number(f.final.value), shipFeeJpy: f.ship.value === '' ? null : Number(f.ship.value), extraFeeVnd: Number(f.extra.value || 0) })), 'btn-primary'),
       btn('Không thắng (hoàn cọc)', withNote(`Đơn #${b.id} không thắng`, 'lost', 'Xác nhận, hoàn cọc')),
       btn('Từ chối', withNote(`Từ chối đơn #${b.id} (hoàn cọc)`, 'rejected', 'Từ chối đơn'), 'btn-danger'));
   } else if (b.status === 'won') {
@@ -582,7 +583,9 @@ async function renderBids() {
           b.finalPriceJpy ? h('div', {}, h('span', {}, 'Giá thắng'), h('b', { class: 'price' }, yen(b.finalPriceJpy))) : null,
           live ? h('div', {}, h('span', {}, 'Giá hiện tại trên Yahoo'), h('b', { class: over ? 'price' : '' }, yen(live.price)), h('small', {}, ` · ${live.bids} lượt`)) : null,
           h('div', {}, h('span', {}, 'Kết thúc'), h('b', {}, timeLeftText(live?.endTime || b.endTime)), h('div', { class: 'small muted' }, fmtDate(live?.endTime || b.endTime))),
-          h('div', {}, h('span', {}, b.finalPriceJpy ? 'Khách cần trả (chưa ship)' : 'Tổng tối đa (chưa ship)'), h('b', {}, fmtVnd(b.estimate.totalVnd)),
+          h('div', {}, h('span', {}, `Ship nội địa (${{ free: 'miễn phí', fixed: 'có giá', later: 'báo sau', arrival: 'trả khi nhận', unknown: 'chưa rõ' }[b.shipStatus] || 'chưa rõ'})`),
+            h('b', {}, b.shipFeeJpy !== null ? yen(b.shipFeeJpy) : '—')),
+          h('div', {}, h('span', {}, `${b.finalPriceJpy ? 'Khách cần trả' : 'Tổng tối đa'} ${b.shipFeeJpy !== null ? '(gồm ship)' : '(chưa ship)'}`), h('b', {}, fmtVnd(b.estimate.totalVnd)),
             h('div', { class: 'small muted' }, `hàng ${fmtVnd(b.estimate.goodsVnd)} + phí ${fmtVnd(b.estimate.feeVnd)}`)),
           h('div', {}, h('span', {}, 'Tiền cọc'), h('b', {}, fmtVnd(b.depositVnd)), h('div', { class: 'small muted' }, DEPOSIT_STATUS[b.depositStatus])),
           b.invoice
@@ -741,6 +744,13 @@ async function renderYahoo() {
       addForm));
 }
 
+const PREFS = { '01': 'Hokkaido', '02': 'Aomori', '03': 'Iwate', '04': 'Miyagi', '05': 'Akita', '06': 'Yamagata', '07': 'Fukushima', '08': 'Ibaraki',
+  '09': 'Tochigi', '10': 'Gunma', '11': 'Saitama', '12': 'Chiba', '13': 'Tokyo', '14': 'Kanagawa', '15': 'Niigata', '16': 'Toyama', '17': 'Ishikawa',
+  '18': 'Fukui', '19': 'Yamanashi', '20': 'Nagano', '21': 'Gifu', '22': 'Shizuoka', '23': 'Aichi', '24': 'Mie', '25': 'Shiga', '26': 'Kyoto',
+  '27': 'Osaka', '28': 'Hyogo', '29': 'Nara', '30': 'Wakayama', '31': 'Tottori', '32': 'Shimane', '33': 'Okayama', '34': 'Hiroshima', '35': 'Yamaguchi',
+  '36': 'Tokushima', '37': 'Kagawa', '38': 'Ehime', '39': 'Kochi', '40': 'Fukuoka', '41': 'Saga', '42': 'Nagasaki', '43': 'Kumamoto', '44': 'Oita',
+  '45': 'Miyazaki', '46': 'Kagoshima', '47': 'Okinawa' };
+
 // ---- Tài khoản ngân hàng nhận tiền (VietQR) ----------------------------------------------
 function bankSettingsPanel(settings) {
   const bank = settings.bank || {};
@@ -751,6 +761,7 @@ function bankSettingsPanel(settings) {
       await api('/api/admin/settings', { method: 'PUT', json: {
         bankName: form.bankName.value, bankBin: form.bankBin.value, bankAccount: form.bankAccount.value,
         bankAccountName: form.bankAccountName.value.toUpperCase(), topupContentPrefix: form.prefix.value, topupMinVnd: Number(form.minTopup.value),
+        shipDestPref: form.shipPref.value,
       } });
       toast('Đã lưu tài khoản nhận tiền.');
     } catch (ex) {
@@ -763,7 +774,9 @@ function bankSettingsPanel(settings) {
     inp('bankAccount', bank.account, 'Số tài khoản', { pattern: '\\d{6,19}', inputmode: 'numeric' }),
     inp('bankAccountName', bank.accountName, 'Tên chủ tài khoản (không dấu)'),
     field('Tiền tố nội dung chuyển khoản (để trống = chỉ mã khách)', h('input', { name: 'prefix', value: settings.topupContentPrefix || '', maxlength: 10, pattern: '[A-Za-z0-9]*', placeholder: 'Ví dụ: DGN → nội dung DGN15' })),
-    field('Số tiền nạp tối thiểu (₫)', h('input', { name: 'minTopup', type: 'number', min: 1000, step: 1000, required: true, value: settings.topupMinVnd }))),
+    field('Số tiền nạp tối thiểu (₫)', h('input', { name: 'minTopup', type: 'number', min: 1000, step: 1000, required: true, value: settings.topupMinVnd })),
+    field('Tỉnh nhận hàng tại Nhật (tính phí ship)', h('select', { name: 'shipPref' }, Object.entries(PREFS).map(([code, name]) =>
+      h('option', { value: code, selected: (settings.shipDestPref || '27') === code }, `${code} – ${name}`))))),
   h('button', { class: 'btn btn-primary', type: 'submit' }, 'Lưu tài khoản nhận tiền'));
   return h('section', { class: 'panel' }, h('h2', {}, 'Tài khoản nhận tiền nạp (VietQR)'),
     h('p', { class: 'muted small' }, 'Khách bấm "Nạp tiền" sẽ thấy mã VietQR của tài khoản này, nội dung chuyển khoản là mã khách hàng (ID). Bạn đối chiếu sao kê rồi duyệt ở mục "Nạp tiền & hóa đơn".'),
@@ -840,6 +853,7 @@ async function renderFinance() {
           h('div', { class: 'order-facts' },
             h('div', {}, h('span', {}, 'Khách'), h('b', {}, `${b.user.name} (ID ${b.user.id})`), h('div', { class: 'small muted' }, b.user.email)),
             h('div', {}, h('span', {}, 'Giá thắng'), h('b', {}, yen(b.finalPriceJpy)), h('div', { class: 'small muted' }, `× ${fmtNum(b.rateVnd, 4)} = ${fmtVnd(inv.goodsVnd)}`)),
+            h('div', {}, h('span', {}, 'Ship nội địa'), h('b', {}, inv.shipPending ? 'chưa có' : fmtVnd(inv.shipVnd)), inv.shipFeeJpy !== null ? h('div', { class: 'small muted' }, yen(inv.shipFeeJpy)) : null),
             h('div', {}, h('span', {}, 'Phí + phụ phí'), h('b', {}, fmtVnd(inv.feeVnd + inv.extraFeeVnd))),
             h('div', {}, h('span', {}, 'Tổng'), h('b', {}, fmtVnd(inv.totalVnd)), h('div', { class: 'small muted' }, `trừ cọc ${fmtVnd(inv.depositAppliedVnd)}`)),
             h('div', {}, h('span', {}, inv.paid ? 'Đã thu' : 'Còn phải thu'), h('b', { class: 'price', style: 'font-size:18px' }, fmtVnd(inv.dueVnd))),

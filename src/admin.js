@@ -119,6 +119,7 @@ export function adminRouter() {
     await textSetting('bankAccountName', 'bank_account_name', 60, /\S/, 'Tên chủ tài khoản');
     await textSetting('topupContentPrefix', 'topup_content_prefix', 10, /^[A-Za-z0-9]*$/, 'Tiền tố nội dung (chỉ chữ và số)');
     await vndSetting('topupMinVnd', 'topup_min_vnd', 'Số tiền nạp tối thiểu');
+    await textSetting('shipDestPref', 'ship_dest_pref', 2, /^(0[1-9]|[1-3]\d|4[0-7])$/, 'Mã tỉnh nhận hàng (01–47)');
     if (body.topupInstructions !== undefined) {
       const t = String(body.topupInstructions).slice(0, 2000);
       await setSetting('topup_instructions', t, req.user.id);

@@ -3,7 +3,7 @@ import express from 'express';
 import { query, one, withTransaction, getSettings } from './db.js';
 import { HttpError, requireUser, requireAdmin } from './auth.js';
 import { changeBalance, payFromWallet, publicBid, invoiceOf } from './bids.js';
-import { vietQrSvg, cleanContent } from './vietqr.js';
+import { vietQrSvg, vietQrImageUrl, cleanContent } from './vietqr.js';
 
 const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 const iso = (d) => (d ? new Date(d).toISOString() : null);
@@ -63,8 +63,10 @@ export function topupsRouter() {
     const s = await getSettings();
     const amount = parseVnd(req.query.amount, s.topupMinVnd);
     const content = transferContent(s, req.user.id);
+    // Ảnh QR lấy từ VietQR (img.vietqr.io); mã tự tạo (cùng chuẩn) chỉ dùng dự phòng khi không tải được ảnh.
+    const imageUrl = vietQrImageUrl({ bin: s.bank.bin, account: s.bank.account, amount, content, accountName: s.bank.accountName });
     const { svg, payload } = await vietQrSvg({ bin: s.bank.bin, account: s.bank.account, amount, content });
-    res.json({ svg, payload, amountVnd: amount, transferContent: content, bank: bankInfo(s) });
+    res.json({ imageUrl, svg, payload, amountVnd: amount, transferContent: content, bank: bankInfo(s) });
   }));
 
   // Khách báo đã chuyển khoản -> tạo yêu cầu chờ duyệt.

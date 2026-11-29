@@ -10,7 +10,7 @@ import { translateMany, providerOrder } from './translate.js';
 import { initDb, getSettings, query } from './db.js';
 import { authRouter, loadUser, csrfGuard, ensureAdminFromEnv, publicUser, HttpError } from './auth.js';
 import { adminRouter } from './admin.js';
-import { getItemCached } from './items.js';
+import { getItemCached, getShippingCached } from './items.js';
 import { bidsRouter, adminBidsRouter } from './bids.js';
 import { autoBidAdminRouter, startAutoBidWorker } from './autobid.js';
 import { topupsRouter, adminTopupsRouter } from './topups.js';
@@ -79,6 +79,7 @@ export function createApp() {
         bidMinBalanceVnd: s.bidMinBalanceVnd,
         bidFeePercent: s.bidFeePercent,
         bidFeeFixedVnd: s.bidFeeFixedVnd,
+        shipDestPref: s.shipDestPref,
         translateProviders: providerOrder().map((p) => p.name),
         user: publicUser(req.user),
       });
@@ -163,6 +164,7 @@ export function createApp() {
       const id = yahoo.parseAuctionId(req.params.id);
       if (!id) return res.status(400).json({ error: 'Mã sản phẩm không hợp lệ.' });
       const item = structuredClone(await getItemCached(id));
+      item.shipping = await getShippingCached(item, (await getSettings()).shipDestPref).catch(() => null);
       item.vi = null;
       item.translation = null;
 

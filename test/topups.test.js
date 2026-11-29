@@ -114,6 +114,7 @@ test('khách xem thông tin nạp tiền và mã QR: nội dung là mã khách h
   r = await cust.get('/api/topups/qr?amount=500000');
   assert.equal(r.status, 200);
   assert.match(r.data.svg, /^<svg/);
+  assert.equal(r.data.imageUrl, `https://img.vietqr.io/image/970436-1026126306-compact2.png?amount=500000&addInfo=${custId}&accountName=VU+VIET+DUNG`);
   const idStr = String(custId);
   assert.ok(r.data.payload.includes(`08${String(idStr.length).padStart(2, '0')}${idStr}`), 'nội dung QR = mã khách');
   assert.ok(r.data.payload.includes('5406500000'));
