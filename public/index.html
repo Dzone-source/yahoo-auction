@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Đấu Giá Nhật – Xem Yahoo! Auctions bằng tiếng Việt</title>
+  <meta name="description" content="Tìm kiếm, xem ảnh và đọc mô tả sản phẩm Yahoo! Auctions Japan đã dịch sang tiếng Việt.">
+  <meta name="referrer" content="no-referrer">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23e5484d'/%3E%3Ctext x='16' y='22' font-size='16' text-anchor='middle' fill='white' font-family='sans-serif' font-weight='700'%3EĐG%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="wrap topbar-inner">
+      <a href="/" class="logo" data-link>
+        <span class="logo-mark">ĐG</span>
+        <span class="logo-text">Đấu Giá Nhật<small>Yahoo! Auctions tiếng Việt</small></span>
+      </a>
+      <form id="search-form" class="search" role="search" autocomplete="off">
+        <input id="q" name="q" type="search" placeholder="Từ khóa, mã sản phẩm hoặc dán link Yahoo…" aria-label="Từ khóa tìm kiếm">
+        <button type="submit" class="btn btn-primary">Tìm</button>
+        <label class="qvi" title="Tự dịch từ khóa tiếng Việt/tiếng Anh sang tiếng Nhật trước khi tìm">
+          <input id="qvi" type="checkbox"> Dịch từ khóa sang tiếng Nhật
+        </label>
+      </form>
+      <button id="settings-btn" class="btn btn-ghost" type="button" aria-haspopup="dialog" title="Cài đặt">⚙︎<span class="hide-sm"> Cài đặt</span></button>
+    </div>
+  </header>
+
+  <main id="app" class="wrap" tabindex="-1"></main>
+
+  <footer class="footer wrap">
+    <p>Dữ liệu và hình ảnh thuộc về <a href="https://auctions.yahoo.co.jp/" target="_blank" rel="noopener">Yahoo! Auctions Japan</a> và người bán. Bản dịch tự động chỉ mang tính tham khảo – hãy kiểm tra bản gốc trước khi đặt giá.</p>
+  </footer>
+
+  <dialog id="settings" class="dialog">
+    <form method="dialog">
+      <h2>Cài đặt</h2>
+      <label class="field">
+        <span>Tỷ giá quy đổi (1 ¥ = ? ₫)</span>
+        <input id="rate" type="number" min="1" step="0.1" inputmode="decimal">
+      </label>
+      <label class="check">
+        <input id="show-original" type="checkbox"> Hiện tiêu đề tiếng Nhật bên dưới bản dịch
+      </label>
+      <label class="check">
+        <input id="auto-translate" type="checkbox"> Tự động dịch (tắt để tải nhanh hơn)
+      </label>
+      <p id="provider-info" class="muted small"></p>
+      <div class="dialog-actions">
+        <button class="btn btn-primary" value="save">Lưu</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="lightbox" class="lightbox" hidden>
+    <button class="lb-close" type="button" aria-label="Đóng">✕</button>
+    <button class="lb-prev" type="button" aria-label="Ảnh trước">‹</button>
+    <img alt="">
+    <button class="lb-next" type="button" aria-label="Ảnh sau">›</button>
+    <div class="lb-count"></div>
+  </div>
+
+  <script src="/app.js" type="module"></script>
+</body>
+</html>

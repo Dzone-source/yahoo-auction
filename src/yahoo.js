@@ -1,0 +1,360 @@
+// Đọc và phân tích dữ liệu từ Yahoo! Auctions (auctions.yahoo.co.jp).
+// Trang Yahoo hiện dùng Next.js: toàn bộ dữ liệu nằm trong thẻ
+// <script id="__NEXT_DATA__">, nên ta đọc JSON đó thay vì bóc tách HTML.
+import sanitizeHtml from 'sanitize-html';
+
+export const YAHOO_BASE = 'https://auctions.yahoo.co.jp';
+const USER_AGENT =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36';
+const PAGE_SIZE = 50;
+
+export class YahooError extends Error {
+  constructor(message, status = 502) {
+    super(message);
+    this.status = status;
+  }
+}
+
+// Mã sắp xếp của Yahoo (tham số "select").
+export const SORTS = {
+  recommended: null, // おすすめ順 (mặc định)
+  price_asc: 1,
+  price_desc: 2,
+  bids_desc: 3,
+  ending: 5,
+  buynow_asc: 7,
+  newest: 22,
+};
+
+// Tình trạng sản phẩm: dịch sẵn để không phải gọi dịch vụ dịch.
+const CONDITION_CODES = {
+  NEW: 'Mới',
+  UNUSED: 'Chưa sử dụng',
+  USED10: 'Gần như mới',
+  USED20: 'Không có vết xước/bẩn rõ',
+  USED40: 'Có ít vết xước/bẩn',
+  USED60: 'Có vết xước/bẩn',
+  USED80: 'Tình trạng kém',
+  USED: 'Đã qua sử dụng',
+};
+const CONDITION_NAMES = {
+  新品: 'Mới',
+  未使用: 'Chưa sử dụng',
+  未使用に近い: 'Gần như mới',
+  目立った傷や汚れなし: 'Không có vết xước/bẩn rõ',
+  やや傷や汚れあり: 'Có ít vết xước/bẩn',
+  傷や汚れあり: 'Có vết xước/bẩn',
+  全体的に状態が悪い: 'Tình trạng kém',
+  中古: 'Đã qua sử dụng',
+};
+
+export function conditionVi(codeOrName) {
+  if (!codeOrName) return null;
+  return CONDITION_CODES[String(codeOrName).toUpperCase()] ?? CONDITION_NAMES[codeOrName] ?? null;
+}
+
+// Chấp nhận mã đấu giá ("x1254170976", "1253859155") hoặc URL Yahoo bất kỳ chứa mã.
+export function parseAuctionId(input) {
+  if (!input) return null;
+  const s = String(input).trim();
+  const m = s.match(/(?:auction\/|aID=)([a-z]?\d{8,12})\b/i) || s.match(/^([a-z]?\d{8,12})$/i);
+  return m ? m[1].toLowerCase() : null;
+}
+
+export function buildSearchUrl({ q, page = 1, sort, condition, type, min, max, category } = {}) {
+  const params = new URLSearchParams();
+  const hasQuery = q && q.trim();
+  let url;
+  if (!hasQuery && category) {
+    url = new URL(`/category/list/${encodeURIComponent(category)}/`, YAHOO_BASE);
+  } else {
+    url = new URL('/search/search', YAHOO_BASE);
+    params.set('p', (q || '').trim());
+    if (category) params.set('auccat', String(category));
+  }
+  const p = Math.max(1, Math.min(100, parseInt(page, 10) || 1));
+  params.set('b', String((p - 1) * PAGE_SIZE + 1));
+  params.set('n', String(PAGE_SIZE));
+  const select = SORTS[sort];
+  if (select) params.set('select', String(select));
+  if (condition === 'new') params.set('istatus', '1');
+  if (condition === 'used') params.set('istatus', '2');
+  if (type === 'buynow') params.set('fixed', '1');
+  if (type === 'auction') params.set('fixed', '2');
+  const minN = parseInt(min, 10);
+  const maxN = parseInt(max, 10);
+  if (minN > 0) params.set('aucminprice', String(minN));
+  if (maxN > 0) params.set('aucmaxprice', String(maxN));
+  url.search = params.toString();
+  return url.toString();
+}
+
+export async function fetchHtml(url, { timeoutMs = 15000 } = {}) {
+  let res;
+  try {
+    res = await fetch(url, {
+      headers: {
+        'user-agent': USER_AGENT,
+        'accept-language': 'ja,en;q=0.8',
+        accept: 'text/html,application/xhtml+xml',
+      },
+      redirect: 'follow',
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+  } catch (err) {
+    throw new YahooError(`Không kết nối được tới Yahoo: ${err.cause?.code || err.message}`, 504);
+  }
+  const html = await res.text();
+  if (res.status === 404) throw new YahooError('Không tìm thấy trang trên Yahoo (404).', 404);
+  if (!res.ok) throw new YahooError(`Yahoo trả về lỗi HTTP ${res.status}.`, 502);
+  return html;
+}
+
+export function extractNextData(html) {
+  const m = html.match(/<script[^>]+id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);
+  if (!m) {
+    throw new YahooError(
+      'Không đọc được dữ liệu từ trang Yahoo (cấu trúc trang có thể đã thay đổi hoặc bị chặn).',
+      502,
+    );
+  }
+  try {
+    return JSON.parse(m[1]);
+  } catch {
+    throw new YahooError('Dữ liệu __NEXT_DATA__ của Yahoo không hợp lệ.', 502);
+  }
+}
+
+// Tìm sâu trong JSON một object thỏa điều kiện (dự phòng khi Yahoo đổi đường dẫn).
+function deepFind(root, predicate, maxDepth = 12) {
+  const stack = [[root, 0]];
+  const seen = new Set();
+  while (stack.length) {
+    const [node, depth] = stack.pop();
+    if (!node || typeof node !== 'object' || seen.has(node) || depth > maxDepth) continue;
+    seen.add(node);
+    if (!Array.isArray(node) && predicate(node)) return node;
+    for (const v of Object.values(node)) {
+      if (v && typeof v === 'object') stack.push([v, depth + 1]);
+    }
+  }
+  return null;
+}
+
+const isListing = (o) =>
+  Array.isArray(o.items) &&
+  'totalResultsAvailable' in o &&
+  (o.items.length === 0 || (o.items[0]?.auctionId && 'title' in o.items[0]));
+
+const isItemDetail = (o) => typeof o.auctionId === 'string' && 'title' in o && Array.isArray(o.img);
+
+export function parseSearchHtml(html) {
+  const data = extractNextData(html);
+  const state = data?.props?.pageProps?.initialState ?? data?.props?.initialState;
+  const listing = state?.search?.items?.listing ?? deepFind(data, isListing);
+  if (!listing) throw new YahooError('Không tìm thấy danh sách sản phẩm trong trang Yahoo.', 502);
+
+  const items = (listing.items || [])
+    .filter((it) => it && it.auctionId)
+    .map((it) => ({
+      id: it.auctionId,
+      title: it.title ?? '',
+      image: it.imageUrl || null,
+      price: numOrNull(it.price),
+      buyNowPrice: numOrNull(it.buyNowPrice) || null,
+      bids: it.bidCount ?? 0,
+      isFixedPrice: !!it.isFixedPrice,
+      endTime: it.endTime || null,
+      condition: it.itemCondition || null,
+      conditionVi: conditionVi(it.itemCondition),
+      freeShipping: !!it.isFreeShipping,
+      isStore: !!it.seller?.isStore,
+      sellerRating: it.seller?.goodRating ?? null,
+      watchCount: it.watchCount ?? 0,
+      isNew: !!it.isNewArrival,
+      url: `${YAHOO_BASE}/jp/auction/${it.auctionId}`,
+    }));
+
+  const catModule = listing.modules?.category;
+  const categories = (catModule?.children || []).map((c) => ({
+    id: c.id,
+    name: c.name,
+    count: c.count ?? null,
+  }));
+  const currentCategory = catModule?.current
+    ? { id: catModule.current.id, name: catModule.current.name }
+    : null;
+
+  return {
+    total: numOrNull(listing.totalResultsAvailable) ?? items.length,
+    pageSize: PAGE_SIZE,
+    items,
+    categories,
+    currentCategory,
+  };
+}
+
+export function parseItemHtml(html) {
+  const data = extractNextData(html);
+  const state = data?.props?.pageProps?.initialState ?? data?.props?.initialState;
+  const it = state?.item?.detail?.item ?? deepFind(data, isItemDetail);
+  if (!it || !it.auctionId) throw new YahooError('Không tìm thấy sản phẩm (có thể đã bị xóa).', 404);
+
+  const rawDesc = it.descriptionHtml || (Array.isArray(it.description) ? it.description.join('\n') : '');
+  const descriptionHtml = sanitizeDescription(rawDesc);
+  const descriptionImages = extractImages(descriptionHtml);
+
+  const images = (it.img || [])
+    .filter((x) => x && x.image)
+    .map((x) => ({ url: x.image, thumb: x.thumbnail || x.image, width: x.width, height: x.height }));
+
+  const seller = it.seller || {};
+  return {
+    id: it.auctionId,
+    url: it.auctionItemUrl || `${YAHOO_BASE}/jp/auction/${it.auctionId}`,
+    title: it.title ?? '',
+    productName: it.productName || null,
+    status: it.status || null, // open | closed | cancelled ...
+    images,
+    descriptionHtml,
+    descriptionText: htmlToText(descriptionHtml),
+    descriptionImages,
+    price: numOrNull(it.price),
+    priceTaxIn: numOrNull(it.taxinPrice),
+    taxRate: numOrNull(it.taxRate),
+    initPrice: numOrNull(it.initPrice),
+    buyNowPrice: numOrNull(it.bidorbuy) || null,
+    buyNowPriceTaxIn: numOrNull(it.taxinBidorbuy) || null,
+    bids: it.bids ?? 0,
+    bidders: it.biddersNum ?? 0,
+    quantity: it.quantity ?? 1,
+    watchCount: it.watchListNum ?? 0,
+    startTime: it.startTime || null,
+    endTime: it.endTime || null,
+    isAutomaticExtension: !!it.isAutomaticExtension,
+    isEarlyClosing: !!it.isEarlyClosing,
+    isFleaMarket: !!it.isFleaMarket,
+    condition: it.conditionName || null,
+    conditionVi: conditionVi(it.conditionName),
+    chargeForShipping: it.chargeForShipping || null, // seller | winner
+    shipSchedule: it.shipScheduleName || null,
+    shippingMethods: (it.shipping?.methods || []).map((m) => m.name).filter(Boolean),
+    isWorldwideDelivery: !!it.isWorldwideDelivery,
+    categoryPath: (it.category?.path || [])
+      .filter((c) => String(c.id) !== '0')
+      .map((c) => ({ id: String(c.id), name: c.name })),
+    brand: it.brand?.path?.map((b) => b.name).filter(Boolean).join(' / ') || null,
+    isAdult: !!it.category?.isAdult,
+    seller: {
+      id: seller.aucUserId || null,
+      name: seller.displayName || null,
+      isStore: !!seller.isStore,
+      goodRating: seller.rating?.goodRating ?? null,
+      ratingCount: seller.rating?.summary ?? null,
+      location: seller.location?.prefecture || null,
+      url: seller.listUrl || null,
+    },
+  };
+}
+
+// Làm sạch HTML mô tả: bỏ script/style/thuộc tính nguy hiểm, giữ định dạng cơ bản và ảnh.
+export function sanitizeDescription(html) {
+  if (!html) return '';
+  return sanitizeHtml(html, {
+    allowedTags: [
+      'p', 'br', 'div', 'span', 'b', 'strong', 'i', 'em', 'u', 's', 'font', 'center', 'small', 'big',
+      'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'hr', 'ul', 'ol', 'li', 'dl', 'dt', 'dd', 'blockquote', 'pre',
+      'table', 'thead', 'tbody', 'tfoot', 'tr', 'td', 'th', 'caption', 'img', 'a', 'sup', 'sub',
+    ],
+    allowedAttributes: {
+      font: ['color', 'size'],
+      img: ['src', 'alt', 'width', 'height'],
+      a: ['href'],
+      td: ['colspan', 'rowspan', 'align', 'valign'],
+      th: ['colspan', 'rowspan', 'align', 'valign'],
+      table: ['border', 'cellpadding', 'cellspacing', 'width', 'align'],
+      '*': ['align'],
+    },
+    allowedSchemes: ['https', 'http'],
+    allowedSchemesByTag: { img: ['https', 'http'] },
+    transformTags: {
+      a: (tagName, attribs) => ({
+        tagName,
+        attribs: { ...attribs, target: '_blank', rel: 'noopener noreferrer nofollow' },
+      }),
+      img: (tagName, attribs) => ({
+        tagName,
+        attribs: { ...attribs, loading: 'lazy', referrerpolicy: 'no-referrer' },
+      }),
+    },
+    allowedSchemesAppliedToAttributes: ['href', 'src'],
+  });
+}
+
+function extractImages(html) {
+  const out = [];
+  const re = /<img[^>]+src="([^"]+)"/gi;
+  let m;
+  while ((m = re.exec(html))) {
+    const src = decodeEntities(m[1]);
+    if (/^https?:\/\//i.test(src) && !out.includes(src)) out.push(src);
+  }
+  return out;
+}
+
+// Chuyển HTML sang văn bản thuần, giữ xuống dòng theo cấu trúc khối.
+export function htmlToText(html) {
+  if (!html) return '';
+  let s = html
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/(p|div|li|tr|h[1-6]|table|blockquote|pre|dt|dd|center)>/gi, '\n')
+    .replace(/<(p|div|li|tr|h[1-6]|table|hr|center)[^>]*>/gi, '\n')
+    .replace(/<\/t[dh]>/gi, '\t')
+    .replace(/<[^>]+>/g, '');
+  s = decodeEntities(s)
+    .replace(/ /g, ' ')
+    .split('\n')
+    .map((line) => line.replace(/[ \t　]+/g, ' ').trim())
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+  return s;
+}
+
+export function decodeEntities(s) {
+  return s
+    .replace(/&#(\d+);/g, (_, n) => safeCodePoint(parseInt(n, 10)))
+    .replace(/&#x([0-9a-f]+);/gi, (_, n) => safeCodePoint(parseInt(n, 16)))
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&amp;/g, '&');
+}
+
+function safeCodePoint(n) {
+  try {
+    return String.fromCodePoint(n);
+  } catch {
+    return '';
+  }
+}
+
+function numOrNull(v) {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+}
+
+export async function search(params) {
+  const url = buildSearchUrl(params);
+  const html = await fetchHtml(url);
+  return { ...parseSearchHtml(html), sourceUrl: url };
+}
+
+export async function getItem(id) {
+  const auctionId = parseAuctionId(id);
+  if (!auctionId) throw new YahooError('Mã sản phẩm không hợp lệ.', 400);
+  const html = await fetchHtml(`${YAHOO_BASE}/jp/auction/${auctionId}`);
+  return parseItemHtml(html);
+}

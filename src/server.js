@@ -1,0 +1,207 @@
+import express from 'express';
+import path from 'node:path';
+import { Readable } from 'node:stream';
+import { fileURLToPath } from 'node:url';
+import { TTLCache } from './cache.js';
+import * as yahoo from './yahoo.js';
+import { translateMany, providerOrder } from './translate.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const PUBLIC_DIR = path.join(__dirname, '..', 'public');
+
+const searchCache = new TTLCache({ ttlMs: 2 * 60 * 1000, max: 300 });
+const itemCache = new TTLCache({ ttlMs: 5 * 60 * 1000, max: 500 });
+
+const IMAGE_HOSTS = /(^|\.)(yimg\.jp|yahoo\.co\.jp|yahoo\.net)$/i;
+const MAX_TRANSLATE_CHARS = 30000;
+
+export function createApp() {
+  const app = express();
+  app.disable('x-powered-by');
+  app.use(express.json({ limit: '200kb' }));
+
+  app.get('/api/config', (_req, res) => {
+    res.json({
+      jpyToVnd: Number(process.env.JPY_VND_RATE) || 170,
+      translateProviders: providerOrder().map((p) => p.name),
+    });
+  });
+
+  // Tìm kiếm sản phẩm. Tham số: q, page, sort, condition, type, min, max, category,
+  // translate (1/0: dịch tiêu đề), qvi (1: dịch từ khóa tiếng Việt sang tiếng Nhật).
+  app.get('/api/search', async (req, res, next) => {
+    try {
+      const one = (v) => (Array.isArray(v) ? v[0] : v);
+      const q = String(one(req.query.q) ?? '');
+      const [page, sort, condition, type, min, max, category] = ['page', 'sort', 'condition', 'type', 'min', 'max', 'category']
+        .map((k) => one(req.query[k]));
+      const wantTranslate = req.query.translate !== '0';
+
+      // Người dùng dán link/mã sản phẩm vào ô tìm kiếm -> chuyển thẳng tới trang sản phẩm.
+      const directId = /auction\/|aID=/i.test(q) || /^[a-z]?\d{9,11}$/i.test(q.trim()) ? yahoo.parseAuctionId(q) : null;
+      if (directId) return res.json({ redirect: `/item/${directId}` });
+
+      let query = q.trim();
+      let queryJa = null;
+      if (req.query.qvi === '1' && query && !/[぀-ヿ㐀-鿿]/.test(query)) {
+        const { texts } = await translateMany([query], { from: 'vi', to: 'ja' });
+        if (texts[0]) {
+          queryJa = texts[0];
+          query = queryJa;
+        }
+      }
+
+      if (!query && !category) return res.status(400).json({ error: 'Hãy nhập từ khóa tìm kiếm.' });
+
+      const params = { q: query, page, sort, condition, type, min, max, category };
+      const key = JSON.stringify(params);
+      const data = await searchCache.wrap(key, () => yahoo.search(params));
+      const result = {
+        ...data,
+        query,
+        queryJa,
+        page: Math.max(1, parseInt(page, 10) || 1),
+        items: data.items.map((it) => ({ ...it, titleVi: null })),
+        categories: data.categories.map((c) => ({ ...c, nameVi: null })),
+        translation: null,
+      };
+
+      if (wantTranslate) {
+        const texts = [
+          ...result.items.map((it) => it.title),
+          ...result.categories.map((c) => c.name),
+          result.currentCategory?.name || '',
+        ];
+        const tr = await translateMany(texts);
+        const n = result.items.length;
+        result.items.forEach((it, i) => (it.titleVi = tr.texts[i]));
+        result.categories.forEach((c, i) => (c.nameVi = tr.texts[n + i]));
+        if (result.currentCategory) result.currentCategory.nameVi = tr.texts[texts.length - 1];
+        result.translation = { provider: tr.provider, error: tr.error };
+      }
+      res.json(result);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.get('/api/item/:id', async (req, res, next) => {
+    try {
+      const id = yahoo.parseAuctionId(req.params.id);
+      if (!id) return res.status(400).json({ error: 'Mã sản phẩm không hợp lệ.' });
+      const item = structuredClone(await itemCache.wrap(id, () => yahoo.getItem(id)));
+      item.vi = null;
+      item.translation = null;
+
+      if (req.query.translate !== '0') {
+        const fields = [
+          item.title,
+          item.productName || '',
+          item.conditionVi ? '' : item.condition || '',
+          item.shipSchedule || '',
+          item.brand || '',
+          item.seller.location || '',
+          ...item.shippingMethods,
+          ...item.categoryPath.map((c) => c.name),
+        ];
+        const [short, desc] = await Promise.all([
+          translateMany(fields),
+          translateMany([item.descriptionText]),
+        ]);
+        const t = short.texts;
+        let k = 6;
+        item.vi = {
+          title: t[0],
+          productName: t[1] || null,
+          condition: item.conditionVi || t[2] || null,
+          shipSchedule: t[3] || null,
+          brand: t[4] || null,
+          location: t[5] || null,
+          shippingMethods: item.shippingMethods.map(() => t[k++]),
+          categoryPath: item.categoryPath.map(() => t[k++]),
+          description: desc.texts[0],
+        };
+        item.translation = {
+          provider: desc.provider || short.provider,
+          error: short.error || desc.error,
+        };
+      }
+      res.json(item);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // Dịch theo yêu cầu: { texts: string[], from?, to? }
+  app.post('/api/translate', async (req, res, next) => {
+    try {
+      const { texts, from = 'ja', to = 'vi' } = req.body || {};
+      if (!Array.isArray(texts) || texts.some((t) => typeof t !== 'string')) {
+        return res.status(400).json({ error: '"texts" phải là mảng chuỗi.' });
+      }
+      const total = texts.reduce((n, t) => n + t.length, 0);
+      if (texts.length > 200 || total > MAX_TRANSLATE_CHARS) {
+        return res.status(413).json({ error: 'Văn bản quá dài.' });
+      }
+      const langs = /^(auto|[a-z]{2}(-[A-Za-z]{2,4})?)$/;
+      if (!langs.test(from) || !langs.test(to)) return res.status(400).json({ error: 'Mã ngôn ngữ không hợp lệ.' });
+      res.json(await translateMany(texts, { from, to }));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // Proxy ảnh: chỉ cho phép ảnh từ máy chủ của Yahoo, tránh bị chặn hotlink/referrer.
+  app.get('/img', async (req, res) => {
+    let target;
+    try {
+      target = new URL(String(req.query.url || ''));
+    } catch {
+      return res.status(400).send('URL ảnh không hợp lệ');
+    }
+    if (!/^https?:$/.test(target.protocol) || !IMAGE_HOSTS.test(target.hostname)) {
+      return res.status(403).send('Máy chủ ảnh không được phép');
+    }
+    try {
+      const upstream = await fetch(target, {
+        headers: { 'user-agent': 'Mozilla/5.0', accept: 'image/*' },
+        signal: AbortSignal.timeout(20000),
+      });
+      const type = upstream.headers.get('content-type') || '';
+      if (!upstream.ok || !type.startsWith('image/')) {
+        return res.status(upstream.ok ? 415 : upstream.status).send('Không tải được ảnh');
+      }
+      res.set('content-type', type);
+      res.set('cache-control', 'public, max-age=86400');
+      const len = upstream.headers.get('content-length');
+      if (len) res.set('content-length', len);
+      Readable.fromWeb(upstream.body).on('error', () => res.destroy()).pipe(res);
+    } catch {
+      if (!res.headersSent) res.status(504).send('Hết thời gian tải ảnh');
+    }
+  });
+
+  app.use(express.static(PUBLIC_DIR, { maxAge: '1h' }));
+
+  // Ứng dụng một trang: mọi đường dẫn giao diện đều trả về index.html.
+  app.get(['/', '/search', '/item/:id'], (_req, res) => res.sendFile(path.join(PUBLIC_DIR, 'index.html')));
+
+  app.use('/api', (_req, res) => res.status(404).json({ error: 'Không tìm thấy API.' }));
+
+  // eslint-disable-next-line no-unused-vars
+  app.use((err, _req, res, _next) => {
+    const status = err.status || 500;
+    if (status >= 500) console.error(err);
+    res.status(status).json({ error: err.message || 'Lỗi máy chủ.' });
+  });
+
+  return app;
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const port = Number(process.env.PORT) || 3000;
+  const host = process.env.HOST || '127.0.0.1';
+  createApp().listen(port, host, () => {
+    console.log(`Yahoo Auction VN đang chạy tại http://${host}:${port}`);
+  });
+}
