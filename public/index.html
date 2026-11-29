@@ -23,7 +23,10 @@
           <input id="qvi" type="checkbox"> Dịch từ khóa sang tiếng Nhật
         </label>
       </form>
-      <button id="settings-btn" class="btn btn-ghost" type="button" aria-haspopup="dialog" title="Cài đặt">⚙︎<span class="hide-sm"> Cài đặt</span></button>
+      <div class="top-actions">
+        <div id="user-menu" class="user-menu"></div>
+        <button id="settings-btn" class="btn btn-ghost btn-sm" type="button" aria-haspopup="dialog" title="Cài đặt">⚙︎</button>
+      </div>
     </div>
   </header>
 
@@ -36,10 +39,10 @@
   <dialog id="settings" class="dialog">
     <form method="dialog">
       <h2>Cài đặt</h2>
-      <label class="field">
-        <span>Tỷ giá quy đổi (1 ¥ = ? ₫)</span>
-        <input id="rate" type="number" min="1" step="0.1" inputmode="decimal">
-      </label>
+      <div class="field">
+        <span>Tỷ giá quy đổi (do quản trị viên cập nhật)</span>
+        <strong id="rate-info"></strong>
+      </div>
       <label class="check">
         <input id="show-original" type="checkbox"> Hiện tiêu đề tiếng Nhật bên dưới bản dịch
       </label>

@@ -9,3 +9,4 @@ deploy/caddy_config
 *.md
 Dockerfile
 docker-compose.yml
+backups

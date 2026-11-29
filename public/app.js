@@ -24,18 +24,24 @@ const store = {
 };
 
 const settings = {
-  rate: store.get('rate', null),
   showOriginal: store.get('showOriginal', true),
   autoTranslate: store.get('autoTranslate', true),
   qvi: store.get('qvi', false),
 };
-let serverConfig = { jpyToVnd: 170, translateProviders: [] };
+let serverConfig = { jpyToVnd: 170, translateProviders: [], allowRegistration: true, requireLogin: false };
+let currentUser = null;
 qviInput.checked = settings.qvi;
 qviInput.addEventListener('change', () => store.set('qvi', (settings.qvi = qviInput.checked)));
 
-const rate = () => Number(settings.rate) || serverConfig.jpyToVnd;
+// Tỷ giá do quản trị viên đặt trên máy chủ.
+const rate = () => serverConfig.jpyToVnd;
 
 // ---- Tiện ích DOM ------------------------------------------------------------
+// Thay toàn bộ nội dung của el; bỏ qua null/undefined/false (replaceChildren gốc sẽ in chữ "null").
+function setChildren(el, ...children) {
+  el.replaceChildren(...children.flat(Infinity).filter((c) => c !== null && c !== undefined && c !== false));
+}
+
 function h(tag, attrs = {}, ...children) {
   const el = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs || {})) {
@@ -107,15 +113,19 @@ function attachImgFallback(el) {
   });
 }
 
-async function api(url, opts) {
-  const res = await fetch(url, opts);
+async function api(url, opts = {}) {
+  if (opts.json !== undefined) {
+    opts = { ...opts, body: JSON.stringify(opts.json), headers: { 'content-type': 'application/json', ...opts.headers } };
+    delete opts.json;
+  }
+  const res = await fetch(url, { credentials: 'same-origin', ...opts });
   let data = null;
   try {
     data = await res.json();
   } catch {
     /* không phải JSON */
   }
-  if (!res.ok) throw new Error(data?.error || `Lỗi ${res.status}`);
+  if (!res.ok) throw Object.assign(new Error(data?.error || `Lỗi ${res.status}`), { status: res.status });
   return data;
 }
 
@@ -170,6 +180,13 @@ function route() {
   const { pathname, search } = location;
   const m = pathname.match(/^\/item\/([^/]+)/);
   window.scrollTo(0, 0);
+  renderUserMenu();
+  if (pathname === '/login') return renderLogin(new URLSearchParams(search));
+  if (pathname === '/register') return renderRegister(new URLSearchParams(search));
+  if (pathname === '/account') return renderAccount();
+  if (serverConfig.requireLogin && !currentUser) {
+    return navigate(`/login?next=${encodeURIComponent(pathname + search)}`, { replace: true });
+  }
   if (m) return renderItem(decodeURIComponent(m[1]));
   if (pathname === '/search') return renderSearch(new URLSearchParams(search));
   return renderHome();
@@ -191,7 +208,7 @@ function renderHome() {
   document.title = 'Đấu Giá Nhật – Xem Yahoo! Auctions bằng tiếng Việt';
   qInput.value = '';
   const recent = store.get('recent', []);
-  app.replaceChildren(
+  setChildren(app, 
     h('section', { class: 'hero' },
       h('h1', {}, 'Săn hàng Yahoo! Auctions Nhật Bản bằng tiếng Việt'),
       h('p', {}, 'Tìm kiếm, xem toàn bộ ảnh và đọc mô tả sản phẩm đã được dịch tự động sang tiếng Việt. Dán link sản phẩm Yahoo vào ô tìm kiếm để mở ngay.'),
@@ -229,7 +246,7 @@ async function renderSearch(params) {
   if (params.get('qvi') === '1') qviInput.checked = true;
   document.title = `${q || 'Danh mục'} – Đấu Giá Nhật`;
 
-  app.replaceChildren(
+  setChildren(app, 
     h('div', { class: 'results-head' }, h('div', { class: 'skeleton loading-line', style: 'width:240px;height:24px' })),
     h('div', { class: 'grid' }, Array.from({ length: 10 }, () => h('div', { class: 'skeleton sk-card' }))),
   );
@@ -240,7 +257,7 @@ async function renderSearch(params) {
   try {
     data = await api(`/api/search?${apiParams}`);
   } catch (err) {
-    if (seq === searchSeq) renderError(err.message);
+    if (seq === searchSeq) renderError(err.message, null, err.status);
     return;
   }
   if (seq !== searchSeq) return;
@@ -290,7 +307,7 @@ async function renderSearch(params) {
             c.count ? h('span', { class: 'count' }, c.count.toLocaleString('vi-VN')) : null)))
     : null;
 
-  app.replaceChildren(
+  setChildren(app, 
     h('div', { class: 'results-head' },
       h('h1', {}, heading),
       h('span', { class: 'muted small' }, `${data.total.toLocaleString('vi-VN')} sản phẩm · trang ${page}/${totalPages}`,
@@ -338,7 +355,7 @@ function productCard(it) {
 let itemSeq = 0;
 async function renderItem(id) {
   const seq = ++itemSeq;
-  app.replaceChildren(
+  setChildren(app, 
     h('div', { class: 'item' },
       h('div', { class: 'skeleton', style: 'aspect-ratio:1' }),
       h('div', { class: 'panel' }, Array.from({ length: 8 }, (_, i) => h('div', { class: 'skeleton loading-line', style: `width:${90 - i * 7}%` })))),
@@ -347,7 +364,7 @@ async function renderItem(id) {
   try {
     item = await api(`/api/item/${encodeURIComponent(id)}${settings.autoTranslate ? '' : '?translate=0'}`);
   } catch (err) {
-    if (seq === itemSeq) renderError(err.message, id);
+    if (seq === itemSeq) renderError(err.message, id, err.status);
     return;
   }
   if (seq !== itemSeq) return;
@@ -421,9 +438,9 @@ async function renderItem(id) {
   tabs.push(['orig', 'Bản gốc (tiếng Nhật)']);
   const descBody = h('div');
   const renderDesc = (kind) => {
-    if (kind === 'vi') descBody.replaceChildren(h('div', { class: 'desc-text' }, descTranslated));
+    if (kind === 'vi') setChildren(descBody, h('div', { class: 'desc-text' }, descTranslated));
     else if (kind === 'both') {
-      descBody.replaceChildren(h('div', { class: 'bilingual' },
+      setChildren(descBody, h('div', { class: 'bilingual' },
         h('div', { class: 'col' }, descTranslated), h('div', { class: 'col', lang: 'ja' }, item.descriptionText)));
     } else {
       const div = h('div', { class: 'desc-html', lang: 'ja', html: item.descriptionHtml || '<p>(Không có mô tả)</p>' });
@@ -432,7 +449,7 @@ async function renderItem(id) {
         el.style.cursor = 'zoom-in';
         el.addEventListener('click', () => openLightbox(allImages, Math.max(0, allImages.indexOf(el.getAttribute('src')))));
       });
-      descBody.replaceChildren(div);
+      setChildren(descBody, div);
     }
   };
   const tabEls = tabs.map(([kind, label], i) =>
@@ -453,7 +470,7 @@ async function renderItem(id) {
         ' hoặc ', h('a', { href: translatedPageLink(item.id), target: '_blank', rel: 'noopener' }, 'mở trang gốc đã dịch'), '.')
     : null;
 
-  app.replaceChildren(
+  setChildren(app, 
     crumbs,
     h('div', { class: 'item' },
       gallery(item.images, allImages),
@@ -555,12 +572,15 @@ lb.addEventListener('touchend', (e) => {
 });
 
 // ---- Khác ----------------------------------------------------------------------
-function renderError(message, id) {
-  app.replaceChildren(h('div', { class: 'error-box' },
-    h('h2', {}, 'Có lỗi xảy ra'),
+function renderError(message, id, status) {
+  const next = encodeURIComponent(location.pathname + location.search);
+  setChildren(app, h('div', { class: 'error-box' },
+    h('h2', {}, status === 401 ? 'Cần đăng nhập' : 'Có lỗi xảy ra'),
     h('p', { class: 'muted' }, message),
     h('p', {},
-      h('button', { class: 'btn', type: 'button', onclick: route }, 'Thử lại'), ' ',
+      status === 401
+        ? h('a', { class: 'btn btn-primary', href: `/login?next=${next}`, 'data-link': true }, 'Đăng nhập')
+        : h('button', { class: 'btn', type: 'button', onclick: route }, 'Thử lại'), ' ',
       id ? h('a', { class: 'btn', href: `https://auctions.yahoo.co.jp/jp/auction/${encodeURIComponent(id)}`, target: '_blank', rel: 'noopener' }, 'Mở trên Yahoo ↗') : null)));
 }
 
@@ -577,23 +597,209 @@ async function copyText(text, btn) {
 
 // Hộp thoại cài đặt
 const dlg = document.getElementById('settings');
-const rateIn = document.getElementById('rate');
 const showOrigIn = document.getElementById('show-original');
 const autoTrIn = document.getElementById('auto-translate');
 document.getElementById('settings-btn').addEventListener('click', () => {
-  rateIn.value = rate();
+  document.getElementById('rate-info').textContent = `${rate().toLocaleString('vi-VN')} ₫ / 1 ¥${serverConfig.jpyToVndUpdatedAt ? ` · cập nhật ${new Date(serverConfig.jpyToVndUpdatedAt).toLocaleString('vi-VN')}` : ''}`;
   showOrigIn.checked = settings.showOriginal;
   autoTrIn.checked = settings.autoTranslate;
-  document.getElementById('provider-info').textContent = `Dịch vụ dịch trên máy chủ: ${serverConfig.translateProviders.join(' → ') || 'không có'}. Tỷ giá mặc định: ${serverConfig.jpyToVnd} ₫/¥.`;
+  document.getElementById('provider-info').textContent = `Dịch vụ dịch trên máy chủ: ${serverConfig.translateProviders.join(' → ') || 'không có'}.`;
   dlg.showModal();
 });
 dlg.addEventListener('close', () => {
   if (dlg.returnValue !== 'save') return;
-  const r = Number(rateIn.value);
-  store.set('rate', (settings.rate = r > 0 ? r : null));
   store.set('showOriginal', (settings.showOriginal = showOrigIn.checked));
   store.set('autoTranslate', (settings.autoTranslate = autoTrIn.checked));
   route();
 });
 
-api('/api/config').then((c) => (serverConfig = c)).catch(() => {}).finally(route);
+async function loadConfig() {
+  try {
+    serverConfig = await api('/api/config');
+    currentUser = serverConfig.user;
+  } catch {
+    /* dùng cấu hình mặc định */
+  }
+}
+
+// ---- Tài khoản: menu, đăng nhập, đăng ký, trang cá nhân ---------------------------
+const userMenu = document.getElementById('user-menu');
+
+function renderUserMenu() {
+  const here = encodeURIComponent(location.pathname + location.search);
+  const onAuthPage = ['/login', '/register'].includes(location.pathname);
+  if (currentUser) {
+    setChildren(userMenu, 
+      currentUser.role === 'admin' ? h('a', { class: 'btn btn-ghost btn-sm', href: '/admin' }, 'Quản trị') : null,
+      h('a', { class: 'btn btn-ghost btn-sm user-name', href: '/account', 'data-link': true, title: currentUser.email }, '👤 ', currentUser.name),
+      h('button', { class: 'btn btn-ghost btn-sm', type: 'button', onclick: logout }, 'Đăng xuất'),
+    );
+  } else {
+    setChildren(userMenu, 
+      h('a', { class: 'btn btn-ghost btn-sm', href: onAuthPage ? '/login' : `/login?next=${here}`, 'data-link': true }, 'Đăng nhập'),
+      serverConfig.allowRegistration
+        ? h('a', { class: 'btn btn-primary btn-sm', href: onAuthPage ? '/register' : `/register?next=${here}`, 'data-link': true }, 'Đăng ký')
+        : null,
+    );
+  }
+}
+
+async function logout() {
+  try {
+    await api('/api/auth/logout', { method: 'POST', json: {} });
+  } catch {
+    /* bỏ qua */
+  }
+  currentUser = null;
+  navigate('/');
+}
+
+function safeNext(params) {
+  const n = params.get('next') || '/';
+  return n.startsWith('/') && !n.startsWith('//') && !n.startsWith('/login') && !n.startsWith('/register') ? n : '/';
+}
+
+function goNext(params) {
+  const next = safeNext(params);
+  if (next.startsWith('/admin')) location.href = next; // trang quản trị là trang riêng
+  else navigate(next, { replace: true });
+}
+
+function field(label, attrs) {
+  return h('label', { class: 'field' }, h('span', {}, label), h('input', attrs));
+}
+
+function authCard(title, subtitle, formEl, footer) {
+  return h('div', { class: 'auth' }, h('div', { class: 'panel auth-card' },
+    h('h1', {}, title), subtitle ? h('p', { class: 'muted' }, subtitle) : null, formEl, footer ? h('p', { class: 'auth-footer' }, footer) : null));
+}
+
+function formError() {
+  return h('div', { class: 'form-error', role: 'alert', hidden: true });
+}
+function showFormError(el, msg) {
+  el.textContent = msg;
+  el.hidden = !msg;
+}
+
+function renderLogin(params) {
+  document.title = 'Đăng nhập – Đấu Giá Nhật';
+  if (currentUser) return goNext(params);
+  const err = formError();
+  const submit = h('button', { class: 'btn btn-primary btn-block', type: 'submit' }, 'Đăng nhập');
+  const f = h('form', { onsubmit: async (e) => {
+    e.preventDefault();
+    showFormError(err, '');
+    submit.disabled = true;
+    try {
+      const data = await api('/api/auth/login', { method: 'POST', json: { email: f.email.value, password: f.password.value } });
+      currentUser = data.user;
+      await loadConfig();
+      goNext(params);
+    } catch (ex) {
+      showFormError(err, ex.message);
+      submit.disabled = false;
+    }
+  } },
+  err,
+  field('Email', { name: 'email', type: 'email', required: true, autocomplete: 'email', autofocus: true }),
+  field('Mật khẩu', { name: 'password', type: 'password', required: true, autocomplete: 'current-password' }),
+  submit);
+  const nextQ = params.get('next') ? `?next=${encodeURIComponent(params.get('next'))}` : '';
+  setChildren(app, authCard('Đăng nhập',
+    serverConfig.requireLogin ? 'Vui lòng đăng nhập để xem sản phẩm.' : null, f,
+    serverConfig.allowRegistration ? ['Chưa có tài khoản? ', h('a', { href: `/register${nextQ}`, 'data-link': true }, 'Đăng ký')] : null));
+}
+
+function renderRegister(params) {
+  document.title = 'Đăng ký – Đấu Giá Nhật';
+  if (currentUser) return goNext(params);
+  const nextQ = params.get('next') ? `?next=${encodeURIComponent(params.get('next'))}` : '';
+  if (!serverConfig.allowRegistration) {
+    setChildren(app, authCard('Đăng ký', 'Hiện không mở đăng ký tài khoản mới. Vui lòng liên hệ quản trị viên.', null,
+      ['Đã có tài khoản? ', h('a', { href: `/login${nextQ}`, 'data-link': true }, 'Đăng nhập')]));
+    return;
+  }
+  const err = formError();
+  const submit = h('button', { class: 'btn btn-primary btn-block', type: 'submit' }, 'Tạo tài khoản');
+  const f = h('form', { onsubmit: async (e) => {
+    e.preventDefault();
+    showFormError(err, '');
+    if (f.password.value !== f.password2.value) return showFormError(err, 'Mật khẩu nhập lại không khớp.');
+    submit.disabled = true;
+    try {
+      const data = await api('/api/auth/register', { method: 'POST', json: { name: f.name.value, email: f.email.value, password: f.password.value } });
+      currentUser = data.user;
+      await loadConfig();
+      goNext(params);
+    } catch (ex) {
+      showFormError(err, ex.message);
+      submit.disabled = false;
+    }
+  } },
+  err,
+  field('Tên hiển thị', { name: 'name', required: true, maxlength: 60, autocomplete: 'name', autofocus: true }),
+  field('Email', { name: 'email', type: 'email', required: true, autocomplete: 'email' }),
+  field('Mật khẩu (ít nhất 8 ký tự)', { name: 'password', type: 'password', required: true, minlength: 8, autocomplete: 'new-password' }),
+  field('Nhập lại mật khẩu', { name: 'password2', type: 'password', required: true, minlength: 8, autocomplete: 'new-password' }),
+  submit);
+  setChildren(app, authCard('Tạo tài khoản', null, f,
+    ['Đã có tài khoản? ', h('a', { href: `/login${nextQ}`, 'data-link': true }, 'Đăng nhập')]));
+}
+
+function renderAccount() {
+  document.title = 'Tài khoản – Đấu Giá Nhật';
+  if (!currentUser) return navigate('/login?next=%2Faccount', { replace: true });
+
+  const pErr = formError();
+  const pOk = h('div', { class: 'form-ok', hidden: true });
+  const profile = h('form', { onsubmit: async (e) => {
+    e.preventDefault();
+    showFormError(pErr, '');
+    pOk.hidden = true;
+    try {
+      const data = await api('/api/auth/profile', { method: 'POST', json: { name: profile.name.value } });
+      currentUser = data.user;
+      renderUserMenu();
+      pOk.textContent = 'Đã lưu.';
+      pOk.hidden = false;
+    } catch (ex) {
+      showFormError(pErr, ex.message);
+    }
+  } },
+  pErr, pOk,
+  field('Email', { value: currentUser.email, disabled: true }),
+  field('Tên hiển thị', { name: 'name', value: currentUser.name, required: true, maxlength: 60 }),
+  h('button', { class: 'btn btn-primary', type: 'submit' }, 'Lưu'));
+
+  const wErr = formError();
+  const wOk = h('div', { class: 'form-ok', hidden: true });
+  const pw = h('form', { onsubmit: async (e) => {
+    e.preventDefault();
+    showFormError(wErr, '');
+    wOk.hidden = true;
+    if (pw.newPassword.value !== pw.newPassword2.value) return showFormError(wErr, 'Mật khẩu nhập lại không khớp.');
+    try {
+      await api('/api/auth/password', { method: 'POST', json: { currentPassword: pw.currentPassword.value, newPassword: pw.newPassword.value } });
+      pw.reset();
+      wOk.textContent = 'Đã đổi mật khẩu. Các thiết bị khác đã được đăng xuất.';
+      wOk.hidden = false;
+    } catch (ex) {
+      showFormError(wErr, ex.message);
+    }
+  } },
+  wErr, wOk,
+  field('Mật khẩu hiện tại', { name: 'currentPassword', type: 'password', required: true, autocomplete: 'current-password' }),
+  field('Mật khẩu mới (ít nhất 8 ký tự)', { name: 'newPassword', type: 'password', required: true, minlength: 8, autocomplete: 'new-password' }),
+  field('Nhập lại mật khẩu mới', { name: 'newPassword2', type: 'password', required: true, minlength: 8, autocomplete: 'new-password' }),
+  h('button', { class: 'btn btn-primary', type: 'submit' }, 'Đổi mật khẩu'));
+
+  setChildren(app, h('div', { class: 'account' },
+    h('h1', {}, 'Tài khoản của tôi'),
+    h('p', { class: 'muted small' },
+      `Vai trò: ${currentUser.role === 'admin' ? 'Quản trị viên' : 'Thành viên'} · Tham gia: ${new Date(currentUser.createdAt).toLocaleDateString('vi-VN')}`),
+    h('section', { class: 'panel' }, h('h2', {}, 'Thông tin'), profile),
+    h('section', { class: 'panel' }, h('h2', {}, 'Đổi mật khẩu'), pw)));
+}
+
+loadConfig().finally(route);

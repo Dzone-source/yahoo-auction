@@ -1,0 +1,322 @@
+// Đăng ký, đăng nhập, phiên làm việc (cookie) và phân quyền.
+import crypto from 'node:crypto';
+import { promisify } from 'node:util';
+import express from 'express';
+import { query, one, getSettings } from './db.js';
+
+const scrypt = promisify(crypto.scrypt);
+const COOKIE = 'dgn_session';
+const SESSION_DAYS = 30;
+const SESSION_MS = SESSION_DAYS * 24 * 60 * 60 * 1000;
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+export const MIN_PASSWORD = 8;
+
+export class HttpError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+
+// ---- Mật khẩu -------------------------------------------------------------------
+
+export async function hashPassword(password) {
+  const salt = crypto.randomBytes(16);
+  const hash = await scrypt(password, salt, 64, { N: 16384, r: 8, p: 1 });
+  return `scrypt$16384$8$1$${salt.toString('base64')}$${hash.toString('base64')}`;
+}
+
+export async function verifyPassword(password, stored) {
+  const [alg, N, r, p, saltB64, hashB64] = String(stored).split('$');
+  if (alg !== 'scrypt') return false;
+  const expected = Buffer.from(hashB64, 'base64');
+  const actual = await scrypt(password, Buffer.from(saltB64, 'base64'), expected.length, {
+    N: Number(N), r: Number(r), p: Number(p),
+  });
+  return crypto.timingSafeEqual(actual, expected);
+}
+
+// Dùng khi email không tồn tại, để thời gian phản hồi giống nhau (tránh dò email).
+const DUMMY_HASH = await hashPassword(crypto.randomBytes(16).toString('hex'));
+
+export function validateEmail(email) {
+  const e = String(email ?? '').trim().toLowerCase();
+  if (!EMAIL_RE.test(e) || e.length > 200) throw new HttpError(400, 'Email không hợp lệ.');
+  return e;
+}
+export function validatePassword(pw) {
+  const p = String(pw ?? '');
+  if (p.length < MIN_PASSWORD) throw new HttpError(400, `Mật khẩu phải có ít nhất ${MIN_PASSWORD} ký tự.`);
+  if (p.length > 200) throw new HttpError(400, 'Mật khẩu quá dài.');
+  return p;
+}
+export function validateName(name) {
+  const n = String(name ?? '').trim().replace(/\s+/g, ' ');
+  if (!n || n.length > 60) throw new HttpError(400, 'Tên hiển thị phải từ 1 đến 60 ký tự.');
+  return n;
+}
+
+// ---- Người dùng -----------------------------------------------------------------
+
+const iso = (d) => (d ? new Date(d).toISOString() : null);
+
+export function publicUser(u) {
+  if (!u) return null;
+  return {
+    id: u.id,
+    email: u.email,
+    name: u.name,
+    role: u.role,
+    status: u.status,
+    createdAt: iso(u.created_at),
+    lastLoginAt: iso(u.last_login_at),
+  };
+}
+
+export async function createUser({ email, name, password, role = 'user' }) {
+  const e = validateEmail(email);
+  const n = validateName(name);
+  const p = validatePassword(password);
+  if (!['user', 'admin'].includes(role)) throw new HttpError(400, 'Vai trò không hợp lệ.');
+  if (await one('SELECT id FROM users WHERE email = ?', [e])) {
+    throw new HttpError(409, 'Email này đã được đăng ký.');
+  }
+  const hash = await hashPassword(p);
+  let insertId;
+  try {
+    ({ insertId } = await query(
+      'INSERT INTO users (email, name, password_hash, role, created_at) VALUES (?, ?, ?, ?, UTC_TIMESTAMP())',
+      [e, n, hash, role],
+    ));
+  } catch (err) {
+    if (err.code === 'ER_DUP_ENTRY') throw new HttpError(409, 'Email này đã được đăng ký.');
+    throw err;
+  }
+  return one('SELECT * FROM users WHERE id = ?', [insertId]);
+}
+
+export async function setPassword(userId, password) {
+  const hash = await hashPassword(validatePassword(password));
+  await query('UPDATE users SET password_hash = ? WHERE id = ?', [hash, userId]);
+}
+
+// Tạo/nâng quyền quản trị từ biến môi trường ADMIN_EMAIL + ADMIN_PASSWORD khi khởi động.
+export async function ensureAdminFromEnv() {
+  const email = process.env.ADMIN_EMAIL?.trim();
+  const password = process.env.ADMIN_PASSWORD;
+  if (!email || !password) return null;
+  const existing = await one('SELECT * FROM users WHERE email = ?', [email.toLowerCase()]);
+  if (existing) {
+    if (existing.role !== 'admin' || existing.status !== 'active') {
+      await query("UPDATE users SET role = 'admin', status = 'active' WHERE id = ?", [existing.id]);
+      console.log(`Đã cấp quyền quản trị cho ${existing.email}`);
+    }
+    return existing.id;
+  }
+  const u = await createUser({ email, password, name: process.env.ADMIN_NAME || 'Quản trị viên', role: 'admin' });
+  console.log(`Đã tạo tài khoản quản trị ${u.email}`);
+  return u.id;
+}
+
+// ---- Phiên đăng nhập ------------------------------------------------------------
+
+const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');
+
+function parseCookies(header) {
+  const out = {};
+  for (const part of String(header || '').split(';')) {
+    const i = part.indexOf('=');
+    if (i > 0) out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim());
+  }
+  return out;
+}
+
+function setSessionCookie(req, res, token, maxAgeMs) {
+  const parts = [`${COOKIE}=${token}`, 'Path=/', 'HttpOnly', 'SameSite=Lax', `Max-Age=${Math.floor(maxAgeMs / 1000)}`];
+  if (req.secure) parts.push('Secure');
+  res.append('Set-Cookie', parts.join('; '));
+}
+
+export async function startSession(req, res, userId) {
+  const token = crypto.randomBytes(32).toString('base64url');
+  const now = Date.now();
+  await query('DELETE FROM sessions WHERE expires_at < ?', [now]);
+  await query('INSERT INTO sessions (token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)', [
+    sha256(token), userId, now + SESSION_MS, now,
+  ]);
+  await query('UPDATE users SET last_login_at = UTC_TIMESTAMP() WHERE id = ?', [userId]);
+  setSessionCookie(req, res, token, SESSION_MS);
+}
+
+export async function endSession(req, res) {
+  const token = parseCookies(req.headers.cookie)[COOKIE];
+  if (token) await query('DELETE FROM sessions WHERE token_hash = ?', [sha256(token)]);
+  setSessionCookie(req, res, '', 0);
+}
+
+export async function deleteUserSessions(userId, exceptTokenHash = null) {
+  if (exceptTokenHash) {
+    await query('DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?', [userId, exceptTokenHash]);
+  } else {
+    await query('DELETE FROM sessions WHERE user_id = ?', [userId]);
+  }
+}
+
+// Middleware: gắn req.user nếu cookie hợp lệ.
+export async function loadUser(req, res, next) {
+  req.user = null;
+  const token = parseCookies(req.headers.cookie)[COOKIE];
+  if (!token) return next();
+  try {
+    const now = Date.now();
+    const row = await one(
+      `SELECT u.*, s.token_hash, s.expires_at FROM sessions s JOIN users u ON u.id = s.user_id
+       WHERE s.token_hash = ? AND s.expires_at > ?`,
+      [sha256(token), now],
+    );
+    if (!row || row.status !== 'active') {
+      if (row) await query('DELETE FROM sessions WHERE token_hash = ?', [row.token_hash]);
+      setSessionCookie(req, res, '', 0);
+      return next();
+    }
+    // Gia hạn phiên khi còn dưới một nửa thời hạn.
+    if (Number(row.expires_at) - now < SESSION_MS / 2) {
+      await query('UPDATE sessions SET expires_at = ? WHERE token_hash = ?', [now + SESSION_MS, row.token_hash]);
+      setSessionCookie(req, res, token, SESSION_MS);
+    }
+    req.sessionHash = row.token_hash;
+    req.user = row;
+    next();
+  } catch (err) {
+    next(err);
+  }
+}
+
+export function requireUser(req, _res, next) {
+  if (!req.user) return next(new HttpError(401, 'Vui lòng đăng nhập.'));
+  next();
+}
+
+export function requireAdmin(req, _res, next) {
+  if (!req.user) return next(new HttpError(401, 'Vui lòng đăng nhập.'));
+  if (req.user.role !== 'admin') return next(new HttpError(403, 'Bạn không có quyền quản trị.'));
+  next();
+}
+
+// Chống CSRF cho API thay đổi dữ liệu: bắt buộc JSON và (nếu có) Origin phải trùng máy chủ.
+export function csrfGuard(req, _res, next) {
+  if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
+  // DELETE không có body được phép: trình duyệt luôn bắt preflight CORS cho DELETE từ trang khác.
+  const bodyless = req.method === 'DELETE' && !req.headers['content-type'];
+  if (!bodyless && !req.is('application/json')) return next(new HttpError(415, 'Yêu cầu phải gửi dạng JSON.'));
+  const origin = req.headers.origin;
+  if (origin) {
+    let host;
+    try {
+      host = new URL(origin).host;
+    } catch {
+      host = null;
+    }
+    if (host !== req.headers.host) return next(new HttpError(403, 'Nguồn yêu cầu không hợp lệ.'));
+  }
+  next();
+}
+
+// Giới hạn số lần thử (đăng nhập/đăng ký) theo IP, lưu trong RAM.
+export function rateLimit({ windowMs, max, message }) {
+  const hits = new Map();
+  return (req, _res, next) => {
+    const now = Date.now();
+    const key = req.ip;
+    const entry = hits.get(key);
+    if (!entry || entry.reset < now) {
+      hits.set(key, { count: 1, reset: now + windowMs });
+      if (hits.size > 10000) for (const [k, v] of hits) if (v.reset < now) hits.delete(k);
+      return next();
+    }
+    entry.count += 1;
+    if (entry.count > max) return next(new HttpError(429, message));
+    next();
+  };
+}
+
+// ---- Routes /api/auth -----------------------------------------------------------
+
+export function authRouter() {
+  const r = express.Router();
+  const limiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: Number(process.env.AUTH_RATE_LIMIT) || 20,
+    message: 'Bạn thử quá nhiều lần, vui lòng đợi 15 phút.',
+  });
+
+  r.get('/me', async (req, res, next) => {
+    try {
+      res.json({ user: publicUser(req.user), settings: await getSettings() });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  r.post('/register', limiter, async (req, res, next) => {
+    try {
+      if (!(await getSettings()).allowRegistration) throw new HttpError(403, 'Hiện không mở đăng ký tài khoản mới.');
+      const { name, email, password } = req.body || {};
+      const user = await createUser({ name, email, password });
+      await startSession(req, res, user.id);
+      res.status(201).json({ user: publicUser(user) });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  r.post('/login', limiter, async (req, res, next) => {
+    try {
+      const email = String(req.body?.email ?? '').trim().toLowerCase();
+      const password = String(req.body?.password ?? '');
+      const user = await one('SELECT * FROM users WHERE email = ?', [email]);
+      const ok = await verifyPassword(password, user?.password_hash ?? DUMMY_HASH);
+      if (!user || !ok) throw new HttpError(401, 'Email hoặc mật khẩu không đúng.');
+      if (user.status !== 'active') throw new HttpError(403, 'Tài khoản đã bị khóa. Vui lòng liên hệ quản trị viên.');
+      await startSession(req, res, user.id);
+      res.json({ user: publicUser(user) });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  r.post('/logout', async (req, res, next) => {
+    try {
+      await endSession(req, res);
+      res.json({ ok: true });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  r.post('/profile', requireUser, async (req, res, next) => {
+    try {
+      const name = validateName(req.body?.name);
+      await query('UPDATE users SET name = ? WHERE id = ?', [name, req.user.id]);
+      res.json({ user: publicUser({ ...req.user, name }) });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  r.post('/password', requireUser, limiter, async (req, res, next) => {
+    try {
+      const { currentPassword, newPassword } = req.body || {};
+      if (!(await verifyPassword(String(currentPassword ?? ''), req.user.password_hash))) {
+        throw new HttpError(400, 'Mật khẩu hiện tại không đúng.');
+      }
+      await setPassword(req.user.id, newPassword);
+      await deleteUserSessions(req.user.id, req.sessionHash); // đăng xuất các thiết bị khác
+      res.json({ ok: true });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  return r;
+}

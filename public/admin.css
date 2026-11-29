@@ -1,0 +1,79 @@
+.admin-nav { display: flex; gap: 4px; flex: 1; overflow-x: auto; }
+.admin-nav a {
+  padding: 8px 14px; border-radius: 8px; text-decoration: none; color: var(--muted); font-weight: 600; white-space: nowrap;
+}
+.admin-nav a:hover { background: var(--surface-2); color: var(--text); }
+.admin-nav a.active { background: var(--accent-soft); color: var(--accent); }
+
+.admin main h1 { font-size: 22px; margin: 0 0 16px; }
+.admin main h2 { font-size: 17px; margin: 0 0 12px; }
+
+.stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.stat { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 16px; }
+.stat .label { color: var(--muted); font-size: 13px; }
+.stat .value { font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; margin-top: 2px; }
+.stat .sub { color: var(--muted); font-size: 12px; }
+
+.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; }
+.row .field { margin: 0; }
+.input {
+  height: 38px; border: 1px solid var(--border); border-radius: 8px; padding: 0 10px; background: var(--bg); min-width: 0;
+}
+.input:focus { outline: none; border-color: var(--accent); }
+.rate-input { width: 180px; font-size: 18px; font-weight: 600; }
+.preview { margin-top: 12px; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.preview div { background: var(--surface-2); border-radius: 8px; padding: 8px 10px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.preview b { display: block; font-size: 15px; }
+
+.table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+table.data { width: 100%; border-collapse: collapse; font-size: 14px; }
+table.data th, table.data td { padding: 10px 12px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: middle; white-space: nowrap; }
+table.data th { font-size: 12px; text-transform: uppercase; letter-spacing: .3px; color: var(--muted); background: var(--surface-2); font-weight: 600; }
+table.data tr:last-child td { border-bottom: none; }
+table.data td.wrap { white-space: normal; min-width: 180px; }
+table.data .email { color: var(--muted); font-size: 13px; }
+table.data .actions { display: flex; gap: 4px; justify-content: flex-end; }
+.btn-danger { color: var(--price); }
+.btn-danger:hover { background: var(--accent-soft); }
+
+.toolbar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; align-items: center; }
+.toolbar .grow { flex: 1; min-width: 200px; }
+.empty { padding: 32px; text-align: center; color: var(--muted); }
+
+.switch { display: flex; gap: 12px; align-items: flex-start; padding: 12px 0; border-bottom: 1px solid var(--border); cursor: pointer; }
+.switch:last-of-type { border-bottom: none; }
+.switch input { width: 18px; height: 18px; margin-top: 3px; accent-color: var(--accent); }
+.switch .desc { color: var(--muted); font-size: 13px; }
+
+.dialog .field select, .dialog .field input { height: 38px; border: 1px solid var(--border); border-radius: 8px; padding: 0 10px; background: var(--bg); }
+.dialog-actions { gap: 8px; }
+
+.toast {
+  position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 60;
+  background: var(--text); color: var(--bg); padding: 10px 16px; border-radius: 10px; font-size: 14px; box-shadow: var(--shadow);
+}
+.toast.error { background: var(--price); color: #fff; }
+
+@media (max-width: 760px) {
+  .topbar-inner { flex-wrap: wrap; }
+  .admin-nav { order: 3; flex-basis: 100%; }
+  .top-actions { margin-left: auto; }
+}
+
+/* Bảng người dùng dạng thẻ trên màn hình hẹp */
+@media (max-width: 760px) {
+  table.data.users thead { display: none; }
+  table.data.users, table.data.users tbody { display: block; width: 100%; }
+  table.data.users tr {
+    display: flex; flex-wrap: wrap; row-gap: 8px;
+    padding: 12px 14px; border-bottom: 1px solid var(--border);
+  }
+  table.data.users tr:last-child { border-bottom: none; }
+  table.data.users td { display: block; flex: 0 0 50%; padding: 0 8px 0 0; border: none; white-space: normal; min-width: 0; }
+  table.data.users td.wrap, table.data.users td.cell-actions { flex-basis: 100%; }
+  table.data.users td[data-label]::before {
+    content: attr(data-label); display: block; font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .3px;
+  }
+  table.data.users .actions { justify-content: flex-start; flex-wrap: wrap; }
+  .toolbar .grow { flex-basis: 100%; }
+}

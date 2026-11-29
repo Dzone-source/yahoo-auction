@@ -30,15 +30,37 @@ if [ ! -f .env ]; then
   echo "==> Đã tạo .env từ .env.example"
 fi
 
-# Ghi DOMAIN vào .env nếu được truyền qua biến môi trường.
-if [ -n "${DOMAIN:-}" ]; then
-  if grep -q '^DOMAIN=' .env; then
-    sed -i "s|^DOMAIN=.*|DOMAIN=${DOMAIN}|" .env
+get_env() { grep -E "^$1=" .env | tail -n1 | cut -d= -f2- | tr -d '"' || true; }
+set_env() {
+  if grep -qE "^$1=" .env; then
+    sed -i "s|^$1=.*|$1=$2|" .env
   else
-    echo "DOMAIN=${DOMAIN}" >> .env
+    echo "$1=$2" >> .env
   fi
+}
+# Chỉ đặt giá trị khi biến đang trống/chưa có (không ghi đè cấu hình của bạn).
+default_env() { [ -n "$(get_env "$1")" ] || set_env "$1" "$2"; }
+random_secret() { tr -dc 'A-Za-z0-9' </dev/urandom | head -c "${1:-24}" || true; }
+
+# Ghi DOMAIN / ADMIN_EMAIL nếu được truyền qua biến môi trường.
+[ -n "${DOMAIN:-}" ] && set_env DOMAIN "$DOMAIN"
+[ -n "${ADMIN_EMAIL:-}" ] && set_env ADMIN_EMAIL "$ADMIN_EMAIL"
+DOMAIN_IN_ENV="$(get_env DOMAIN)"
+
+# Bổ sung biến còn thiếu (kể cả với .env tạo từ phiên bản cũ) và sinh mật khẩu ngẫu nhiên.
+default_env DB_NAME yahoo_auction
+default_env DB_USER yahoo
+default_env DB_PASSWORD "$(random_secret 32)"
+default_env DB_ROOT_PASSWORD "$(random_secret 32)"
+NEW_ADMIN_PASSWORD=""
+if [ -z "$(get_env ADMIN_EMAIL)" ]; then
+  set_env ADMIN_EMAIL "admin@${DOMAIN_IN_ENV:-yahoo-auction.local}"
 fi
-DOMAIN_IN_ENV="$(grep -E '^DOMAIN=' .env | cut -d= -f2- | tr -d '"' || true)"
+if [ -z "$(get_env ADMIN_PASSWORD)" ]; then
+  NEW_ADMIN_PASSWORD="$(random_secret 16)"
+  set_env ADMIN_PASSWORD "$NEW_ADMIN_PASSWORD"
+fi
+chmod 600 .env
 
 # 3. Build và chạy.
 if [ -n "$DOMAIN_IN_ENV" ]; then
@@ -56,17 +78,32 @@ docker image prune -f >/dev/null 2>&1 || true
 
 echo
 echo "==> Đang chờ ứng dụng khởi động..."
-for _ in $(seq 1 30); do
-  if curl -fsS "http://127.0.0.1:$(grep -E '^APP_PORT=' .env | cut -d= -f2- || echo 3000)/healthz" >/dev/null 2>&1; then
+APP_PORT_VAL="$(get_env APP_PORT)"; APP_PORT_VAL="${APP_PORT_VAL:-3000}"
+READY=0
+for _ in $(seq 1 90); do
+  if curl -fsS "http://127.0.0.1:${APP_PORT_VAL}/healthz" >/dev/null 2>&1; then
+    READY=1
     break
   fi
-  sleep 1
+  sleep 2
 done
+if [ "$READY" -ne 1 ]; then
+  echo "Ứng dụng chưa sẵn sàng. Xem lỗi bằng: docker compose logs --tail 100 app db" >&2
+  exit 1
+fi
 
 IP="$(hostname -I | awk '{print $1}')"
 if [ -n "$DOMAIN_IN_ENV" ]; then
-  echo "Xong! Truy cập: https://$DOMAIN_IN_ENV"
+  SITE="https://$DOMAIN_IN_ENV"
 else
-  echo "Xong! Truy cập: http://$IP:$(grep -E '^APP_PORT=' .env | cut -d= -f2- || echo 3000)"
+  SITE="http://$IP:$APP_PORT_VAL"
+fi
+echo "Xong! Website:   $SITE"
+echo "      Quản trị:  $SITE/admin"
+echo "      Email quản trị: $(get_env ADMIN_EMAIL)"
+if [ -n "$NEW_ADMIN_PASSWORD" ]; then
+  echo "      Mật khẩu quản trị (mới tạo, hãy lưu lại): $NEW_ADMIN_PASSWORD"
+else
+  echo "      Mật khẩu quản trị: xem ADMIN_PASSWORD trong .env (nếu chưa đổi trên web)"
 fi
 echo "Xem log:   docker compose logs -f app"

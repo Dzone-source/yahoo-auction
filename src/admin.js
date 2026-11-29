@@ -1,0 +1,185 @@
+// API quản trị: /api/admin/*  (chỉ tài khoản role = 'admin').
+import express from 'express';
+import { query, one, getSettings, setSetting } from './db.js';
+import {
+  HttpError,
+  requireAdmin,
+  publicUser,
+  createUser,
+  setPassword,
+  deleteUserSessions,
+  validateName,
+  validateEmail,
+} from './auth.js';
+
+const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+
+async function activeAdminCount() {
+  const row = await one("SELECT COUNT(*) AS n FROM users WHERE role = 'admin' AND status = 'active'");
+  return Number(row.n);
+}
+
+async function findUser(id) {
+  const n = Number(id);
+  if (!Number.isInteger(n) || n <= 0) throw new HttpError(400, 'Mã người dùng không hợp lệ.');
+  const u = await one('SELECT * FROM users WHERE id = ?', [n]);
+  if (!u) throw new HttpError(404, 'Không tìm thấy người dùng.');
+  return u;
+}
+
+export function adminRouter() {
+  const r = express.Router();
+  r.use(requireAdmin);
+
+  // ---- Tổng quan ------------------------------------------------------------------
+  r.get('/stats', wrap(async (_req, res) => {
+    const row = await one(`
+      SELECT COUNT(*) AS total,
+             COALESCE(SUM(role = 'admin'), 0) AS admins,
+             COALESCE(SUM(status = 'locked'), 0) AS locked,
+             COALESCE(SUM(created_at >= UTC_TIMESTAMP() - INTERVAL 7 DAY), 0) AS new7d,
+             COALESCE(SUM(last_login_at >= UTC_TIMESTAMP() - INTERVAL 1 DAY), 0) AS active24h
+      FROM users`);
+    res.json(Object.fromEntries(Object.entries(row).map(([k, v]) => [k, Number(v)])));
+  }));
+
+  // ---- Cài đặt / tỷ giá -----------------------------------------------------------
+  r.get('/settings', wrap(async (_req, res) => {
+    const history = await query(`
+      SELECT h.rate, h.changed_at, u.name AS changed_by_name, u.email AS changed_by_email
+      FROM rate_history h LEFT JOIN users u ON u.id = h.changed_by
+      ORDER BY h.id DESC LIMIT 20`);
+    res.json({
+      settings: await getSettings(),
+      rateHistory: history.map((h) => ({
+        rate: Number(h.rate),
+        changedAt: new Date(h.changed_at).toISOString(),
+        changedBy: h.changed_by_name ? `${h.changed_by_name} <${h.changed_by_email}>` : null,
+      })),
+    });
+  }));
+
+  r.put('/settings', wrap(async (req, res) => {
+    const body = req.body || {};
+    const current = await getSettings();
+    if (body.jpyToVnd !== undefined) {
+      const rate = Number(body.jpyToVnd);
+      if (!Number.isFinite(rate) || rate <= 0 || rate > 100000) {
+        throw new HttpError(400, 'Tỷ giá phải là số dương (ví dụ 170 hoặc 168.5).');
+      }
+      const rounded = Math.round(rate * 10000) / 10000;
+      if (rounded !== current.jpyToVnd) {
+        await setSetting('jpy_vnd_rate', rounded, req.user.id);
+        await query('INSERT INTO rate_history (rate, changed_at, changed_by) VALUES (?, UTC_TIMESTAMP(), ?)', [
+          rounded, req.user.id,
+        ]);
+      }
+    }
+    if (body.allowRegistration !== undefined) {
+      await setSetting('allow_registration', body.allowRegistration ? '1' : '0', req.user.id);
+    }
+    if (body.requireLogin !== undefined) {
+      await setSetting('require_login', body.requireLogin ? '1' : '0', req.user.id);
+    }
+    res.json({ settings: await getSettings() });
+  }));
+
+  // ---- Người dùng -------------------------------------------------------------------
+  r.get('/users', wrap(async (req, res) => {
+    const pageSize = 20;
+    const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+    const where = [];
+    const params = [];
+    const q = String(req.query.q || '').trim();
+    if (q) {
+      where.push('(email LIKE ? OR name LIKE ?)');
+      const like = `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+      params.push(like, like);
+    }
+    if (['user', 'admin'].includes(req.query.role)) {
+      where.push('role = ?');
+      params.push(req.query.role);
+    }
+    if (['active', 'locked'].includes(req.query.status)) {
+      where.push('status = ?');
+      params.push(req.query.status);
+    }
+    const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
+    const total = Number((await one(`SELECT COUNT(*) AS n FROM users ${whereSql}`, params)).n);
+    // LIMIT/OFFSET là số nguyên đã kiểm tra, ghép trực tiếp vì prepared statement của MariaDB không nhận tham số ở đây.
+    const rows = await query(
+      `SELECT * FROM users ${whereSql} ORDER BY id DESC LIMIT ${pageSize} OFFSET ${(page - 1) * pageSize}`,
+      params,
+    );
+    res.json({ users: rows.map(publicUser), total, page, pageSize });
+  }));
+
+  r.post('/users', wrap(async (req, res) => {
+    const { name, email, password, role = 'user' } = req.body || {};
+    const user = await createUser({ name, email, password, role });
+    res.status(201).json({ user: publicUser(user) });
+  }));
+
+  r.patch('/users/:id', wrap(async (req, res) => {
+    const target = await findUser(req.params.id);
+    const { name, email, role, status } = req.body || {};
+    const isSelf = target.id === req.user.id;
+    const sets = [];
+    const params = [];
+
+    if (name !== undefined) {
+      sets.push('name = ?');
+      params.push(validateName(name));
+    }
+    if (email !== undefined) {
+      const e = validateEmail(email);
+      const dup = await one('SELECT id FROM users WHERE email = ? AND id <> ?', [e, target.id]);
+      if (dup) throw new HttpError(409, 'Email này đã được dùng cho tài khoản khác.');
+      sets.push('email = ?');
+      params.push(e);
+    }
+    if (role !== undefined && role !== target.role) {
+      if (!['user', 'admin'].includes(role)) throw new HttpError(400, 'Vai trò không hợp lệ.');
+      if (isSelf) throw new HttpError(400, 'Không thể tự thay đổi vai trò của chính mình.');
+      if (target.role === 'admin' && target.status === 'active' && (await activeAdminCount()) <= 1) {
+        throw new HttpError(400, 'Phải còn ít nhất một quản trị viên.');
+      }
+      sets.push('role = ?');
+      params.push(role);
+    }
+    if (status !== undefined && status !== target.status) {
+      if (!['active', 'locked'].includes(status)) throw new HttpError(400, 'Trạng thái không hợp lệ.');
+      if (isSelf) throw new HttpError(400, 'Không thể tự khóa tài khoản của chính mình.');
+      if (status === 'locked' && target.role === 'admin' && (await activeAdminCount()) <= 1) {
+        throw new HttpError(400, 'Phải còn ít nhất một quản trị viên.');
+      }
+      sets.push('status = ?');
+      params.push(status);
+    }
+    if (sets.length) {
+      await query(`UPDATE users SET ${sets.join(', ')} WHERE id = ?`, [...params, target.id]);
+      if (status === 'locked') await deleteUserSessions(target.id); // đăng xuất ngay
+    }
+    res.json({ user: publicUser(await one('SELECT * FROM users WHERE id = ?', [target.id])) });
+  }));
+
+  r.post('/users/:id/password', wrap(async (req, res) => {
+    const target = await findUser(req.params.id);
+    await setPassword(target.id, req.body?.password);
+    if (target.id !== req.user.id) await deleteUserSessions(target.id);
+    else await deleteUserSessions(target.id, req.sessionHash);
+    res.json({ ok: true });
+  }));
+
+  r.delete('/users/:id', wrap(async (req, res) => {
+    const target = await findUser(req.params.id);
+    if (target.id === req.user.id) throw new HttpError(400, 'Không thể xóa tài khoản của chính mình.');
+    if (target.role === 'admin' && target.status === 'active' && (await activeAdminCount()) <= 1) {
+      throw new HttpError(400, 'Phải còn ít nhất một quản trị viên.');
+    }
+    await query('DELETE FROM users WHERE id = ?', [target.id]);
+    res.json({ ok: true });
+  }));
+
+  return r;
+}

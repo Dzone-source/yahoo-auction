@@ -1,8 +1,11 @@
-import { test, before, after } from 'node:test';
+import { test as nodeTest, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { TEST_DB, skipNoDb, resetDb, closeDb } from './db-helper.js';
+
+const test = (name, fn) => nodeTest(name, { skip: skipNoDb }, fn);
 
 const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures');
 const fixture = (name) => fs.readFileSync(path.join(dir, name), 'utf8');
@@ -33,13 +36,16 @@ let server;
 let base;
 
 before(async () => {
+  if (!TEST_DB) return;
+  await resetDb();
   server = createApp().listen(0, '127.0.0.1');
   await new Promise((r) => server.once('listening', r));
   base = `http://127.0.0.1:${server.address().port}`;
 });
-after(() => {
-  server.close();
+after(async () => {
+  server?.close();
   globalThis.fetch = realFetch;
+  await closeDb();
 });
 
 test('GET /api/search trả về sản phẩm có tiêu đề đã dịch', async () => {

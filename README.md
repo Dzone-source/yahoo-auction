@@ -15,7 +15,15 @@ sản phẩm và tự động dịch tiêu đề, mô tả, danh mục sang ti�
   ảnh trong phần mô tả, giá ¥ kèm quy đổi ₫, đếm ngược thời gian, thông tin người bán, vận chuyển.
 - **Mô tả 3 chế độ**: bản dịch tiếng Việt, song ngữ, và bản gốc HTML (đã được làm sạch, an toàn).
 - Proxy ảnh (`/img`) chỉ cho phép máy chủ ảnh của Yahoo, dùng khi trình duyệt không tải được ảnh trực tiếp.
-- Bộ nhớ đệm trong RAM (trang Yahoo 2–5 phút, bản dịch 24 giờ), danh sách "Đã xem gần đây", chỉnh tỷ giá ¥→₫.
+- Bộ nhớ đệm trong RAM (trang Yahoo 2–5 phút, bản dịch 24 giờ), danh sách "Đã xem gần đây".
+- **Tài khoản người dùng**: đăng ký, đăng nhập, đổi tên và mật khẩu (`/register`, `/login`, `/account`).
+- **Trang quản trị `/admin`**:
+  - **Tỷ giá Yên → VNĐ**: cập nhật cho toàn website, xem trước số tiền quy đổi, lịch sử thay đổi (ai đổi, lúc nào).
+  - **Người dùng**: tìm kiếm, lọc, thêm, sửa tên/email, cấp hoặc gỡ quyền quản trị, khóa/mở khóa (khóa là đăng xuất
+    ngay), đặt lại mật khẩu, xóa. Không thể tự khóa/xóa chính mình và luôn phải còn ít nhất một quản trị viên.
+  - **Cài đặt**: bật/tắt cho đăng ký tài khoản mới, bắt buộc đăng nhập mới được xem.
+- Dữ liệu lưu trong **MariaDB**. Mật khẩu được băm bằng scrypt; phiên đăng nhập dùng cookie HttpOnly; có chống CSRF và
+  giới hạn số lần đăng nhập sai.
 
 ## Hướng dẫn triển khai từ đầu (VPS Ubuntu + Docker)
 
@@ -26,7 +34,8 @@ vẫn dùng được bằng địa chỉ IP: chỉ cần bỏ qua bước 5 và 
 [3. Cập nhật hệ thống](#3-cập-nhật-hệ-thống-và-cài-công-cụ-cơ-bản) · [4. Tường lửa](#4-mở-tường-lửa) ·
 [5. Tên miền](#5-trỏ-tên-miền-về-vps-nếu-có) · [6. Tải mã nguồn](#6-tải-mã-nguồn) ·
 [7. Cài đặt](#7-cài-đặt-và-chạy) · [8. Kiểm tra](#8-kiểm-tra) · [9. Key dịch](#9-cấu-hình-dịch-ổn-định-khuyên-làm) ·
-[10. Vận hành](#10-vận-hành-hằng-ngày) · [11. Sự cố](#11-xử-lý-sự-cố-thường-gặp)
+[10. Trang quản trị](#10-đăng-nhập-trang-quản-trị) · [11. Vận hành & sao lưu](#11-vận-hành-hằng-ngày) ·
+[12. Sự cố](#12-xử-lý-sự-cố-thường-gặp)
 
 ### 1. Chuẩn bị
 
@@ -132,22 +141,38 @@ cd /opt/yahoo-auction
 
 ### 7. Cài đặt và chạy
 
-Script `deploy/install.sh` sẽ tự cài Docker (nếu chưa có), tạo file cấu hình `.env`, build image và chạy container.
-Container tự khởi động lại khi VPS reboot.
+Script `deploy/install.sh` sẽ:
+
+- cài Docker (nếu chưa có);
+- tạo file cấu hình `.env` và **tự sinh mật khẩu ngẫu nhiên** cho MariaDB và tài khoản quản trị;
+- build image, chạy 2 container: `yahoo-auction-db` (MariaDB) và `yahoo-auction-vi` (website), thêm Caddy nếu có
+  tên miền. Các container tự khởi động lại khi VPS reboot.
+
+Thay `ban@email.com` bằng email bạn muốn dùng để đăng nhập trang quản trị.
 
 **Có tên miền (HTTPS tự động bằng Caddy + Let's Encrypt):**
 
 ```bash
-sudo DOMAIN=yahoo.tenmien.com bash deploy/install.sh
+sudo DOMAIN=yahoo.tenmien.com ADMIN_EMAIL=ban@email.com bash deploy/install.sh
 ```
 
 **Chạy bằng IP (không có tên miền):**
 
 ```bash
-sudo bash deploy/install.sh
+sudo ADMIN_EMAIL=ban@email.com bash deploy/install.sh
 ```
 
-Lần đầu mất khoảng 1–3 phút (tải Docker và build image). Khi xong, script in ra địa chỉ truy cập.
+Lần đầu mất khoảng 2–4 phút (tải Docker, MariaDB và build image). Khi xong, script in ra:
+
+```
+Xong! Website:   https://yahoo.tenmien.com
+      Quản trị:  https://yahoo.tenmien.com/admin
+      Email quản trị: ban@email.com
+      Mật khẩu quản trị (mới tạo, hãy lưu lại): xxxxxxxxxxxxxxxx
+```
+
+**Hãy lưu lại mật khẩu quản trị.** Nó cũng nằm trong dòng `ADMIN_PASSWORD=` của file `/opt/yahoo-auction/.env`
+(file này chỉ root đọc được).
 
 <details>
 <summary>Muốn tự làm từng bước thay vì dùng script?</summary>
@@ -168,6 +193,8 @@ sudo cp .env.example .env
 sudo nano .env
 ```
 
+Bắt buộc điền `DB_PASSWORD`, `DB_ROOT_PASSWORD` (mật khẩu dài, ngẫu nhiên), `ADMIN_EMAIL`, `ADMIN_PASSWORD`.
+
 - Chạy bằng IP: đặt `APP_BIND=0.0.0.0`, rồi chạy:
 
   ```bash
@@ -184,7 +211,7 @@ sudo nano .env
 
 ### 8. Kiểm tra
 
-Trạng thái container (cột STATUS phải là `Up … (healthy)` sau khoảng 30 giây):
+Trạng thái container (cả `yahoo-auction-db` và `yahoo-auction-vi` phải là `Up … (healthy)` sau khoảng 1 phút):
 
 ```bash
 sudo docker compose ps
@@ -196,7 +223,7 @@ sudo docker compose ps
 curl http://127.0.0.1:3000/healthz
 ```
 
-Kết quả đúng là `{"ok":true}`. Sau đó mở trình duyệt:
+Kết quả đúng là `{"ok":true}` (nghĩa là website chạy và kết nối được MariaDB). Sau đó mở trình duyệt:
 
 - Có tên miền: `https://yahoo.tenmien.com`
 - Chạy bằng IP: `http://IP-VPS:3000`
@@ -238,13 +265,36 @@ curl http://127.0.0.1:3000/api/config
 Ngoài ra có thể dùng `DEEPL_API_KEY` (DeepL, kiểm tra trước xem gói của bạn có hỗ trợ tiếng Việt không) hoặc
 `LIBRETRANSLATE_URL` (máy chủ LibreTranslate tự cài). Key chỉ nằm trong file `.env` trên VPS, không bị đẩy lên git.
 
-### 10. Vận hành hằng ngày
+### 10. Đăng nhập trang quản trị
+
+1. Mở `https://yahoo.tenmien.com/admin` (hoặc `http://IP-VPS:3000/admin`).
+2. Đăng nhập bằng email và mật khẩu quản trị in ra ở bước 7.
+3. Vào **Tài khoản** (bấm tên của bạn ở góc phải) → **Đổi mật khẩu** sang mật khẩu riêng của bạn.
+   Sau khi đổi, dòng `ADMIN_PASSWORD` trong `.env` không còn đúng nữa; điều đó không sao vì ứng dụng chỉ dùng nó để
+   tạo tài khoản quản trị lần đầu.
+4. Mục **Tỷ giá**: nhập số ₫ cho 1 ¥ (ví dụ `172.5`) → **Lưu tỷ giá**. Mọi người dùng thấy tỷ giá mới trong khoảng
+   15 giây.
+5. Mục **Người dùng**: quản lý tài khoản. Muốn thêm quản trị viên khác: **Sửa** người đó → Vai trò = Quản trị viên.
+6. Mục **Cài đặt**: tắt "Cho phép đăng ký" nếu chỉ muốn tự tạo tài khoản; bật "Yêu cầu đăng nhập để xem" nếu website
+   chỉ dành cho thành viên.
+
+**Quên mật khẩu quản trị?** Đặt lại bằng dòng lệnh trên VPS:
+
+```bash
+cd /opt/yahoo-auction && sudo docker compose exec app node src/cli.js reset-password ban@email.com MatKhauMoi123
+```
+
+Các lệnh khác: `create-admin <email> <mật-khẩu> [tên]` (tạo hoặc nâng quyền quản trị), `unlock <email>`,
+`list-admins`.
+
+### 11. Vận hành hằng ngày
 
 Chạy các lệnh trong thư mục `/opt/yahoo-auction`:
 
 | Việc | Lệnh |
 | --- | --- |
 | Xem log ứng dụng | `sudo docker compose logs -f app` |
+| Xem log MariaDB | `sudo docker compose logs -f db` |
 | Xem log HTTPS (Caddy) | `sudo docker compose --profile https logs -f caddy` |
 | Áp dụng thay đổi trong `.env` | `sudo docker compose up -d` (có tên miền thì thêm `--profile https`) |
 | Khởi động lại | `sudo docker compose restart` |
@@ -252,8 +302,34 @@ Chạy các lệnh trong thư mục `/opt/yahoo-auction`:
 | Cập nhật phiên bản mới | `sudo git pull && sudo bash deploy/install.sh` |
 | Xem tài nguyên đang dùng | `sudo docker stats --no-stream` |
 
-Website không có cơ sở dữ liệu (chỉ có bộ nhớ đệm trong RAM), nên **không cần sao lưu dữ liệu**. Chỉ cần giữ lại
-file `.env` nếu bạn đã điền key. Chứng chỉ HTTPS được Caddy lưu trong Docker volume và tự gia hạn.
+#### Sao lưu và khôi phục MariaDB
+
+Dữ liệu (người dùng, tỷ giá, cài đặt) nằm trong Docker volume `db_data`, không mất khi cập nhật hay khởi động lại.
+**Không** chạy `docker compose down -v` (tùy chọn `-v` sẽ xóa luôn dữ liệu).
+
+Sao lưu (tạo file `.sql.gz` trong thư mục `backups/`):
+
+```bash
+cd /opt/yahoo-auction && sudo mkdir -p backups && sudo docker compose exec -T db sh -c 'mariadb-dump -uroot -p"$MARIADB_ROOT_PASSWORD" --single-transaction "$MARIADB_DATABASE"' | gzip | sudo tee backups/db-$(date +%F).sql.gz > /dev/null
+```
+
+Tự động sao lưu lúc 3 giờ sáng mỗi ngày và giữ 14 ngày gần nhất: mở crontab của root bằng `sudo crontab -e`, thêm dòng:
+
+```
+0 3 * * * cd /opt/yahoo-auction && mkdir -p backups && docker compose exec -T db sh -c 'mariadb-dump -uroot -p"$MARIADB_ROOT_PASSWORD" --single-transaction "$MARIADB_DATABASE"' | gzip > backups/db-$(date +\%F).sql.gz && find backups -name 'db-*.sql.gz' -mtime +14 -delete
+```
+
+Khôi phục từ một bản sao lưu (ghi đè dữ liệu hiện tại):
+
+```bash
+cd /opt/yahoo-auction && gunzip -c backups/db-2026-01-31.sql.gz | sudo docker compose exec -T db sh -c 'mariadb -uroot -p"$MARIADB_ROOT_PASSWORD" "$MARIADB_DATABASE"'
+```
+
+Nên chép thư mục `backups/` và file `.env` sang máy khác định kỳ. Chứng chỉ HTTPS được Caddy lưu trong Docker volume
+và tự gia hạn.
+
+**Lưu ý về mật khẩu MariaDB:** `DB_PASSWORD` và `DB_ROOT_PASSWORD` trong `.env` chỉ được dùng **lần đầu** khi MariaDB
+tạo dữ liệu. Đừng sửa hai dòng này sau đó, nếu không website sẽ không kết nối được database.
 
 **Đổi cổng:** sửa `APP_PORT=` trong `.env` (ví dụ `8080`), mở cổng đó ở tường lửa, rồi `sudo docker compose up -d`.
 
@@ -269,7 +345,7 @@ sudo DOMAIN=yahoo.tenmien.com bash deploy/install.sh
 
 Sau đó có thể đóng cổng 3000: `sudo ufw delete allow 3000/tcp`.
 
-### 11. Xử lý sự cố thường gặp
+### 12. Xử lý sự cố thường gặp
 
 | Hiện tượng | Nguyên nhân và cách xử lý |
 | --- | --- |
@@ -279,26 +355,37 @@ Sau đó có thể đóng cổng 3000: `sudo ufw delete allow 3000/tcp`.
 | Trang báo "Không kết nối được tới Yahoo" hoặc "Yahoo trả về lỗi HTTP 403" | VPS đặt ở châu Âu/Anh bị Yahoo chặn, hoặc IP bị Yahoo hạn chế. Thử `curl -sI https://auctions.yahoo.co.jp/` trên VPS; nếu không được thì cần VPS ở khu vực khác. |
 | Tiêu đề/mô tả không được dịch, hiện thông báo "Google tạm chặn…" | Làm bước 9 (dùng key Google Cloud). |
 | Build lỗi khi `npm ci` | VPS không ra được Internet hoặc thiếu RAM. Kiểm tra `curl -I https://registry.npmjs.org/`; VPS 512 MB RAM nên tạo thêm swap. |
-| Muốn xem lỗi chi tiết | `sudo docker compose logs --tail 200 app` |
+| Container `app` khởi động lại liên tục, log báo "Không kết nối được MariaDB" hoặc `Access denied` | Thường do đã sửa `DB_PASSWORD` sau lần cài đầu. Trả lại giá trị cũ trong `.env`. Nếu đây là cài mới chưa có dữ liệu cần giữ: `sudo docker compose down -v` rồi chạy lại bước 7 (**xóa toàn bộ dữ liệu**). |
+| Không đăng nhập được quản trị | Đặt lại mật khẩu bằng lệnh `reset-password` ở bước 10. Báo "thử quá nhiều lần" thì đợi 15 phút. |
+| Muốn xem lỗi chi tiết | `sudo docker compose logs --tail 200 app db` |
 
 ## Chạy không dùng Docker
 
-Cần Node.js 20 trở lên.
+Cần Node.js 20 trở lên và một máy chủ MariaDB (hoặc MySQL 8) với database rỗng, ví dụ:
+
+```sql
+CREATE DATABASE yahoo_auction CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+CREATE USER 'yahoo'@'localhost' IDENTIFIED BY 'mat-khau';
+GRANT ALL PRIVILEGES ON yahoo_auction.* TO 'yahoo'@'localhost';
+```
+
+Bảng được tạo tự động khi khởi động. Khai báo kết nối và tài khoản quản trị bằng biến môi trường, rồi chạy:
 
 ```bash
 npm install
 ```
 
 ```bash
-npm start
+DB_HOST=127.0.0.1 DB_USER=yahoo DB_PASSWORD=mat-khau DB_NAME=yahoo_auction ADMIN_EMAIL=ban@email.com ADMIN_PASSWORD=MatKhau123 npm start
 ```
 
 Mở http://127.0.0.1:3000. Để mở cho máy khác trong mạng LAN truy cập: `HOST=0.0.0.0 npm start`.
 
-Chạy test (không cần mạng, dùng dữ liệu mẫu trong `test/fixtures`):
+Chạy test (không cần mạng, dùng dữ liệu mẫu trong `test/fixtures`). Các test về tài khoản, quản trị và API cần một
+database MariaDB **trống** (dữ liệu trong đó sẽ bị xóa). Không có `TEST_DATABASE_URL` thì các test đó được bỏ qua:
 
 ```bash
-npm test
+TEST_DATABASE_URL=mysql://test:testpw@127.0.0.1:3306/yahoo_test npm test
 ```
 
 ## Cấu hình (biến môi trường)
@@ -306,7 +393,13 @@ npm test
 | Biến | Ý nghĩa |
 | --- | --- |
 | `PORT`, `HOST` | Cổng và địa chỉ lắng nghe (mặc định `3000`, `127.0.0.1`). |
-| `JPY_VND_RATE` | Tỷ giá mặc định 1 ¥ = ? ₫ (mặc định `170`; người dùng có thể đổi trong Cài đặt). |
+| `JPY_VND_RATE` | Tỷ giá ban đầu 1 ¥ = ? ₫ (mặc định `170`); chỉ dùng lần đầu, sau đó chỉnh trong `/admin`. |
+| `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME` | Kết nối MariaDB (mặc định `127.0.0.1`, `3306`, `yahoo`, trống, `yahoo_auction`). Trong Docker, `DB_HOST` tự là `db`. |
+| `DATABASE_URL` | Thay cho các biến trên, dạng `mysql://user:pass@host:3306/dbname`. |
+| `DB_ROOT_PASSWORD` | Chỉ dùng trong Docker, là mật khẩu root của container MariaDB. |
+| `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `ADMIN_NAME` | Khi khởi động: tạo tài khoản quản trị nếu email chưa có; nếu có rồi thì chỉ đảm bảo là quản trị viên (không đổi mật khẩu). |
+| `AUTH_RATE_LIMIT` | Số lần thử đăng nhập/đăng ký tối đa mỗi IP trong 15 phút (mặc định `20`). |
+| `TRUST_PROXY` | Proxy được tin để lấy IP thật và nhận biết HTTPS (mặc định `loopback, uniquelocal`, hợp với Caddy/Nginx trên cùng máy). |
 | `TRANSLATE_PROVIDERS` | Thứ tự thử các dịch vụ dịch, mặc định `deepl,googlecloud,libre,google`. Dịch vụ thiếu key sẽ bị bỏ qua. |
 | `DEEPL_API_KEY` | Key DeepL (key kết thúc bằng `:fx` sẽ dùng gói Free). |
 | `GOOGLE_API_KEY` | Key Google Cloud Translation API (v2). |
@@ -337,10 +430,14 @@ NODE_USE_ENV_PROXY=1 npm start
 
 ```
 src/server.js     Express: API /api/search, /api/item/:id, /api/translate, proxy ảnh /img, phục vụ giao diện
+src/db.js         Kết nối MariaDB (mysql2), tự tạo bảng, đọc/ghi cài đặt
+src/auth.js       Đăng ký, đăng nhập, phiên cookie, phân quyền, chống CSRF, giới hạn số lần thử
+src/admin.js      API quản trị /api/admin/*: thống kê, tỷ giá, người dùng, cài đặt
+src/cli.js        Lệnh quản trị: create-admin, reset-password, unlock, list-admins
 src/yahoo.js      Tải trang Yahoo, đọc JSON __NEXT_DATA__, chuẩn hóa dữ liệu, làm sạch HTML mô tả
 src/translate.js  Dịch nhiều nhà cung cấp, gộp yêu cầu, chia nhỏ văn bản dài, bộ nhớ đệm
 src/cache.js      Bộ nhớ đệm TTL trong RAM
-public/           Giao diện một trang (HTML/CSS/JS thuần, không cần build)
+public/           Giao diện (HTML/CSS/JS thuần, không cần build): index.html + app.js, admin.html + admin.js
 test/             Test bằng node:test với dữ liệu mẫu
 ```
 

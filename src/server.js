@@ -5,6 +5,9 @@ import { fileURLToPath } from 'node:url';
 import { TTLCache } from './cache.js';
 import * as yahoo from './yahoo.js';
 import { translateMany, providerOrder } from './translate.js';
+import { initDb, getSettings, query } from './db.js';
+import { authRouter, loadUser, csrfGuard, ensureAdminFromEnv, publicUser, HttpError } from './auth.js';
+import { adminRouter } from './admin.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
@@ -18,16 +21,52 @@ const MAX_TRANSLATE_CHARS = 30000;
 export function createApp() {
   const app = express();
   app.disable('x-powered-by');
+  // Tin header X-Forwarded-* từ proxy nội bộ (Caddy/Nginx) để biết IP thật và HTTPS.
+  app.set('trust proxy', process.env.TRUST_PROXY ?? 'loopback, uniquelocal');
   app.use(express.json({ limit: '200kb' }));
 
-  app.get('/healthz', (_req, res) => res.json({ ok: true }));
-
-  app.get('/api/config', (_req, res) => {
-    res.json({
-      jpyToVnd: Number(process.env.JPY_VND_RATE) || 170,
-      translateProviders: providerOrder().map((p) => p.name),
-    });
+  app.get('/healthz', async (_req, res) => {
+    try {
+      await query('SELECT 1');
+      res.json({ ok: true });
+    } catch {
+      res.status(503).json({ ok: false, error: 'database' });
+    }
   });
+
+  app.use('/api', csrfGuard);
+  app.use(loadUser);
+  app.use('/api/auth', authRouter());
+  app.use('/api/admin', adminRouter());
+
+  app.get('/api/config', async (req, res, next) => {
+    try {
+      const s = await getSettings();
+      res.json({
+        jpyToVnd: s.jpyToVnd,
+        jpyToVndUpdatedAt: s.jpyToVndUpdatedAt,
+        allowRegistration: s.allowRegistration,
+        requireLogin: s.requireLogin,
+        translateProviders: providerOrder().map((p) => p.name),
+        user: publicUser(req.user),
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // Nếu quản trị viên bật "Yêu cầu đăng nhập", chặn các API xem dữ liệu với khách.
+  const gate = async (req, _res, next) => {
+    try {
+      if (!req.user && (await getSettings()).requireLogin) {
+        return next(new HttpError(401, 'Vui lòng đăng nhập để xem nội dung.'));
+      }
+      next();
+    } catch (err) {
+      next(err);
+    }
+  };
+  app.use(['/api/search', '/api/item', '/api/translate', '/img'], gate);
 
   // Tìm kiếm sản phẩm. Tham số: q, page, sort, condition, type, min, max, category,
   // translate (1/0: dịch tiêu đề), qvi (1: dịch từ khóa tiếng Việt sang tiếng Nhật).
@@ -186,15 +225,18 @@ export function createApp() {
   app.use(express.static(PUBLIC_DIR, { maxAge: '1h' }));
 
   // Ứng dụng một trang: mọi đường dẫn giao diện đều trả về index.html.
-  app.get(['/', '/search', '/item/:id'], (_req, res) => res.sendFile(path.join(PUBLIC_DIR, 'index.html')));
+  app.get(['/', '/search', '/item/:id', '/login', '/register', '/account'], (_req, res) =>
+    res.sendFile(path.join(PUBLIC_DIR, 'index.html')));
+  app.get(['/admin', '/admin/*'], (_req, res) => res.sendFile(path.join(PUBLIC_DIR, 'admin.html')));
 
   app.use('/api', (_req, res) => res.status(404).json({ error: 'Không tìm thấy API.' }));
 
   // eslint-disable-next-line no-unused-vars
   app.use((err, _req, res, _next) => {
-    const status = err.status || 500;
+    const status = err.status || err.statusCode || 500;
     if (status >= 500) console.error(err);
-    res.status(status).json({ error: err.message || 'Lỗi máy chủ.' });
+    const message = status >= 500 && !(err instanceof yahoo.YahooError) ? 'Lỗi máy chủ.' : err.message;
+    res.status(status).json({ error: message || 'Lỗi máy chủ.' });
   });
 
   return app;
@@ -203,6 +245,13 @@ export function createApp() {
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.PORT) || 3000;
   const host = process.env.HOST || '127.0.0.1';
+  try {
+    await initDb();
+    await ensureAdminFromEnv();
+  } catch (err) {
+    console.error(err.message);
+    process.exit(1);
+  }
   createApp().listen(port, host, () => {
     console.log(`Yahoo Auction VN đang chạy tại http://${host}:${port}`);
   });

@@ -1,4 +1,30 @@
 services:
+  db:
+    image: mariadb:11
+    container_name: yahoo-auction-db
+    restart: unless-stopped
+    environment:
+      MARIADB_DATABASE: ${DB_NAME:-yahoo_auction}
+      MARIADB_USER: ${DB_USER:-yahoo}
+      MARIADB_PASSWORD: ${DB_PASSWORD:?Hãy đặt DB_PASSWORD trong file .env}
+      MARIADB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?Hãy đặt DB_ROOT_PASSWORD trong file .env}
+      MARIADB_AUTO_UPGRADE: "1"
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci"]
+    volumes:
+      - db_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    # Không mở cổng 3306 ra ngoài: chỉ container "app" truy cập được qua mạng nội bộ Docker.
+
   app:
     build: .
     image: yahoo-auction-vi:latest
@@ -8,6 +34,11 @@ services:
     environment:
       HOST: 0.0.0.0
       PORT: 3000
+      DB_HOST: db
+      DB_PORT: 3306
+    depends_on:
+      db:
+        condition: service_healthy
     # Mặc định chỉ mở cổng cho máy chủ nội bộ (127.0.0.1).
     # Muốn truy cập trực tiếp qua http://IP-VPS:3000 thì đặt APP_BIND=0.0.0.0 trong .env.
     ports:
@@ -39,5 +70,6 @@ services:
       - caddy_config:/config
 
 volumes:
+  db_data:
   caddy_data:
   caddy_config:
