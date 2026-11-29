@@ -16,8 +16,12 @@
   "dependencies": {
     "express": "^4.21.2",
     "mysql2": "^3.24.6",
+    "nodemailer": "10.5.0",
     "playwright-core": "1.63.0",
     "qrcode": "^1.5.4",
     "sanitize-html": "^2.14.0"
+  },
+  "devDependencies": {
+    "smtp-server": "3.21.7"
   }
 }

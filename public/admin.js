@@ -95,7 +95,7 @@ function openForm(title, fields, submitLabel, onSubmit) {
 function show(tab, ...children) {
   if (currentTab() === tab) setChildren(main, ...children);
 }
-const TABS = { overview: renderOverview, bids: renderBids, finance: renderFinance, yahoo: renderYahoo, rate: renderRate, users: renderUsers, settings: renderSettings };
+const TABS = { overview: renderOverview, bids: renderBids, finance: renderFinance, yahoo: renderYahoo, email: renderEmail, rate: renderRate, users: renderUsers, settings: renderSettings };
 function currentTab() {
   const t = location.hash.replace('#', '').split('?')[0];
   return TABS[t] ? t : 'overview';
@@ -218,7 +218,9 @@ async function renderUsers() {
   } }, options.map(([v, l]) => h('option', { value: v, selected: userFilter[key] === v }, l)));
 
   const roleLabel = (r) => (r === 'admin' ? h('span', { class: 'badge badge-store' }, 'Quản trị') : h('span', { class: 'badge' }, 'Thành viên'));
-  const statusLabel = (s) => (s === 'locked' ? h('span', { class: 'badge badge-closed' }, 'Đã khóa') : h('span', { class: 'badge badge-ship' }, 'Hoạt động'));
+  const statusLabel = (s) => (s === 'locked' ? h('span', { class: 'badge badge-closed' }, 'Đã khóa')
+    : s === 'unverified' ? h('span', { class: 'badge badge-store' }, 'Chưa xác minh email')
+    : h('span', { class: 'badge badge-ship' }, 'Hoạt động'));
 
   const rows = data.users.map((u) => {
     const self = u.id === me.id;
@@ -233,7 +235,8 @@ async function renderUsers() {
         h('button', { class: 'btn btn-sm btn-primary', type: 'button', onclick: () => walletDialog(u) }, 'Ví'),
         h('button', { class: 'btn btn-sm', type: 'button', onclick: () => editUser(u) }, 'Sửa'),
         h('button', { class: 'btn btn-sm', type: 'button', onclick: () => resetPassword(u) }, 'Đặt mật khẩu'),
-        self ? null : h('button', { class: 'btn btn-sm', type: 'button', onclick: () => toggleLock(u) }, u.status === 'locked' ? 'Mở khóa' : 'Khóa'),
+        u.status === 'unverified' ? h('button', { class: 'btn btn-sm btn-primary', type: 'button', onclick: () => activateUser(u) }, 'Kích hoạt') : null,
+        self || u.status === 'unverified' ? null : h('button', { class: 'btn btn-sm', type: 'button', onclick: () => toggleLock(u) }, u.status === 'locked' ? 'Mở khóa' : 'Khóa'),
         self ? null : h('button', { class: 'btn btn-sm btn-danger', type: 'button', onclick: () => deleteUser(u) }, 'Xóa'))));
   });
 
@@ -242,7 +245,7 @@ async function renderUsers() {
     h('div', { class: 'toolbar' },
       search,
       select('role', [['', 'Mọi vai trò'], ['user', 'Thành viên'], ['admin', 'Quản trị viên']]),
-      select('status', [['', 'Mọi trạng thái'], ['active', 'Hoạt động'], ['locked', 'Đã khóa']]),
+      select('status', [['', 'Mọi trạng thái'], ['active', 'Hoạt động'], ['unverified', 'Chưa xác minh email'], ['locked', 'Đã khóa']]),
       h('button', { class: 'btn btn-primary', type: 'button', onclick: createUserDialog }, '+ Thêm người dùng')),
     h('p', { class: 'muted small' }, `${fmtNum(data.total)} người dùng`),
     h('div', { class: 'table-wrap' }, rows.length
@@ -303,6 +306,17 @@ function resetPassword(u) {
     await api(`/api/admin/users/${u.id}/password`, { method: 'POST', json: { password: f.password.value } });
     toast('Đã đặt mật khẩu mới.');
   });
+}
+
+async function activateUser(u) {
+  if (!confirm(`Kích hoạt tài khoản ${u.email} mà không cần xác minh email?`)) return;
+  try {
+    await api(`/api/admin/users/${u.id}`, { method: 'PATCH', json: { status: 'active' } });
+    toast('Đã kích hoạt tài khoản.');
+    renderUsers();
+  } catch (ex) {
+    toast(ex.message, true);
+  }
 }
 
 async function toggleLock(u) {
@@ -908,6 +922,145 @@ async function renderFinance() {
       h('button', { type: 'button', 'aria-selected': String(financeState.view === 'invoices'), onclick: () => { financeState.view = 'invoices'; renderFinance(); } }, 'Hóa đơn')),
     content);
 }
+
+// ---- Email (SMTP) & mẫu email xác minh ----------------------------------------------------
+const SMTP_PRESETS = [
+  ['', 'Tự nhập'],
+  ['gmail', 'Gmail (smtp.gmail.com, 465 SSL – dùng Mật khẩu ứng dụng)'],
+  ['zoho', 'Zoho Mail (smtp.zoho.com, 465 SSL)'],
+  ['outlook', 'Outlook / Microsoft 365 (smtp.office365.com, 587)'],
+];
+const PRESET_VALUES = {
+  gmail: { host: 'smtp.gmail.com', port: 465, secure: true },
+  zoho: { host: 'smtp.zoho.com', port: 465, secure: true },
+  outlook: { host: 'smtp.office365.com', port: 587, secure: false },
+};
+
+async function renderEmail() {
+  const cfg = await api('/api/admin/email');
+  const sm = cfg.smtp;
+  const inp = (name, value, attrs = {}) => h('input', { name, value: value ?? '', ...attrs });
+  const preset = h('select', { name: 'preset', onchange: (e) => {
+    const v = PRESET_VALUES[e.target.value];
+    if (!v) return;
+    smtpForm.host.value = v.host;
+    smtpForm.port.value = v.port;
+    smtpForm.secure.value = v.secure ? '1' : '0';
+  } }, SMTP_PRESETS.map(([v, l]) => h('option', { value: v }, l)));
+
+  const smtpForm = h('form', { onsubmit: async (e) => {
+    e.preventDefault();
+    try {
+      await api('/api/admin/email', { method: 'PUT', json: {
+        host: smtpForm.host.value, port: Number(smtpForm.port.value), secure: smtpForm.secure.value === '1',
+        user: smtpForm.user.value, password: smtpForm.password.value,
+        fromEmail: smtpForm.fromEmail.value, fromName: smtpForm.fromName.value, siteUrl: smtpForm.siteUrl.value,
+      } });
+      toast('Đã lưu cấu hình SMTP.');
+      renderEmail();
+    } catch (ex) {
+      toast(ex.message, true);
+    }
+  } },
+  field('Chọn nhanh nhà cung cấp', preset),
+  h('div', { class: 'grid-2' },
+    field('Máy chủ SMTP', inp('host', sm.host, { required: true, placeholder: 'smtp.gmail.com' })),
+    field('Cổng', inp('port', sm.port, { type: 'number', min: 1, max: 65535, required: true })),
+    field('Bảo mật', h('select', { name: 'secure' },
+      h('option', { value: '0', selected: !sm.secure }, 'STARTTLS / không (thường cổng 587 hoặc 25)'),
+      h('option', { value: '1', selected: sm.secure }, 'SSL/TLS (thường cổng 465)'))),
+    field('Tên đăng nhập SMTP', inp('user', sm.user, { autocomplete: 'off', placeholder: 'ban@gmail.com' })),
+    field(sm.passwordSet ? 'Mật khẩu SMTP (đã lưu – để trống nếu không đổi)' : 'Mật khẩu SMTP', inp('password', '', { type: 'password', autocomplete: 'new-password' })),
+    field('Email người gửi', inp('fromEmail', sm.fromEmail, { type: 'email', required: true, placeholder: 'no-reply@tenmien.com' })),
+    field('Tên người gửi', inp('fromName', sm.fromName, { maxlength: 100 })),
+    field(`Địa chỉ website (dùng trong link, để trống = ${cfg.siteUrlDetected})`, inp('siteUrl', cfg.siteUrl, { placeholder: 'https://daugia.co2.vn' }))),
+  h('button', { class: 'btn btn-primary', type: 'submit' }, 'Lưu cấu hình SMTP'));
+
+  const testTo = h('input', { class: 'input', type: 'email', placeholder: 'Email nhận thử', value: me.email, style: 'flex:1;min-width:200px' });
+  const testBtn = h('button', { class: 'btn', type: 'button', disabled: !cfg.configured, onclick: async () => {
+    testBtn.disabled = true;
+    testBtn.textContent = 'Đang gửi…';
+    try {
+      await api('/api/admin/email/test', { method: 'POST', json: { to: testTo.value } });
+      toast(`Đã gửi email thử tới ${testTo.value}. Kiểm tra hộp thư (cả Spam).`);
+    } catch (ex) {
+      toast(ex.message, true);
+    } finally {
+      testBtn.disabled = false;
+      testBtn.textContent = 'Gửi email thử';
+    }
+  } }, 'Gửi email thử');
+
+  // Mẫu email xác minh + xem trước
+  const subject = h('input', { class: 'input', name: 'subject', value: cfg.verifyTemplate.subject, maxlength: 200, style: 'width:100%' });
+  const body = h('textarea', { class: 'input', name: 'body', rows: 12, style: 'width:100%;height:auto;padding:8px 10px;font-family:monospace;font-size:12px' });
+  body.value = cfg.verifyTemplate.body;
+  const preview = h('iframe', { class: 'mail-preview', title: 'Xem trước email', sandbox: '' });
+  const esc = (x) => String(x).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+  const sample = { name: 'Nguyễn Văn A', email: 'khach@example.com', link: `${cfg.siteUrl || cfg.siteUrlDetected}/verify-email?token=VI-DU`, site: sm.fromName || 'Đấu Giá Nhật' };
+  const fill = (tpl) => tpl.replace(/\{\{\s*(\w+)\s*\}\}/g, (m, k) => (k in sample ? esc(sample[k]) : m));
+  const updatePreview = () => {
+    preview.srcdoc = `<div style="font-family:Arial,sans-serif;font-size:14px;color:#333;padding:12px">
+      <div style="color:#888;font-size:12px;margin-bottom:8px">Tiêu đề: <b>${fill(esc(subject.value))}</b></div>
+      <div style="background:#e5484d;color:#fff;font-weight:bold;padding:10px 14px;border-radius:6px 6px 0 0">${esc(sample.site)}</div>
+      <div style="border:1px solid #eee;border-top:none;padding:14px;line-height:1.6">${fill(body.value)}</div></div>`;
+  };
+  subject.addEventListener('input', updatePreview);
+  body.addEventListener('input', updatePreview);
+  updatePreview();
+  const tplForm = h('form', { onsubmit: async (e) => {
+    e.preventDefault();
+    try {
+      await api('/api/admin/email', { method: 'PUT', json: { verifySubject: subject.value, verifyBody: body.value } });
+      toast('Đã lưu mẫu email.');
+    } catch (ex) {
+      toast(ex.message, true);
+    }
+  } },
+  field('Tiêu đề', subject),
+  h('label', { class: 'field' }, h('span', {}, 'Nội dung (HTML). Biến: {{name}} tên khách, {{email}}, {{link}} link kích hoạt (bắt buộc), {{site}} tên website'), body),
+  h('div', { class: 'row' },
+    h('button', { class: 'btn btn-primary', type: 'submit' }, 'Lưu mẫu email'),
+    h('button', { class: 'btn', type: 'button', onclick: async () => {
+      if (!confirm('Khôi phục mẫu email mặc định?')) return;
+      await api('/api/admin/email', { method: 'PUT', json: { verifySubject: '', verifyBody: DEFAULT_VERIFY_BODY } }).catch((ex) => toast(ex.message, true));
+      renderEmail();
+    } }, 'Khôi phục mặc định')),
+  h('div', { class: 'small muted', style: 'margin:12px 0 4px' }, 'Xem trước (với dữ liệu ví dụ):'),
+  preview);
+
+  const verifyToggle = h('input', { type: 'checkbox', checked: cfg.emailVerifyRequired, disabled: !cfg.configured, onchange: async (e) => {
+    try {
+      await api('/api/admin/email', { method: 'PUT', json: { emailVerifyRequired: e.target.checked } });
+      toast(e.target.checked ? 'Đã bật xác minh email khi đăng ký.' : 'Đã tắt xác minh email.');
+    } catch (ex) {
+      e.target.checked = !e.target.checked;
+      toast(ex.message, true);
+    }
+  } });
+
+  show('email',
+    h('h1', {}, 'Email (SMTP) & xác minh tài khoản'),
+    cfg.secretKeyConfigured ? null : h('div', { class: 'notice' }, 'Máy chủ chưa có SECRET_KEY nên chưa lưu được mật khẩu SMTP. Chạy lại deploy/update.sh.'),
+    h('section', { class: 'panel' },
+      h('label', { class: 'switch' }, verifyToggle, h('div', {},
+        h('div', {}, h('strong', {}, 'Bắt buộc xác minh email khi đăng ký')),
+        h('div', { class: 'desc' }, cfg.configured
+          ? 'Khách đăng ký xong sẽ nhận email kích hoạt; bấm link trong email thì tài khoản được kích hoạt và đăng nhập ngay. Chưa xác minh thì không đăng nhập được.'
+          : 'Cần cấu hình SMTP bên dưới trước khi bật.')))),
+    h('section', { class: 'panel' }, h('h2', {}, 'Máy chủ gửi mail (SMTP)'),
+      h('p', { class: 'small muted' }, 'Gmail: bật xác minh 2 bước rồi tạo "Mật khẩu ứng dụng" (App password) để dùng làm mật khẩu SMTP. Mật khẩu được mã hóa trước khi lưu.'),
+      smtpForm,
+      h('div', { class: 'row', style: 'margin-top:12px' }, testTo, testBtn)),
+    h('section', { class: 'panel' }, h('h2', {}, 'Mẫu email kích hoạt tài khoản'), tplForm));
+}
+
+const DEFAULT_VERIFY_BODY = `<p>Xin chào <b>{{name}}</b>,</p>
+<p>Cảm ơn bạn đã đăng ký tài khoản tại <b>{{site}}</b>. Bấm nút bên dưới để kích hoạt tài khoản:</p>
+<p style="margin:24px 0"><a href="{{link}}" style="background:#f15a24;color:#ffffff;padding:12px 24px;border-radius:6px;text-decoration:none;font-weight:bold;display:inline-block">Kích hoạt tài khoản</a></p>
+<p>Nếu nút không bấm được, mở đường link sau:<br><a href="{{link}}">{{link}}</a></p>
+<p>Link có hiệu lực trong 24 giờ. Nếu bạn không đăng ký, hãy bỏ qua email này.</p>
+<p>Trân trọng,<br>{{site}}</p>`;
 
 // ---- Khởi động ------------------------------------------------------------------------
 function renderHeader() {

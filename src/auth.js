@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import { promisify } from 'node:util';
 import express from 'express';
 import { query, one, getSettings } from './db.js';
+import { sendVerificationEmail, consumeVerificationToken, smtpConfigured } from './mailer.js';
 
 const scrypt = promisify(crypto.scrypt);
 const COOKIE = 'dgn_session';
@@ -12,9 +13,10 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 export const MIN_PASSWORD = 8;
 
 export class HttpError extends Error {
-  constructor(status, message) {
+  constructor(status, message, publicCode) {
     super(message);
     this.status = status;
+    if (publicCode) this.publicCode = publicCode; // mã lỗi cho giao diện (ví dụ 'unverified')
   }
 }
 
@@ -74,7 +76,7 @@ export function publicUser(u) {
   };
 }
 
-export async function createUser({ email, name, password, role = 'user' }) {
+export async function createUser({ email, name, password, role = 'user', status = 'active' }) {
   const e = validateEmail(email);
   const n = validateName(name);
   const p = validatePassword(password);
@@ -86,8 +88,8 @@ export async function createUser({ email, name, password, role = 'user' }) {
   let insertId;
   try {
     ({ insertId } = await query(
-      'INSERT INTO users (email, name, password_hash, role, created_at) VALUES (?, ?, ?, ?, UTC_TIMESTAMP())',
-      [e, n, hash, role],
+      'INSERT INTO users (email, name, password_hash, role, status, created_at) VALUES (?, ?, ?, ?, ?, UTC_TIMESTAMP())',
+      [e, n, hash, role, status],
     ));
   } catch (err) {
     if (err.code === 'ER_DUP_ENTRY') throw new HttpError(409, 'Email này đã được đăng ký.');
@@ -253,7 +255,15 @@ export function authRouter() {
 
   r.get('/me', async (req, res, next) => {
     try {
-      res.json({ user: publicUser(req.user), settings: await getSettings() });
+      const st = await getSettings();
+      // Chỉ trả cài đặt công khai (không lộ cấu hình SMTP…).
+      res.json({
+        user: publicUser(req.user),
+        settings: {
+          jpyToVnd: st.jpyToVnd, jpyToVndUpdatedAt: st.jpyToVndUpdatedAt, allowRegistration: st.allowRegistration,
+          requireLogin: st.requireLogin, bidsEnabled: st.bidsEnabled, emailVerifyRequired: st.emailVerifyRequired,
+        },
+      });
     } catch (err) {
       next(err);
     }
@@ -263,6 +273,19 @@ export function authRouter() {
     try {
       if (!(await getSettings()).allowRegistration) throw new HttpError(403, 'Hiện không mở đăng ký tài khoản mới.');
       const { name, email, password } = req.body || {};
+      const st = await getSettings();
+      // Bắt buộc xác minh email: tạo tài khoản "chưa xác minh", gửi email kích hoạt, chưa đăng nhập.
+      if (st.emailVerifyRequired && smtpConfigured(st)) {
+        const user = await createUser({ name, email, password, status: 'unverified' });
+        let emailSent = true;
+        try {
+          await sendVerificationEmail(user, req);
+        } catch (err) {
+          emailSent = false;
+          console.error('verify-email:', err.message);
+        }
+        return res.status(201).json({ needsVerification: true, email: user.email, emailSent });
+      }
       const user = await createUser({ name, email, password });
       await startSession(req, res, user.id);
       res.status(201).json({ user: publicUser(user) });
@@ -278,9 +301,30 @@ export function authRouter() {
       const user = await one('SELECT * FROM users WHERE email = ?', [email]);
       const ok = await verifyPassword(password, user?.password_hash ?? DUMMY_HASH);
       if (!user || !ok) throw new HttpError(401, 'Email hoặc mật khẩu không đúng.');
+      if (user.status === 'unverified') {
+        throw new HttpError(403, 'Email chưa được xác minh. Vui lòng mở email kích hoạt (kiểm tra cả thư rác) hoặc gửi lại email.', 'unverified');
+      }
       if (user.status !== 'active') throw new HttpError(403, 'Tài khoản đã bị khóa. Vui lòng liên hệ quản trị viên.');
       await startSession(req, res, user.id);
       res.json({ user: publicUser(user) });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // Gửi lại email xác minh. Luôn trả lời giống nhau để không lộ email nào đã đăng ký.
+  r.post('/resend-verification', limiter, async (req, res, next) => {
+    try {
+      const email = String(req.body?.email ?? '').trim().toLowerCase();
+      const user = email ? await one('SELECT * FROM users WHERE email = ?', [email]) : null;
+      if (user && user.status === 'unverified') {
+        const recent = await one("SELECT created_at FROM email_tokens WHERE user_id = ? AND purpose = 'verify' ORDER BY created_at DESC LIMIT 1", [user.id]);
+        if (recent && Date.now() - Number(recent.created_at) < 60 * 1000) {
+          throw new HttpError(429, 'Vừa gửi email xong, vui lòng đợi 1 phút rồi thử lại.');
+        }
+        await sendVerificationEmail(user, req);
+      }
+      res.json({ ok: true, message: 'Nếu email này đang chờ xác minh, chúng tôi đã gửi lại email kích hoạt.' });
     } catch (err) {
       next(err);
     }
@@ -320,4 +364,16 @@ export function authRouter() {
   });
 
   return r;
+}
+
+// Link trong email: GET /verify-email?token=... -> kích hoạt tài khoản, đăng nhập và về trang chủ.
+export async function verifyEmailHandler(req, res, next) {
+  try {
+    const user = await consumeVerificationToken(String(req.query.token || ''));
+    if (!user) return res.redirect(302, '/login?verify=invalid');
+    if (user.status === 'active') await startSession(req, res, user.id);
+    res.redirect(302, '/?verified=1');
+  } catch (err) {
+    next(err);
+  }
 }

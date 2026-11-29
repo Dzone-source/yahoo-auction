@@ -23,6 +23,22 @@ const DEFAULT_SETTINGS = {
   topup_content_prefix: '',
   topup_min_vnd: '10000',
   ship_dest_pref: '27',
+  smtp_host: '',
+  smtp_port: '587',
+  smtp_secure: '0',
+  smtp_user: '',
+  smtp_pass_enc: '',
+  smtp_from_email: '',
+  smtp_from_name: 'Đấu Giá Nhật',
+  site_url: '',
+  email_verify_required: '0',
+  verify_subject: 'Kích hoạt tài khoản {{site}}',
+  verify_body: `<p>Xin chào <b>{{name}}</b>,</p>
+<p>Cảm ơn bạn đã đăng ký tài khoản tại <b>{{site}}</b>. Bấm nút bên dưới để kích hoạt tài khoản:</p>
+<p style="margin:24px 0"><a href="{{link}}" style="background:#f15a24;color:#ffffff;padding:12px 24px;border-radius:6px;text-decoration:none;font-weight:bold;display:inline-block">Kích hoạt tài khoản</a></p>
+<p>Nếu nút không bấm được, mở đường link sau:<br><a href="{{link}}">{{link}}</a></p>
+<p>Link có hiệu lực trong 24 giờ. Nếu bạn không đăng ký, hãy bỏ qua email này.</p>
+<p>Trân trọng,<br>{{site}}</p>`,
 };
 
 let pool = null;
@@ -53,10 +69,21 @@ const SCHEMA = [
      name          VARCHAR(60)  NOT NULL,
      password_hash VARCHAR(255) NOT NULL,
      role          ENUM('user','admin')     NOT NULL DEFAULT 'user',
-     status        ENUM('active','locked')  NOT NULL DEFAULT 'active',
+     status        ENUM('active','locked','unverified') NOT NULL DEFAULT 'active',
      created_at    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
      last_login_at DATETIME NULL,
+     email_verified_at DATETIME NULL,
      UNIQUE KEY uq_users_email (email)
+   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+  `CREATE TABLE IF NOT EXISTS email_tokens (
+     token_hash CHAR(64) NOT NULL PRIMARY KEY,
+     user_id    INT UNSIGNED NOT NULL,
+     purpose    VARCHAR(20) NOT NULL,
+     expires_at BIGINT NOT NULL,
+     created_at BIGINT NOT NULL,
+     used_at    BIGINT NULL,
+     KEY idx_email_tokens_user (user_id),
+     CONSTRAINT fk_email_tokens_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
   `CREATE TABLE IF NOT EXISTS sessions (
      token_hash CHAR(64) NOT NULL PRIMARY KEY,
@@ -205,6 +232,16 @@ async function migrate(p) {
     auto_finished_at: 'DATETIME NULL',
     auto_screenshot: 'VARCHAR(255) NULL',
   };
+  if (!(await column('users', 'email_verified_at'))) {
+    await p.query('ALTER TABLE users ADD COLUMN email_verified_at DATETIME NULL');
+  }
+  const [[userStatus]] = await p.query(
+    "SELECT COLUMN_TYPE AS t FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'users' AND COLUMN_NAME = 'status'",
+    [db],
+  );
+  if (userStatus && !String(userStatus.t).includes("'unverified'")) {
+    await p.query("ALTER TABLE users MODIFY status ENUM('active','locked','unverified') NOT NULL DEFAULT 'active'");
+  }
   if (!(await column('bid_requests', 'outbid_price_jpy'))) {
     await p.query('ALTER TABLE bid_requests ADD COLUMN outbid_price_jpy INT UNSIGNED NULL, ADD COLUMN outbid_at DATETIME NULL');
   }
@@ -336,11 +373,29 @@ export async function getSettings() {
     topupContentPrefix: map.topup_content_prefix ?? '',
     topupMinVnd: Number(map.topup_min_vnd ?? DEFAULT_SETTINGS.topup_min_vnd),
     shipDestPref: /^\d{2}$/.test(map.ship_dest_pref || '') ? map.ship_dest_pref : '27',
+    smtp: {
+      host: map.smtp_host || '',
+      port: Number(map.smtp_port) || 587,
+      secure: map.smtp_secure === '1',
+      user: map.smtp_user || '',
+      passwordSet: !!map.smtp_pass_enc,
+      fromEmail: map.smtp_from_email || '',
+      fromName: map.smtp_from_name ?? DEFAULT_SETTINGS.smtp_from_name,
+    },
+    siteUrl: map.site_url || '',
+    emailVerifyRequired: map.email_verify_required === '1',
+    verifyTemplate: { subject: map.verify_subject ?? DEFAULT_SETTINGS.verify_subject, body: map.verify_body ?? DEFAULT_SETTINGS.verify_body },
     autoBidEnabled: map.auto_bid_enabled === '1',
     autoBidDryRun: map.auto_bid_dry_run !== '0',
   };
   settingsCache = { value, expires: Date.now() + SETTINGS_TTL_MS };
   return value;
+}
+
+/** Đọc một cài đặt thô (dùng cho giá trị bí mật như mật khẩu SMTP đã mã hóa, không trả ra ngoài). */
+export async function getRawSetting(key) {
+  const row = await one('SELECT value FROM settings WHERE skey = ?', [key]);
+  return row?.value ?? '';
 }
 
 export async function setSetting(key, value, userId = null) {

@@ -174,7 +174,16 @@ async function walletOf(userId) {
      LEFT JOIN users u ON u.id = t.created_by WHERE t.user_id = ? ORDER BY t.id DESC LIMIT 100`,
     [userId],
   );
-  return { balanceVnd: Number(u?.balance_vnd ?? 0), transactions: txs.map(publicTx) };
+  const held = await one(
+    "SELECT COUNT(*) AS n, COALESCE(SUM(deposit_vnd), 0) AS total FROM bid_requests WHERE user_id = ? AND deposit_status = 'held'",
+    [userId],
+  );
+  return {
+    balanceVnd: Number(u?.balance_vnd ?? 0),
+    heldVnd: Number(held.total),
+    heldCount: Number(held.n),
+    transactions: txs.map(publicTx),
+  };
 }
 
 function bidSettings(s) {

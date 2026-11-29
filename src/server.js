@@ -8,7 +8,8 @@ import { TTLCache } from './cache.js';
 import * as yahoo from './yahoo.js';
 import { translateMany, providerOrder } from './translate.js';
 import { initDb, getSettings, query } from './db.js';
-import { authRouter, loadUser, csrfGuard, ensureAdminFromEnv, publicUser, HttpError } from './auth.js';
+import { authRouter, loadUser, csrfGuard, ensureAdminFromEnv, publicUser, HttpError, verifyEmailHandler } from './auth.js';
+import { emailAdminRouter } from './mailer.js';
 import { adminRouter } from './admin.js';
 import { getItemCached, getShippingCached } from './items.js';
 import { bidsRouter, adminBidsRouter } from './bids.js';
@@ -66,6 +67,8 @@ export function createApp() {
   app.use('/api/admin', autoBidAdminRouter());
   app.use('/api/topups', topupsRouter());
   app.use('/api/notifications', notificationsRouter());
+  app.use('/api/admin', emailAdminRouter());
+  app.get('/verify-email', verifyEmailHandler);
   app.use('/api/admin', adminTopupsRouter());
 
   app.get('/api/config', async (req, res, next) => {
@@ -77,6 +80,7 @@ export function createApp() {
         allowRegistration: s.allowRegistration,
         requireLogin: s.requireLogin,
         bidsEnabled: s.bidsEnabled,
+        emailVerifyRequired: s.emailVerifyRequired,
         bidDepositVnd: s.bidDepositVnd,
         bidMinBalanceVnd: s.bidMinBalanceVnd,
         bidFeePercent: s.bidFeePercent,
@@ -286,7 +290,7 @@ export function createApp() {
     const status = err.status || err.statusCode || 500;
     if (status >= 500) console.error(err);
     const message = status >= 500 && !(err instanceof yahoo.YahooError) ? 'Lỗi máy chủ.' : err.message;
-    res.status(status).json({ error: message || 'Lỗi máy chủ.' });
+    res.status(status).json({ error: message || 'Lỗi máy chủ.', ...(err.publicCode ? { code: err.publicCode } : {}) });
   });
 
   return app;

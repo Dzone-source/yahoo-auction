@@ -600,6 +600,12 @@ body.has-mobile-bar .site-toast { bottom: 88px; }
 .bank-row b.hl { color: var(--price); font-size: 18px; }
 .copy-btn { min-height: 26px; padding: 0 8px; font-size: 12px; }
 .wallet-balance .btn-lg { min-height: 42px; }
+.wallet-sub { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 8px 0; font-size: 14px; }
+.wallet-sub > div { background: var(--surface-2); border-radius: 8px; padding: 8px 12px; display: flex; flex-direction: column; }
+.wallet-sub b { font-size: 16px; font-variant-numeric: tabular-nums; }
+.check-email { text-align: center; }
+.check-email .notice-icon { font-size: 44px; }
+@media (max-width: 760px) { .wallet-sub { grid-template-columns: 1fr; } }
 .invoice { border: 1px solid var(--border-strong); border-radius: 8px; padding: 10px 12px; font-size: 13px; background: var(--warn-soft); }
 .invoice.paid { background: var(--ok-soft); }
 .invoice-title { font-weight: 700; margin-bottom: 4px; }

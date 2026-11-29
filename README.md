@@ -351,6 +351,22 @@ Kết quả của mỗi lần tự đặt giá:
 
 Mỗi lần chỉ đặt một đơn, đơn sắp kết thúc được đặt trước. Ảnh chụp được giữ 30 ngày.
 
+#### Email xác minh khi đăng ký (SMTP)
+
+Mục **Email** trong `/admin`:
+
+1. Chọn nhanh mẫu **Gmail / Zoho / Outlook** hoặc tự nhập máy chủ SMTP, cổng (587 = STARTTLS, 465 = SSL), tài khoản,
+   mật khẩu, email người gửi. Với **Gmail**: bật xác minh 2 bước rồi tạo **Mật khẩu ứng dụng** (App password, 16 ký
+   tự) tại myaccount.google.com/apppasswords; dùng mật khẩu đó, không dùng mật khẩu Gmail. Mật khẩu SMTP được mã hóa
+   bằng `SECRET_KEY` và không hiển thị lại.
+2. Nhập **Địa chỉ website** (ví dụ `https://daugia.co2.vn`) để link trong email đúng tên miền.
+3. Bấm **Gửi email thử** tới hộp thư của bạn.
+4. Sửa **mẫu email kích hoạt** (tiêu đề và nội dung HTML, có xem trước). Biến: `{{name}}`, `{{link}}` (bắt buộc),
+   `{{site}}`.
+5. Bật **"Bắt buộc xác minh email khi đăng ký"**. Từ đó khách đăng ký sẽ nhận email; bấm link trong email (hiệu lực
+   24 giờ) là tài khoản tự kích hoạt và đăng nhập luôn. Chưa xác minh thì không đăng nhập được (có nút gửi lại
+   email). Admin có thể kích hoạt tay ở mục **Người dùng** (lọc "Chưa xác minh" → **Kích hoạt**).
+
 **Quên mật khẩu quản trị?** Đặt lại bằng dòng lệnh trên VPS:
 
 ```bash

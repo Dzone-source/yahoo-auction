@@ -137,7 +137,7 @@ async function api(url, opts = {}) {
   } catch {
     /* không phải JSON */
   }
-  if (!res.ok) throw Object.assign(new Error(data?.error || `Lỗi ${res.status}`), { status: res.status });
+  if (!res.ok) throw Object.assign(new Error(data?.error || `Lỗi ${res.status}`), { status: res.status, code: data?.code });
   return data;
 }
 
@@ -249,6 +249,10 @@ function miniCard(it) {
 
 function renderHome() {
   document.title = 'Đấu Giá Nhật – Xem Yahoo! Auctions bằng tiếng Việt';
+  if (new URLSearchParams(location.search).get('verified') === '1') {
+    history.replaceState(null, '', '/');
+    setTimeout(() => toast('Email đã được xác minh. Tài khoản của bạn đã được kích hoạt!'), 300);
+  }
   qInput.value = '';
   catSelect.value = '';
   renderCatnav(null);
@@ -1171,6 +1175,10 @@ function walletPanel() {
       h('div', { class: 'wallet-balance' },
         h('div', {}, h('div', { class: 'muted small' }, 'Số dư khả dụng'), h('strong', {}, fmtVnd(w.balanceVnd))),
         h('button', { class: 'btn btn-primary btn-lg', type: 'button', onclick: () => openTopupDialog(load) }, '+ Nạp tiền')),
+      h('div', { class: 'wallet-sub' },
+        h('div', {}, h('span', { class: 'muted' }, 'Đang giữ cọc'), h('b', {}, fmtVnd(w.heldVnd)),
+          h('span', { class: 'small muted' }, w.heldCount ? ` (${w.heldCount} đơn đang xử lý – hoàn lại nếu không thắng)` : '')),
+        h('div', {}, h('span', { class: 'muted' }, 'Tổng (số dư + cọc)'), h('b', {}, fmtVnd(w.balanceVnd + w.heldVnd)))),
       h('p', { class: 'small muted' },
         'Mã khách hàng: ', h('b', {}, t.customerId), ' (dùng làm nội dung chuyển khoản). ',
         `Mỗi đơn đặt giá giữ ${fmtVnd(st.depositVnd)} tiền cọc: không thắng thì hoàn cọc, thắng mà không thanh toán thì mất cọc.`),
@@ -1490,6 +1498,7 @@ function renderLogin(params) {
       goNext(params);
     } catch (ex) {
       showFormError(err, ex.message);
+      if (ex.code === 'unverified') err.append(' ', resendButton(f.email.value));
       submit.disabled = false;
     }
   } },
@@ -1498,6 +1507,7 @@ function renderLogin(params) {
   field('Mật khẩu', { name: 'password', type: 'password', required: true, autocomplete: 'current-password' }),
   submit);
   const nextQ = params.get('next') ? `?next=${encodeURIComponent(params.get('next'))}` : '';
+  if (params.get('verify') === 'invalid') showFormError(err, 'Link kích hoạt không hợp lệ hoặc đã hết hạn (24 giờ). Đăng nhập để gửi lại email kích hoạt.');
   setChildren(app, authCard('Đăng nhập',
     serverConfig.requireLogin ? 'Vui lòng đăng nhập để xem sản phẩm.' : null, f,
     serverConfig.allowRegistration ? ['Chưa có tài khoản? ', h('a', { href: `/register${nextQ}`, 'data-link': true }, 'Đăng ký')] : null));
@@ -1521,6 +1531,7 @@ function renderRegister(params) {
     submit.disabled = true;
     try {
       const data = await api('/api/auth/register', { method: 'POST', json: { name: f.name.value, email: f.email.value, password: f.password.value } });
+      if (data.needsVerification) return renderCheckEmail(data.email, data.emailSent);
       currentUser = data.user;
       await loadConfig();
       goNext(params);
@@ -1537,6 +1548,34 @@ function renderRegister(params) {
   submit);
   setChildren(app, authCard('Tạo tài khoản', null, f,
     ['Đã có tài khoản? ', h('a', { href: `/login${nextQ}`, 'data-link': true }, 'Đăng nhập')]));
+}
+
+function resendButton(email) {
+  return h('button', { class: 'link-btn', type: 'button', onclick: async (e) => {
+    const b = e.currentTarget;
+    b.disabled = true;
+    try {
+      const r = await api('/api/auth/resend-verification', { method: 'POST', json: { email } });
+      toast(r.message);
+    } catch (ex) {
+      toast(ex.message, true);
+    } finally {
+      setTimeout(() => (b.disabled = false), 3000);
+    }
+  } }, 'Gửi lại email kích hoạt');
+}
+
+function renderCheckEmail(email, sent = true) {
+  document.title = 'Kiểm tra email – Đấu Giá Nhật';
+  setChildren(app, h('div', { class: 'auth' }, h('div', { class: 'panel auth-card check-email' },
+    h('div', { class: 'notice-icon', 'aria-hidden': 'true' }, '📧'),
+    h('h1', {}, 'Kiểm tra email của bạn'),
+    sent
+      ? h('p', {}, 'Chúng tôi đã gửi email kích hoạt tới ', h('b', {}, email), '. Bấm vào link trong email để kích hoạt và đăng nhập tài khoản.')
+      : h('p', { class: 'form-error' }, 'Tài khoản đã được tạo nhưng chưa gửi được email kích hoạt. Bấm "Gửi lại email kích hoạt" sau ít phút.'),
+    h('p', { class: 'small muted' }, 'Không thấy email? Kiểm tra thư mục Spam/Quảng cáo. Link có hiệu lực 24 giờ.'),
+    h('p', {}, resendButton(email)),
+    h('p', { class: 'auth-footer' }, h('a', { href: '/login', 'data-link': true }, 'Về trang đăng nhập')))));
 }
 
 function renderAccount() {

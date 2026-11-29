@@ -143,7 +143,7 @@ export function adminRouter() {
       where.push('role = ?');
       params.push(req.query.role);
     }
-    if (['active', 'locked'].includes(req.query.status)) {
+    if (['active', 'locked', 'unverified'].includes(req.query.status)) {
       where.push('status = ?');
       params.push(req.query.status);
     }
@@ -192,6 +192,7 @@ export function adminRouter() {
     }
     if (status !== undefined && status !== target.status) {
       if (!['active', 'locked'].includes(status)) throw new HttpError(400, 'Trạng thái không hợp lệ.');
+      if (status === 'active' && target.status === 'unverified') sets.push('email_verified_at = COALESCE(email_verified_at, UTC_TIMESTAMP())');
       if (isSelf) throw new HttpError(400, 'Không thể tự khóa tài khoản của chính mình.');
       if (status === 'locked' && target.role === 'admin' && (await activeAdminCount()) <= 1) {
         throw new HttpError(400, 'Phải còn ít nhất một quản trị viên.');
