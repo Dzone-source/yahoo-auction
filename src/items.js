@@ -1,0 +1,41 @@
+// Bộ nhớ đệm thông tin sản phẩm Yahoo dùng chung (trang sản phẩm, đơn đặt giá, hàng đợi admin).
+import { TTLCache } from './cache.js';
+import * as yahoo from './yahoo.js';
+
+const itemCache = new TTLCache({ ttlMs: 5 * 60 * 1000, max: 1000 });
+
+/** Lấy sản phẩm (có bộ nhớ đệm 5 phút). fresh = true: luôn tải lại từ Yahoo. */
+export async function getItemCached(id, { fresh = false } = {}) {
+  if (fresh) {
+    const item = await yahoo.getItem(id);
+    itemCache.set(id, item);
+    return item;
+  }
+  return itemCache.wrap(id, () => yahoo.getItem(id));
+}
+
+/** Tóm tắt trạng thái hiện tại của nhiều sản phẩm (bỏ qua sản phẩm lỗi), tối đa 4 yêu cầu song song. */
+export async function liveInfo(ids) {
+  const unique = [...new Set(ids)];
+  const out = new Map();
+  let next = 0;
+  const worker = async () => {
+    while (next < unique.length) {
+      const id = unique[next++];
+      try {
+        const it = await getItemCached(id);
+        out.set(id, {
+          price: it.price,
+          bids: it.bids,
+          endTime: it.endTime,
+          status: it.status,
+          buyNowPrice: it.buyNowPrice,
+        });
+      } catch {
+        /* sản phẩm bị xóa hoặc lỗi mạng: bỏ qua */
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(4, unique.length) }, worker));
+  return out;
+}

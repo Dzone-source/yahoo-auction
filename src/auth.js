@@ -68,6 +68,7 @@ export function publicUser(u) {
     name: u.name,
     role: u.role,
     status: u.status,
+    balanceVnd: Number(u.balance_vnd ?? 0),
     createdAt: iso(u.created_at),
     lastLoginAt: iso(u.last_login_at),
   };

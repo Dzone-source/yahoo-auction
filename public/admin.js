@@ -57,6 +57,8 @@ function toast(msg, isError = false) {
 
 const fmtDate = (iso) => (iso ? new Date(iso).toLocaleString('vi-VN', { dateStyle: 'short', timeStyle: 'short' }) : '—');
 const fmtNum = (n, d = 0) => Number(n).toLocaleString('vi-VN', { maximumFractionDigits: d });
+const fmtVnd = (n) => `${Math.round(Number(n) || 0).toLocaleString('vi-VN')} ₫`;
+const yen = (n) => (n === null || n === undefined ? '—' : `${Number(n).toLocaleString('ja-JP')} ¥`);
 
 function field(label, input) {
   return h('label', { class: 'field' }, h('span', {}, label), input);
@@ -93,7 +95,7 @@ function openForm(title, fields, submitLabel, onSubmit) {
 function show(tab, ...children) {
   if (currentTab() === tab) setChildren(main, ...children);
 }
-const TABS = { overview: renderOverview, rate: renderRate, users: renderUsers, settings: renderSettings };
+const TABS = { overview: renderOverview, bids: renderBids, rate: renderRate, users: renderUsers, settings: renderSettings };
 function currentTab() {
   const t = location.hash.replace('#', '').split('?')[0];
   return TABS[t] ? t : 'overview';
@@ -121,12 +123,18 @@ async function renderOverview() {
       stat('Tổng người dùng', fmtNum(stats.total), `${fmtNum(stats.admins)} quản trị viên`),
       stat('Mới trong 7 ngày', fmtNum(stats.new7d)),
       stat('Đăng nhập 24 giờ qua', fmtNum(stats.active24h)),
-      stat('Tài khoản bị khóa', fmtNum(stats.locked))),
+      stat('Tài khoản bị khóa', fmtNum(stats.locked)),
+      stat('Đơn chờ đặt giá', fmtNum(stats.bidsPending), stats.bidsPending ? 'Cần xử lý ngay' : 'Không có đơn mới'),
+      stat('Đơn đã đặt trên Yahoo', fmtNum(stats.bidsPlaced)),
+      stat('Đơn thắng chờ thanh toán', fmtNum(stats.bidsWon)),
+      stat('Tiền cọc đang giữ', fmtVnd(stats.depositsHeld)),
+      stat('Tổng số dư khách', fmtVnd(stats.balanceTotal))),
     h('section', { class: 'panel' },
       h('h2', {}, 'Trạng thái website'),
       h('p', {}, 'Đăng ký tài khoản mới: ', h('strong', {}, settings.allowRegistration ? 'Đang mở' : 'Đang đóng')),
       h('p', {}, 'Khách chưa đăng nhập: ', h('strong', {}, settings.requireLogin ? 'Phải đăng nhập mới xem được' : 'Được xem tự do')),
       h('div', { class: 'row' },
+        h('a', { class: 'btn btn-primary', href: '#bids' }, 'Xử lý đơn đặt giá'),
         h('a', { class: 'btn', href: '#rate' }, 'Cập nhật tỷ giá'),
         h('a', { class: 'btn', href: '#users' }, 'Quản lý người dùng'),
         h('a', { class: 'btn', href: '/', target: '_blank' }, 'Mở website ↗'))),
@@ -216,9 +224,11 @@ async function renderUsers() {
       h('td', { class: 'wrap' }, h('div', {}, u.name, self ? h('span', { class: 'muted small' }, ' (bạn)') : null), h('div', { class: 'email' }, u.email)),
       h('td', { 'data-label': 'Vai trò' }, roleLabel(u.role)),
       h('td', { 'data-label': 'Trạng thái' }, statusLabel(u.status)),
+      h('td', { 'data-label': 'Số dư' }, h('b', {}, fmtVnd(u.balanceVnd))),
       h('td', { 'data-label': 'Ngày tạo' }, fmtDate(u.createdAt)),
       h('td', { 'data-label': 'Đăng nhập gần nhất' }, fmtDate(u.lastLoginAt)),
       h('td', { class: 'cell-actions' }, h('div', { class: 'actions' },
+        h('button', { class: 'btn btn-sm btn-primary', type: 'button', onclick: () => walletDialog(u) }, 'Ví'),
         h('button', { class: 'btn btn-sm', type: 'button', onclick: () => editUser(u) }, 'Sửa'),
         h('button', { class: 'btn btn-sm', type: 'button', onclick: () => resetPassword(u) }, 'Đặt mật khẩu'),
         self ? null : h('button', { class: 'btn btn-sm', type: 'button', onclick: () => toggleLock(u) }, u.status === 'locked' ? 'Mở khóa' : 'Khóa'),
@@ -235,7 +245,7 @@ async function renderUsers() {
     h('p', { class: 'muted small' }, `${fmtNum(data.total)} người dùng`),
     h('div', { class: 'table-wrap' }, rows.length
       ? h('table', { class: 'data users' },
-          h('thead', {}, h('tr', {}, ['Người dùng', 'Vai trò', 'Trạng thái', 'Ngày tạo', 'Đăng nhập gần nhất', ''].map((t) => h('th', {}, t)))),
+          h('thead', {}, h('tr', {}, ['Người dùng', 'Vai trò', 'Trạng thái', 'Số dư', 'Ngày tạo', 'Đăng nhập gần nhất', ''].map((t) => h('th', {}, t)))),
           h('tbody', {}, rows))
       : h('div', { class: 'empty' }, 'Không có người dùng phù hợp.')),
     totalPages > 1
@@ -336,8 +346,214 @@ async function renderSettings() {
     h('h1', {}, 'Cài đặt'),
     h('section', { class: 'panel' },
       sw('allowRegistration', 'Cho phép đăng ký tài khoản mới', 'Tắt để chỉ quản trị viên mới tạo được tài khoản (ở mục Người dùng).'),
-      sw('requireLogin', 'Yêu cầu đăng nhập để xem', 'Bật để khách phải đăng nhập mới tìm kiếm và xem sản phẩm được.')),
+      sw('requireLogin', 'Yêu cầu đăng nhập để xem', 'Bật để khách phải đăng nhập mới tìm kiếm và xem sản phẩm được.'),
+      sw('bidsEnabled', 'Nhận đặt giá hộ', 'Tắt để tạm ngừng nhận đơn đặt giá mới (đơn cũ vẫn xử lý bình thường).')),
+    bidSettingsPanel(settings),
   );
+}
+
+// ---- Ví người dùng ---------------------------------------------------------------------
+const TX_TYPE = { topup: 'Nạp tiền', adjust: 'Điều chỉnh', deposit_hold: 'Giữ cọc', deposit_refund: 'Hoàn cọc' };
+
+async function walletDialog(u) {
+  let w;
+  try {
+    w = await api(`/api/admin/users/${u.id}/wallet`);
+  } catch (ex) {
+    toast(ex.message, true);
+    return;
+  }
+  const history = w.transactions.length
+    ? h('div', { class: 'tx-wrap', style: 'max-height:220px;overflow:auto;margin-bottom:12px' }, h('table', { class: 'data' },
+        h('thead', {}, h('tr', {}, ['Thời gian', 'Loại', 'Số tiền', 'Số dư', 'Ghi chú'].map((t) => h('th', {}, t)))),
+        h('tbody', {}, w.transactions.map((t) => h('tr', {},
+          h('td', {}, fmtDate(t.createdAt)), h('td', {}, TX_TYPE[t.type] || t.type),
+          h('td', { style: `color:${t.amountVnd < 0 ? 'var(--price)' : 'var(--ok)'};font-weight:600` }, `${t.amountVnd > 0 ? '+' : ''}${fmtVnd(t.amountVnd)}`),
+          h('td', {}, fmtVnd(t.balanceAfter)), h('td', { class: 'wrap' }, t.note || '', t.createdBy ? h('div', { class: 'email' }, t.createdBy) : null))))))
+    : h('p', { class: 'muted small' }, 'Chưa có giao dịch.');
+  openForm(`Ví: ${u.name}`, [
+    h('p', {}, u.email, h('br'), 'Số dư hiện tại: ', h('strong', { style: 'font-size:18px' }, fmtVnd(w.balanceVnd))),
+    history,
+    field('Loại', h('select', { name: 'kind' }, h('option', { value: '1' }, 'Nạp tiền (+)'), h('option', { value: '-1' }, 'Trừ tiền (−)'))),
+    field('Số tiền (₫)', h('input', { name: 'amount', type: 'number', min: 1, step: 1, required: true, inputmode: 'numeric', placeholder: 'Ví dụ 200000' })),
+    field('Ghi chú', h('input', { name: 'note', maxlength: 255, placeholder: 'Ví dụ: CK Vietcombank ngày 01/12' })),
+  ], 'Xác nhận', async (f) => {
+    const amount = Number(f.amount.value) * Number(f.kind.value);
+    if (!confirm(`${amount > 0 ? 'Nạp' : 'Trừ'} ${fmtVnd(Math.abs(amount))} cho ${u.email}?`)) throw new Error('Đã hủy.');
+    const r = await api(`/api/admin/users/${u.id}/wallet`, { method: 'POST', json: { amountVnd: amount, note: f.note.value } });
+    toast(`Số dư mới của ${u.email}: ${fmtVnd(r.balanceVnd)}`);
+    if (currentTab() === 'users') renderUsers();
+  });
+}
+
+// ---- Cài đặt đặt giá hộ ----------------------------------------------------------------
+function bidSettingsPanel(settings) {
+  const num = (name, value, label, attrs = {}) => field(label, h('input', { name, type: 'number', min: 0, step: 'any', required: true, value, ...attrs }));
+  const instr = h('textarea', { name: 'topup', rows: 5, maxlength: 2000, class: 'input', style: 'height:auto;padding:8px 10px;width:100%;resize:vertical',
+    placeholder: 'Ví dụ:\nNgân hàng: Vietcombank\nSố tài khoản: 0123456789\nChủ tài khoản: NGUYEN VAN A\nNội dung: email đăng ký' });
+  instr.value = settings.topupInstructions || '';
+  const form = h('form', { onsubmit: async (e) => {
+    e.preventDefault();
+    try {
+      await api('/api/admin/settings', { method: 'PUT', json: {
+        bidDepositVnd: Number(form.deposit.value),
+        bidMinBalanceVnd: Number(form.minBalance.value),
+        bidFeePercent: Number(form.feePercent.value),
+        bidFeeFixedVnd: Number(form.feeFixed.value),
+        topupInstructions: instr.value,
+      } });
+      toast('Đã lưu cài đặt đặt giá hộ.');
+    } catch (ex) {
+      toast(ex.message, true);
+    }
+  } },
+  h('div', { class: 'grid-2' },
+    num('deposit', settings.bidDepositVnd, 'Tiền cọc giữ mỗi đơn (₫)', { step: 1000 }),
+    num('minBalance', settings.bidMinBalanceVnd, 'Số dư tối thiểu để được đặt giá (₫)', { step: 1000 }),
+    num('feePercent', settings.bidFeePercent, 'Phí đặt hộ theo % giá thắng', { max: 100 }),
+    num('feeFixed', settings.bidFeeFixedVnd, 'Phí đặt hộ cố định mỗi đơn (₫)', { step: 1000 })),
+  h('label', { class: 'field' }, h('span', {}, 'Hướng dẫn nạp tiền (hiện cho khách trong trang Tài khoản)'), instr),
+  h('button', { class: 'btn btn-primary', type: 'submit' }, 'Lưu cài đặt đặt giá hộ'));
+  return h('section', { class: 'panel' }, h('h2', {}, 'Đặt giá hộ & tiền cọc'),
+    h('p', { class: 'muted small' }, 'Khách cần số dư ≥ mức tối thiểu và ≥ tiền cọc mới tạo được đơn. Mỗi đơn giữ tiền cọc; không thắng / bị từ chối / khách hủy thì hoàn cọc; thắng mà không thanh toán thì đánh dấu “Mất cọc”. Phí mới chỉ áp dụng cho đơn tạo sau khi lưu.'),
+    form);
+}
+
+// ---- Đơn đặt giá ---------------------------------------------------------------------------
+const BID_STATUS = {
+  pending: ['Chờ đặt giá', 'badge-store'], placed: ['Đã đặt trên Yahoo', 'badge-buy'], won: ['Thắng – chờ thanh toán', 'badge-ship'],
+  lost: ['Không thắng', 'badge-closed'], rejected: ['Từ chối', 'badge-closed'], cancelled: ['Khách hủy', 'badge-closed'],
+  completed: ['Hoàn tất', 'badge-ship'], forfeited: ['Mất cọc', 'badge-lost'],
+};
+const DEPOSIT_STATUS = { held: 'Đang giữ', refunded: 'Đã hoàn', captured: 'Đã trừ vào thanh toán', forfeited: 'Mất cọc' };
+const statusBadge = (st) => h('span', { class: `badge ${BID_STATUS[st]?.[1] || ''}` }, BID_STATUS[st]?.[0] || st);
+const bidFilter = { status: 'open', q: '', page: 1 };
+
+function timeLeftText(endIso) {
+  if (!endIso) return '—';
+  const ms = new Date(endIso).getTime() - Date.now();
+  if (ms <= 0) return 'Đã kết thúc';
+  const m = Math.floor(ms / 60000);
+  const d = Math.floor(m / 1440);
+  return d > 0 ? `${d} ngày ${Math.floor((m % 1440) / 60)} giờ` : m >= 60 ? `${Math.floor(m / 60)} giờ ${m % 60} phút` : `${m} phút`;
+}
+
+async function setBidStatus(b, status, extra = {}) {
+  await api(`/api/admin/bids/${b.id}/status`, { method: 'POST', json: { status, ...extra } });
+  toast(`Đơn #${b.id}: ${BID_STATUS[status][0]}`);
+  renderBids();
+}
+
+function bidActions(b) {
+  const yahoo = h('a', { class: `btn btn-sm${b.status === 'pending' ? ' btn-bid' : ''}`, href: `https://auctions.yahoo.co.jp/jp/auction/${b.auctionId}`, target: '_blank', rel: 'noopener' },
+    b.status === 'pending' ? 'Mở Yahoo để đặt giá ↗' : 'Yahoo ↗');
+  const btn = (label, onclick, cls = '') => h('button', { class: `btn btn-sm ${cls}`, type: 'button', onclick: async () => {
+    try {
+      await onclick();
+    } catch (ex) {
+      if (ex.message !== 'Đã hủy.') toast(ex.message, true);
+    }
+  } }, label);
+  const withNote = (title, status, label, extraFields = [], build = () => ({})) => () => openForm(title, [
+    ...extraFields,
+    field('Ghi chú gửi khách (không bắt buộc)', h('input', { name: 'note', maxlength: 500, value: b.adminNote || '' })),
+  ], label, async (f) => setBidStatus(b, status, { adminNote: f.note.value, ...build(f) }));
+
+  const list = [yahoo];
+  if (b.status === 'pending') {
+    list.push(
+      btn('✓ Đã đặt giá trên Yahoo', () => setBidStatus(b, 'placed'), 'btn-primary'),
+      btn('Từ chối', withNote(`Từ chối đơn #${b.id} (hoàn cọc)`, 'rejected', 'Từ chối đơn'), 'btn-danger'));
+  } else if (b.status === 'placed') {
+    list.push(
+      btn('🏆 Thắng', withNote(`Đơn #${b.id} thắng`, 'won', 'Xác nhận thắng',
+        [field('Giá thắng (¥)', h('input', { name: 'final', type: 'number', min: 1, step: 1, required: true, value: b.live?.price || '' }))],
+        (f) => ({ finalPriceJpy: Number(f.final.value) })), 'btn-primary'),
+      btn('Không thắng (hoàn cọc)', withNote(`Đơn #${b.id} không thắng`, 'lost', 'Xác nhận, hoàn cọc')),
+      btn('Từ chối', withNote(`Từ chối đơn #${b.id} (hoàn cọc)`, 'rejected', 'Từ chối đơn'), 'btn-danger'));
+  } else if (b.status === 'won') {
+    list.push(
+      btn('Đã thanh toán – Hoàn tất', withNote(`Hoàn tất đơn #${b.id}`, 'completed', 'Hoàn tất',
+        [field('Tiền cọc', h('select', { name: 'dep' },
+          h('option', { value: 'apply' }, `Trừ cọc ${fmtVnd(b.depositVnd)} vào tiền thanh toán`),
+          h('option', { value: 'refund' }, `Hoàn cọc ${fmtVnd(b.depositVnd)} về ví khách`)))],
+        (f) => ({ depositAction: f.dep.value })), 'btn-primary'),
+      btn('Không thanh toán – Mất cọc', withNote(`Khách không thanh toán đơn #${b.id}: giữ cọc ${fmtVnd(b.depositVnd)}`, 'forfeited', 'Xác nhận mất cọc'), 'btn-danger'),
+      btn('Sửa thành không thắng', withNote(`Đơn #${b.id} không thắng (hoàn cọc)`, 'lost', 'Xác nhận, hoàn cọc')));
+  }
+  return list;
+}
+
+async function renderBids() {
+  const params = new URLSearchParams({ page: bidFilter.page, status: bidFilter.status });
+  if (bidFilter.q) params.set('q', bidFilter.q);
+  const data = await api(`/api/admin/bids?${params}`);
+  const c = data.counts;
+  const total = Object.values(c).reduce((a, b) => a + b, 0);
+  const tabsDef = [
+    ['open', 'Cần xử lý', c.pending + c.placed], ['pending', 'Chờ đặt giá', c.pending], ['placed', 'Đã đặt', c.placed],
+    ['won', 'Thắng – chờ TT', c.won], ['completed', 'Hoàn tất', c.completed], ['forfeited', 'Mất cọc', c.forfeited],
+    ['lost', 'Không thắng', c.lost], ['rejected', 'Từ chối', c.rejected], ['cancelled', 'Khách hủy', c.cancelled], ['', 'Tất cả', total],
+  ];
+  const seg = h('div', { class: 'seg' }, tabsDef.map(([st, label, n]) => h('button', { type: 'button', 'aria-pressed': String(bidFilter.status === st), onclick: () => {
+    bidFilter.status = st;
+    bidFilter.page = 1;
+    renderBids();
+  } }, `${label} (${n})`)));
+  const search = h('input', { class: 'input grow', type: 'search', placeholder: 'Tìm mã sản phẩm, tên hàng, email khách…', value: bidFilter.q });
+  let debounce;
+  search.addEventListener('input', () => {
+    clearTimeout(debounce);
+    debounce = setTimeout(() => {
+      bidFilter.q = search.value.trim();
+      bidFilter.page = 1;
+      renderBids();
+    }, 400);
+  });
+
+  const cards = data.bids.map((b) => {
+    const live = b.live;
+    const over = live && live.price > b.maxBidJpy;
+    return h('article', { class: 'order-card' },
+      h('a', { class: 'order-img', href: `/item/${b.auctionId}`, target: '_blank' }, b.image ? h('img', { src: b.image, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer', onerror: (e) => {
+        if (!e.currentTarget.src.includes('/img?')) e.currentTarget.src = `/img?url=${encodeURIComponent(b.image)}`;
+      } }) : null),
+      h('div', { class: 'order-body' },
+        h('div', { class: 'order-top' }, h('span', { class: 'small muted' }, `#${b.id} · ${b.auctionId} · tạo ${fmtDate(b.createdAt)}`), statusBadge(b.status)),
+        h('a', { class: 'order-title', href: `/item/${b.auctionId}`, target: '_blank', title: b.title }, b.titleVi || b.title),
+        h('div', { class: 'order-facts' },
+          h('div', {}, h('span', {}, 'Khách'), h('b', {}, b.user?.name || ''), h('div', { class: 'small muted' }, b.user?.email || '')),
+          h('div', {}, h('span', {}, 'Giá tối đa của khách'), h('b', { style: 'font-size:16px' }, yen(b.maxBidJpy))),
+          b.finalPriceJpy ? h('div', {}, h('span', {}, 'Giá thắng'), h('b', { class: 'price' }, yen(b.finalPriceJpy))) : null,
+          live ? h('div', {}, h('span', {}, 'Giá hiện tại trên Yahoo'), h('b', { class: over ? 'price' : '' }, yen(live.price)), h('small', {}, ` · ${live.bids} lượt`)) : null,
+          h('div', {}, h('span', {}, 'Kết thúc'), h('b', {}, timeLeftText(live?.endTime || b.endTime)), h('div', { class: 'small muted' }, fmtDate(live?.endTime || b.endTime))),
+          h('div', {}, h('span', {}, b.finalPriceJpy ? 'Khách cần trả (chưa ship)' : 'Tổng tối đa (chưa ship)'), h('b', {}, fmtVnd(b.estimate.totalVnd)),
+            h('div', { class: 'small muted' }, `hàng ${fmtVnd(b.estimate.goodsVnd)} + phí ${fmtVnd(b.estimate.feeVnd)}`)),
+          h('div', {}, h('span', {}, 'Tiền cọc'), h('b', {}, fmtVnd(b.depositVnd)), h('div', { class: 'small muted' }, DEPOSIT_STATUS[b.depositStatus])),
+          b.status === 'won' && b.depositStatus === 'held'
+            ? h('div', {}, h('span', {}, 'Còn phải thu (đã trừ cọc)'), h('b', { class: 'price' }, fmtVnd(Math.max(0, b.estimate.totalVnd - b.depositVnd))))
+            : null),
+        over ? h('div', { class: 'warn-text' }, '⚠ Giá trên Yahoo đã vượt giá tối đa của khách.') : null,
+        b.customerNote ? h('div', { class: 'order-note' }, 'Khách ghi chú: ', b.customerNote) : null,
+        b.adminNote ? h('div', { class: 'order-note' }, 'Ghi chú của bạn: ', b.adminNote) : null,
+        h('div', { class: 'order-actions' }, bidActions(b))));
+  });
+  const totalPages = Math.max(1, Math.ceil(data.total / data.pageSize));
+
+  show('bids',
+    h('div', { class: 'row', style: 'justify-content:space-between;margin-bottom:12px' },
+      h('h1', { style: 'margin:0' }, 'Đơn đặt giá'),
+      h('button', { class: 'btn btn-sm', type: 'button', onclick: renderBids }, '↻ Làm mới')),
+    seg,
+    h('div', { class: 'toolbar' }, search),
+    h('p', { class: 'muted small' }, `${fmtNum(data.total)} đơn · giá hiện tại lấy từ Yahoo (cập nhật mỗi 5 phút)`),
+    cards.length ? h('div', { class: 'order-list' }, cards) : h('div', { class: 'empty panel' }, 'Không có đơn nào.'),
+    totalPages > 1
+      ? h('nav', { class: 'pager' },
+          bidFilter.page > 1 ? h('button', { class: 'btn', type: 'button', onclick: () => { bidFilter.page--; renderBids(); } }, '‹ Trước') : null,
+          h('span', { class: 'muted' }, `Trang ${bidFilter.page} / ${totalPages}`),
+          bidFilter.page < totalPages ? h('button', { class: 'btn', type: 'button', onclick: () => { bidFilter.page++; renderBids(); } }, 'Sau ›') : null)
+      : null);
 }
 
 // ---- Khởi động ------------------------------------------------------------------------

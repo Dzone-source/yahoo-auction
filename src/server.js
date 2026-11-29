@@ -10,12 +10,13 @@ import { translateMany, providerOrder } from './translate.js';
 import { initDb, getSettings, query } from './db.js';
 import { authRouter, loadUser, csrfGuard, ensureAdminFromEnv, publicUser, HttpError } from './auth.js';
 import { adminRouter } from './admin.js';
+import { getItemCached } from './items.js';
+import { bidsRouter, adminBidsRouter } from './bids.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
 
 const searchCache = new TTLCache({ ttlMs: 2 * 60 * 1000, max: 300 });
-const itemCache = new TTLCache({ ttlMs: 5 * 60 * 1000, max: 500 });
 
 const IMAGE_HOSTS = /(^|\.)(yimg\.jp|yahoo\.co\.jp|yahoo\.net)$/i;
 const MAX_TRANSLATE_CHARS = 30000;
@@ -57,6 +58,8 @@ export function createApp() {
   app.use(loadUser);
   app.use('/api/auth', authRouter());
   app.use('/api/admin', adminRouter());
+  app.use('/api/bids', bidsRouter());
+  app.use('/api/admin', adminBidsRouter());
 
   app.get('/api/config', async (req, res, next) => {
     try {
@@ -66,6 +69,11 @@ export function createApp() {
         jpyToVndUpdatedAt: s.jpyToVndUpdatedAt,
         allowRegistration: s.allowRegistration,
         requireLogin: s.requireLogin,
+        bidsEnabled: s.bidsEnabled,
+        bidDepositVnd: s.bidDepositVnd,
+        bidMinBalanceVnd: s.bidMinBalanceVnd,
+        bidFeePercent: s.bidFeePercent,
+        bidFeeFixedVnd: s.bidFeeFixedVnd,
         translateProviders: providerOrder().map((p) => p.name),
         user: publicUser(req.user),
       });
@@ -149,7 +157,7 @@ export function createApp() {
     try {
       const id = yahoo.parseAuctionId(req.params.id);
       if (!id) return res.status(400).json({ error: 'Mã sản phẩm không hợp lệ.' });
-      const item = structuredClone(await itemCache.wrap(id, () => yahoo.getItem(id)));
+      const item = structuredClone(await getItemCached(id));
       item.vi = null;
       item.translation = null;
 
@@ -259,7 +267,7 @@ export function createApp() {
     res.setHeader('Cache-Control', 'no-cache');
     res.type('html').send(versionedHtml(name));
   };
-  app.get(['/', '/search', '/item/:id', '/login', '/register', '/account'], sendPage('index.html'));
+  app.get(['/', '/search', '/item/:id', '/login', '/register', '/account', '/orders'], sendPage('index.html'));
   app.get(['/admin', '/admin/*'], sendPage('admin.html'));
 
   app.use('/api', (_req, res) => res.status(404).json({ error: 'Không tìm thấy API.' }));

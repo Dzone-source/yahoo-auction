@@ -17,6 +17,9 @@ sản phẩm và tự động dịch tiêu đề, mô tả, danh mục sang ti�
 - Proxy ảnh (`/img`) chỉ cho phép máy chủ ảnh của Yahoo, dùng khi trình duyệt không tải được ảnh trực tiếp.
 - Bộ nhớ đệm trong RAM (trang Yahoo 2–5 phút, bản dịch 24 giờ), danh sách "Đã xem gần đây".
 - **Tài khoản người dùng**: đăng ký, đăng nhập, đổi tên và mật khẩu (`/register`, `/login`, `/account`).
+- **Đặt giá hộ & ví tiền cọc**: khách nạp tiền vào ví (quản trị viên xác nhận), gửi giá tối đa cho một sản phẩm;
+  mỗi đơn giữ cọc (mặc định 200.000 ₫). Quản trị viên đặt giá trên Yahoo bằng tài khoản của mình và cập nhật kết
+  quả: không thắng thì hoàn cọc, thắng mà khách không thanh toán thì mất cọc. Khách theo dõi ở `/orders`.
 - **Trang quản trị `/admin`**:
   - **Tỷ giá Yên → VNĐ**: cập nhật cho toàn website, xem trước số tiền quy đổi, lịch sử thay đổi (ai đổi, lúc nào).
   - **Người dùng**: tìm kiếm, lọc, thêm, sửa tên/email, cấp hoặc gỡ quyền quản trị, khóa/mở khóa (khóa là đăng xuất
@@ -277,6 +280,28 @@ Ngoài ra có thể dùng `DEEPL_API_KEY` (DeepL, kiểm tra trước xem gói c
 5. Mục **Người dùng**: quản lý tài khoản. Muốn thêm quản trị viên khác: **Sửa** người đó → Vai trò = Quản trị viên.
 6. Mục **Cài đặt**: tắt "Cho phép đăng ký" nếu chỉ muốn tự tạo tài khoản; bật "Yêu cầu đăng nhập để xem" nếu website
    chỉ dành cho thành viên.
+
+#### Quy trình đặt giá hộ
+
+Website **không** tự đăng nhập hay tự đặt giá trên Yahoo (điều khoản của Yahoo cấm truy cập tự động; tài khoản
+có thể bị khóa giữa chừng). Bạn đặt giá bằng tài khoản Yahoo của mình, dùng chức năng **đặt giá tự động (自動入札)**
+có sẵn của Yahoo: nhập giá tối đa của khách, Yahoo tự nâng giá dần đến khi kết thúc.
+
+1. **Cài đặt** (mục Cài đặt → Đặt giá hộ & tiền cọc): tiền cọc mỗi đơn, số dư tối thiểu (mặc định đều 200.000 ₫),
+   phí đặt hộ (% và/hoặc số tiền cố định), hướng dẫn nạp tiền (số tài khoản ngân hàng) hiện cho khách.
+2. **Nạp tiền cho khách**: khách chuyển khoản theo hướng dẫn → mục **Người dùng** → **Ví** → Nạp tiền (+). Trừ tiền
+   dùng cùng hộp thoại (−). Mọi thay đổi đều ghi lịch sử, khách xem được trong Tài khoản → Ví tiền cọc.
+3. **Khách đặt giá** trên trang sản phẩm: nhập giá tối đa (¥), xem ước tính tiền hàng + phí. Cần số dư ≥ mức tối
+   thiểu; hệ thống giữ tiền cọc ngay. Khách có thể nâng giá, hoặc hủy khi đơn còn "Chờ đặt giá" (hoàn cọc).
+4. **Xử lý đơn** (mục **Đơn đặt giá**, sắp theo thời gian sắp kết thúc, kèm giá hiện tại trên Yahoo):
+
+   | Trạng thái | Việc cần làm | Nút |
+   | --- | --- | --- |
+   | Chờ đặt giá | Bấm "Mở Yahoo để đặt giá", đặt giá tối đa của khách trên Yahoo | **✓ Đã đặt giá trên Yahoo** hoặc **Từ chối** (hoàn cọc) |
+   | Đã đặt trên Yahoo | Chờ phiên kết thúc | **🏆 Thắng** (nhập giá thắng) / **Không thắng** (hoàn cọc) |
+   | Thắng – chờ thanh toán | Thu tiền khách (tổng – cọc) | **Đã thanh toán – Hoàn tất** (trừ cọc vào tiền hàng hoặc hoàn cọc về ví) / **Không thanh toán – Mất cọc** |
+
+   Nếu khách nâng giá sau khi bạn đã đặt, đơn quay về "Chờ đặt giá" để bạn cập nhật giá mới trên Yahoo.
 
 **Quên mật khẩu quản trị?** Đặt lại bằng dòng lệnh trên VPS:
 
@@ -574,6 +599,8 @@ src/server.js     Express: API /api/search, /api/item/:id, /api/translate, proxy
 src/db.js         Kết nối MariaDB (mysql2), tự tạo bảng, đọc/ghi cài đặt
 src/auth.js       Đăng ký, đăng nhập, phiên cookie, phân quyền, chống CSRF, giới hạn số lần thử
 src/admin.js      API quản trị /api/admin/*: thống kê, tỷ giá, người dùng, cài đặt
+src/bids.js       Đơn đặt giá hộ, ví tiền cọc (giữ/hoàn/mất cọc), hàng đợi quản trị
+src/items.js      Bộ nhớ đệm sản phẩm Yahoo dùng chung
 src/cli.js        Lệnh quản trị: create-admin, reset-password, unlock, list-admins
 src/yahoo.js      Tải trang Yahoo, đọc JSON __NEXT_DATA__, chuẩn hóa dữ liệu, làm sạch HTML mô tả
 src/translate.js  Dịch nhiều nhà cung cấp, gộp yêu cầu, chia nhỏ văn bản dài, bộ nhớ đệm

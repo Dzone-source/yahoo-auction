@@ -8,6 +8,12 @@ const DEFAULT_SETTINGS = {
   jpy_vnd_rate: String(Number(process.env.JPY_VND_RATE) || 170),
   allow_registration: '1',
   require_login: '0',
+  bids_enabled: '1',
+  bid_deposit_vnd: '200000',
+  bid_min_balance_vnd: '200000',
+  bid_fee_percent: '0',
+  bid_fee_fixed_vnd: '0',
+  topup_instructions: '',
 };
 
 let pool = null;
@@ -54,7 +60,7 @@ const SCHEMA = [
    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
   `CREATE TABLE IF NOT EXISTS settings (
      skey       VARCHAR(64) NOT NULL PRIMARY KEY,
-     value      VARCHAR(255) NOT NULL,
+     value      TEXT NOT NULL,
      updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
      updated_by INT UNSIGNED NULL,
      CONSTRAINT fk_settings_user FOREIGN KEY (updated_by) REFERENCES users(id) ON DELETE SET NULL
@@ -67,7 +73,68 @@ const SCHEMA = [
      KEY idx_rate_history_changed (changed_at),
      CONSTRAINT fk_rate_history_user FOREIGN KEY (changed_by) REFERENCES users(id) ON DELETE SET NULL
    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+  `CREATE TABLE IF NOT EXISTS bid_requests (
+     id              INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+     user_id         INT UNSIGNED NOT NULL,
+     auction_id      VARCHAR(20)  NOT NULL,
+     title           VARCHAR(500) NOT NULL,
+     title_vi        VARCHAR(500) NULL,
+     image_url       VARCHAR(1000) NULL,
+     end_time        DATETIME NULL,
+     price_at_request_jpy INT UNSIGNED NULL,
+     max_bid_jpy     INT UNSIGNED NOT NULL,
+     final_price_jpy INT UNSIGNED NULL,
+     rate_vnd        DECIMAL(12,4) NOT NULL,
+     fee_percent     DECIMAL(6,3) NOT NULL DEFAULT 0,
+     fee_fixed_vnd   BIGINT NOT NULL DEFAULT 0,
+     deposit_vnd     BIGINT NOT NULL,
+     deposit_status  ENUM('held','refunded','captured','forfeited') NOT NULL DEFAULT 'held',
+     status          ENUM('pending','placed','won','lost','rejected','cancelled','completed','forfeited') NOT NULL DEFAULT 'pending',
+     customer_note   VARCHAR(500) NULL,
+     admin_note      VARCHAR(500) NULL,
+     created_at      DATETIME NOT NULL,
+     updated_at      DATETIME NOT NULL,
+     updated_by      INT UNSIGNED NULL,
+     KEY idx_bids_user (user_id, created_at),
+     KEY idx_bids_status (status, end_time),
+     KEY idx_bids_auction (auction_id),
+     CONSTRAINT fk_bids_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+     CONSTRAINT fk_bids_updated_by FOREIGN KEY (updated_by) REFERENCES users(id) ON DELETE SET NULL
+   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+  `CREATE TABLE IF NOT EXISTS wallet_transactions (
+     id            INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+     user_id       INT UNSIGNED NOT NULL,
+     amount_vnd    BIGINT NOT NULL,
+     balance_after BIGINT NOT NULL,
+     type          ENUM('topup','adjust','deposit_hold','deposit_refund') NOT NULL,
+     bid_id        INT UNSIGNED NULL,
+     note          VARCHAR(255) NULL,
+     created_at    DATETIME NOT NULL,
+     created_by    INT UNSIGNED NULL,
+     KEY idx_wallet_user (user_id, id),
+     CONSTRAINT fk_wallet_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+     CONSTRAINT fk_wallet_bid FOREIGN KEY (bid_id) REFERENCES bid_requests(id) ON DELETE SET NULL,
+     CONSTRAINT fk_wallet_created_by FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL
+   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
 ];
+
+// Nâng cấp cấu trúc cho database đã tạo từ phiên bản cũ (chạy được trên cả MariaDB và MySQL).
+async function migrate(p) {
+  const [[{ db }]] = await p.query('SELECT DATABASE() AS db');
+  const column = async (table, col) => {
+    const [rows] = await p.query(
+      'SELECT DATA_TYPE AS t FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? AND COLUMN_NAME = ?',
+      [db, table, col],
+    );
+    return rows[0]?.t ?? null;
+  };
+  if (!(await column('users', 'balance_vnd'))) {
+    await p.query('ALTER TABLE users ADD COLUMN balance_vnd BIGINT NOT NULL DEFAULT 0 AFTER status');
+  }
+  if ((await column('settings', 'value')) === 'varchar') {
+    await p.query('ALTER TABLE settings MODIFY value TEXT NOT NULL');
+  }
+}
 
 /**
  * Mở kết nối và tạo bảng. Thử lại nhiều lần vì container MariaDB có thể khởi động chậm hơn ứng dụng.
@@ -91,6 +158,7 @@ export async function initDb({ retries = 30, delayMs = 2000, url } = {}) {
     }
   }
   for (const sql of SCHEMA) await p.query(sql);
+  await migrate(p);
   for (const [k, v] of Object.entries(DEFAULT_SETTINGS)) {
     await p.query('INSERT IGNORE INTO settings (skey, value) VALUES (?, ?)', [k, v]);
   }
@@ -108,6 +176,29 @@ export async function closeDb() {
   if (pool) await pool.end();
   pool = null;
   settingsCache = null;
+}
+
+/**
+ * Chạy fn(conn) trong một giao dịch: lỗi thì rollback toàn bộ.
+ * conn.q(sql, params) trả về mảng bản ghi; conn.one(sql, params) trả về bản ghi đầu.
+ */
+export async function withTransaction(fn) {
+  const conn = await getPool().getConnection();
+  const wrapped = {
+    q: async (sql, params = []) => (await conn.execute(sql, params))[0],
+    one: async (sql, params = []) => (await conn.execute(sql, params))[0][0] ?? null,
+  };
+  try {
+    await conn.beginTransaction();
+    const result = await fn(wrapped);
+    await conn.commit();
+    return result;
+  } catch (err) {
+    await conn.rollback().catch(() => {});
+    throw err;
+  } finally {
+    conn.release();
+  }
 }
 
 /** Trả về mảng bản ghi. */
@@ -137,6 +228,12 @@ export async function getSettings() {
     jpyToVndUpdatedAt: rateRow?.updated_at ? new Date(rateRow.updated_at).toISOString() : null,
     allowRegistration: map.allow_registration !== '0',
     requireLogin: map.require_login === '1',
+    bidsEnabled: map.bids_enabled !== '0',
+    bidDepositVnd: Number(map.bid_deposit_vnd ?? DEFAULT_SETTINGS.bid_deposit_vnd),
+    bidMinBalanceVnd: Number(map.bid_min_balance_vnd ?? DEFAULT_SETTINGS.bid_min_balance_vnd),
+    bidFeePercent: Number(map.bid_fee_percent ?? 0),
+    bidFeeFixedVnd: Number(map.bid_fee_fixed_vnd ?? 0),
+    topupInstructions: map.topup_instructions ?? '',
   };
   settingsCache = { value, expires: Date.now() + SETTINGS_TTL_MS };
   return value;

@@ -199,6 +199,7 @@ function route() {
   if (pathname === '/login') return renderLogin(new URLSearchParams(search));
   if (pathname === '/register') return renderRegister(new URLSearchParams(search));
   if (pathname === '/account') return renderAccount();
+  if (pathname === '/orders') return renderOrders();
   if (serverConfig.requireLogin && !currentUser) {
     return navigate(`/login?next=${encodeURIComponent(pathname + search)}`, { replace: true });
   }
@@ -617,7 +618,8 @@ async function renderItem(id) {
     : null;
 
   const mainLabel = isBuyNowOnly ? 'Giá mua ngay' : closed ? 'Giá cuối' : 'Giá hiện tại';
-  const bidLabel = closed ? 'Xem trên Yahoo ↗' : isBuyNowOnly ? 'Mua trên Yahoo ↗' : 'Đấu giá trên Yahoo ↗';
+  const bidBox = h('div', { class: 'bid-box', id: 'bid-box' });
+  renderBidBox(bidBox, item);
 
   const buybox = h('div', { class: 'buybox' },
     h('div', { class: 'item-head' },
@@ -650,12 +652,12 @@ async function renderItem(id) {
           : h('div', {}, h('div', { class: 'k' }, 'Lượt đấu giá'), h('div', { class: 'v' }, item.bids, h('small', {}, ` (${item.bidders} người)`))),
         h('div', {}, h('div', { class: 'k' }, 'Thời gian còn lại'), h('div', { class: 'v' }, makeCountdown()))),
       h('div', { class: 'bb-actions' },
-        h('a', { class: 'btn btn-bid btn-lg btn-block', href: item.url, target: '_blank', rel: 'noopener' }, bidLabel),
-        hasBuyNow && !closed ? h('a', { class: 'btn btn-buy btn-lg btn-block', href: item.url, target: '_blank', rel: 'noopener' }, `Mua ngay ${yen(item.buyNowPrice)} ↗`) : null,
+        bidBox,
         h('div', { class: 'row' },
-          h('a', { class: 'btn btn-sm', href: translatedPageLink(item.id), target: '_blank', rel: 'noopener' }, 'Trang gốc (Google dịch)'),
+          h('a', { class: 'btn btn-sm', href: item.url, target: '_blank', rel: 'noopener' }, 'Xem trên Yahoo ↗'),
           h('button', { class: 'btn btn-sm', type: 'button', onclick: (e) => copyText(item.url, e.currentTarget) }, 'Sao chép link')),
-        h('p', { class: 'bb-note' }, 'Đấu giá và thanh toán thực hiện trên Yahoo! Auctions hoặc qua dịch vụ mua hộ. Kết thúc: ', formatDate(item.endTime), '.'))),
+        h('p', { class: 'bb-note' }, 'Kết thúc: ', formatDate(item.endTime), '. ',
+          h('a', { href: translatedPageLink(item.id), target: '_blank', rel: 'noopener' }, 'Trang gốc dịch bởi Google ↗')))),
     h('div', { class: 'panel seller-card' },
       h('h3', {}, 'Người bán'),
       h('div', { class: 'seller-name' },
@@ -670,7 +672,9 @@ async function renderItem(id) {
     h('div', { class: 'mb-price' },
       h('div', { class: 'small muted' }, mainLabel, ' · ', makeCountdown()),
       h('span', { class: 'price' }, yen(item.price)), ' ', h('span', { class: 'vnd' }, vnd(item.price))),
-    h('a', { class: 'btn btn-bid', href: item.url, target: '_blank', rel: 'noopener' }, closed ? 'Xem trên Yahoo' : isBuyNowOnly ? 'Mua trên Yahoo' : 'Đấu giá trên Yahoo'));
+    serverConfig.bidsEnabled && !closed
+      ? h('button', { class: 'btn btn-bid', type: 'button', onclick: () => bidBox.scrollIntoView({ behavior: 'smooth', block: 'center' }) }, 'Đặt giá')
+      : h('a', { class: 'btn btn-bid', href: item.url, target: '_blank', rel: 'noopener' }, 'Xem trên Yahoo'));
   document.body.classList.add('has-mobile-bar');
 
   setChildren(app,
@@ -725,6 +729,313 @@ function gallery(images, allImages) {
         h('button', { class: 'btn btn-sm', type: 'button', onclick: () => openLightbox(allImages, index) }, `🔍 Xem ảnh lớn (${allImages.length})`),
         h('a', { class: 'btn btn-sm', href: proxied(images[0].url), target: '_blank', rel: 'noopener', onclick: (e) => { e.currentTarget.href = proxied(images[index].url); } }, 'Mở ảnh gốc ↗'))),
     h('div', { class: 'swipe' }, h('div', { style: 'position:relative' }, track, swipeCount), images.length > 1 ? h('div', { class: 'swipe-dots' }, dots) : null));
+}
+
+// ---- Đặt giá hộ, đơn, ví -----------------------------------------------------------
+const fmtVnd = (n) => `${Math.round(Number(n) || 0).toLocaleString('vi-VN')} ₫`;
+const BID_STATUS = {
+  pending: ['Chờ đặt giá', 'badge-store'],
+  placed: ['Đã đặt giá trên Yahoo', 'badge-buy'],
+  won: ['Thắng – chờ thanh toán', 'badge-ship'],
+  lost: ['Không thắng', 'badge-closed'],
+  rejected: ['Bị từ chối', 'badge-closed'],
+  cancelled: ['Đã hủy', 'badge-closed'],
+  completed: ['Hoàn tất', 'badge-ship'],
+  forfeited: ['Mất cọc (không thanh toán)', 'badge-lost'],
+};
+const DEPOSIT_STATUS = {
+  held: 'Đang giữ cọc',
+  refunded: 'Đã hoàn cọc',
+  captured: 'Cọc đã trừ vào thanh toán',
+  forfeited: 'Mất cọc',
+};
+const TX_TYPE = { topup: 'Nạp tiền', adjust: 'Điều chỉnh', deposit_hold: 'Giữ cọc', deposit_refund: 'Hoàn cọc' };
+const statusBadge = (st) => h('span', { class: `badge ${BID_STATUS[st]?.[1] || ''}` }, BID_STATUS[st]?.[0] || st);
+const OPEN_BID = ['pending', 'placed'];
+
+function estimateLocal(jpy, st) {
+  const goodsVnd = Math.round(jpy * st.rateVnd);
+  const feeVnd = Math.round((goodsVnd * st.feePercent) / 100) + st.feeFixedVnd;
+  return { goodsVnd, feeVnd, totalVnd: goodsVnd + feeVnd };
+}
+
+let toastEl = null;
+let toastTimer = null;
+function toast(msg, isError = false) {
+  if (!toastEl) {
+    toastEl = h('div', { class: 'site-toast', role: 'status', 'aria-live': 'polite' });
+    document.body.append(toastEl);
+  }
+  toastEl.textContent = msg;
+  toastEl.className = `site-toast show${isError ? ' error' : ''}`;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toastEl.classList.remove('show'), isError ? 5000 : 2800);
+}
+
+function setBalance(v) {
+  if (currentUser && v !== undefined) {
+    currentUser.balanceVnd = v;
+    renderUserMenu();
+  }
+}
+
+const feeText = (st) => [st.feePercent ? `${st.feePercent}%` : null, st.feeFixedVnd ? fmtVnd(st.feeFixedVnd) : null].filter(Boolean).join(' + ') || 'miễn phí';
+const estRow = (label, value, strong) => h('div', { class: `est-row${strong ? ' strong' : ''}` }, h('span', {}, label), h('span', {}, value));
+
+// Khung "Đặt giá qua Đấu Giá Nhật" trên trang sản phẩm.
+async function renderBidBox(box, item) {
+  const closed = item.status && item.status !== 'open';
+  if (!serverConfig.bidsEnabled) {
+    setChildren(box, h('a', { class: 'btn btn-bid btn-lg btn-block', href: item.url, target: '_blank', rel: 'noopener' }, closed ? 'Xem trên Yahoo ↗' : 'Đấu giá trên Yahoo ↗'));
+    return;
+  }
+  const tooLate = closed || new Date(item.endTime).getTime() - Date.now() < 5 * 60 * 1000;
+  const head = h('div', { class: 'bid-head' }, h('strong', {}, 'Đặt giá qua Đấu Giá Nhật'));
+  const need = Math.max(serverConfig.bidMinBalanceVnd, serverConfig.bidDepositVnd);
+  const lateNotice = h('div', { class: 'notice' }, closed ? 'Phiên đấu giá đã kết thúc.' : 'Phiên còn dưới 5 phút, không kịp đặt giá hộ.');
+
+  if (!currentUser) {
+    setChildren(box, head,
+      h('p', { class: 'bid-hint' }, `Cần số dư tối thiểu ${fmtVnd(need)}. Mỗi đơn giữ cọc ${fmtVnd(serverConfig.bidDepositVnd)}, hoàn lại nếu không thắng.`),
+      tooLate ? lateNotice : h('a', { class: 'btn btn-bid btn-lg btn-block', href: `/login?next=${encodeURIComponent(location.pathname)}`, 'data-link': true }, 'Đăng nhập để đặt giá'));
+    return;
+  }
+
+  setChildren(box, head, h('div', { class: 'skeleton loading-line' }), h('div', { class: 'skeleton', style: 'height:44px' }));
+  let data;
+  try {
+    data = await api(`/api/bids?auctionId=${encodeURIComponent(item.id)}&live=0`);
+  } catch (err) {
+    setChildren(box, head, h('div', { class: 'form-error' }, err.message));
+    return;
+  }
+  const st = data.settings;
+  setBalance(data.balanceVnd);
+  const minBid = item.bids > 0 ? item.price + 1 : item.price;
+  const open = data.bids.find((b) => OPEN_BID.includes(b.status));
+
+  if (open) {
+    const raiseIn = h('input', { type: 'number', min: Math.max(open.maxBidJpy + 1, minBid), step: 1, inputmode: 'numeric', required: true, placeholder: `Trên ${yen(open.maxBidJpy)}` });
+    const err = h('div', { class: 'form-error', hidden: true });
+    const raiseForm = h('form', { class: 'bid-raise', onsubmit: async (e) => {
+      e.preventDefault();
+      err.hidden = true;
+      try {
+        await api(`/api/bids/${open.id}`, { method: 'PATCH', json: { maxBidJpy: Number(raiseIn.value) } });
+        toast('Đã nâng giá tối đa. Chúng tôi sẽ cập nhật trên Yahoo.');
+        renderBidBox(box, item);
+      } catch (ex) {
+        err.textContent = ex.message;
+        err.hidden = false;
+      }
+    } }, raiseIn, h('button', { class: 'btn', type: 'submit' }, 'Nâng giá'));
+    setChildren(box, head,
+      h('div', { class: 'bid-current' },
+        h('div', {}, `Đơn #${open.id} `, statusBadge(open.status)),
+        h('div', {}, 'Giá tối đa của bạn: ', h('b', {}, yen(open.maxBidJpy)), h('span', { class: 'vnd' }, ` · tổng ước tính ${fmtVnd(open.estimate.totalVnd)}`)),
+        h('div', { class: 'small muted' }, `Cọc ${fmtVnd(open.depositVnd)}: ${DEPOSIT_STATUS[open.depositStatus]}`),
+        item.price > open.maxBidJpy ? h('div', { class: 'warn-text' }, 'Giá hiện tại đã vượt giá tối đa của bạn. Nâng giá nếu muốn tiếp tục.') : null),
+      tooLate ? lateNotice : [err, raiseForm],
+      h('div', { class: 'bid-links' },
+        open.status === 'pending'
+          ? h('button', { class: 'link-btn', type: 'button', onclick: async () => {
+              if (!confirm(`Hủy đơn #${open.id}? Tiền cọc ${fmtVnd(open.depositVnd)} sẽ được hoàn về tài khoản.`)) return;
+              try {
+                const r = await api(`/api/bids/${open.id}/cancel`, { method: 'POST', json: {} });
+                setBalance(r.balanceVnd);
+                toast('Đã hủy đơn và hoàn cọc.');
+                renderBidBox(box, item);
+              } catch (ex) {
+                toast(ex.message, true);
+              }
+            } }, 'Hủy đơn')
+          : null,
+        h('a', { href: '/orders', 'data-link': true }, 'Xem tất cả đơn ›')));
+    return;
+  }
+
+  const won = data.bids.find((b) => ['won', 'completed'].includes(b.status));
+  const wonNotice = won
+    ? h('div', { class: 'notice' }, `Bạn đã thắng sản phẩm này (đơn #${won.id}, giá ${yen(won.finalPriceJpy)}). `, h('a', { href: '/orders', 'data-link': true }, 'Xem đơn'))
+    : null;
+  if (tooLate) {
+    setChildren(box, head, wonNotice, lateNotice);
+    return;
+  }
+
+  const enough = data.balanceVnd >= need;
+  const input = h('input', { type: 'number', min: minBid, step: 1, inputmode: 'numeric', required: true, placeholder: `Từ ${yen(minBid)}`, 'aria-label': 'Giá tối đa (¥)' });
+  const noteIn = h('input', { type: 'text', maxlength: 500, placeholder: 'Ghi chú cho chúng tôi (không bắt buộc)', 'aria-label': 'Ghi chú' });
+  const est = h('div', { class: 'bid-est' });
+  const update = () => {
+    const v = Number(input.value) >= minBid ? Number(input.value) : minBid;
+    const e = estimateLocal(v, st);
+    setChildren(est,
+      estRow(`Tiền hàng (${yen(v)} × ${st.rateVnd.toLocaleString('vi-VN')})`, fmtVnd(e.goodsVnd)),
+      estRow(`Phí đặt hộ (${feeText(st)})`, fmtVnd(e.feeVnd)),
+      estRow('Tổng tối đa (chưa gồm ship)', fmtVnd(e.totalVnd), true),
+      estRow('Tiền cọc giữ lại ngay', fmtVnd(st.depositVnd)));
+  };
+  input.addEventListener('input', update);
+  update();
+  const err = h('div', { class: 'form-error', hidden: true });
+  const submit = h('button', { class: 'btn btn-bid btn-lg btn-block', type: 'submit', disabled: !enough }, 'Đặt giá');
+  const form = h('form', { onsubmit: async (e) => {
+    e.preventDefault();
+    err.hidden = true;
+    const v = Number(input.value);
+    if (!confirm(`Xác nhận đặt giá tối đa ${yen(v)}?\n\nTài khoản sẽ bị giữ ${fmtVnd(st.depositVnd)} tiền cọc:\n• Không thắng: hoàn lại cọc.\n• Thắng nhưng không thanh toán: mất cọc.`)) return;
+    submit.disabled = true;
+    try {
+      const r = await api('/api/bids', { method: 'POST', json: { auctionId: item.id, maxBidJpy: v, note: noteIn.value } });
+      setBalance(r.balanceVnd);
+      toast(`Đã gửi đơn #${r.bid.id}. Chúng tôi sẽ đặt giá trên Yahoo sớm nhất.`);
+      renderBidBox(box, item);
+    } catch (ex) {
+      err.textContent = ex.message;
+      err.hidden = false;
+      submit.disabled = !enough;
+    }
+  } },
+  h('label', { class: 'field' }, h('span', {}, 'Giá tối đa bạn chấp nhận (¥)'), input),
+  h('label', { class: 'field' }, noteIn),
+  est,
+  h('div', { class: 'bid-balance' },
+    'Số dư: ', h('b', {}, fmtVnd(data.balanceVnd)),
+    enough ? null : [' · ', h('span', { class: 'warn-text' }, `cần tối thiểu ${fmtVnd(need)}`), ' · ', h('a', { href: '/account#wallet', 'data-link': true }, 'Nạp tiền')]),
+  err,
+  submit,
+  h('p', { class: 'bb-note' },
+    `Chúng tôi đặt giá tối đa của bạn trên Yahoo; Yahoo tự nâng giá dần nên giá thắng thường thấp hơn giá tối đa. `,
+    `Giữ cọc ${fmtVnd(st.depositVnd)}/đơn: không thắng thì hoàn cọc, thắng mà không thanh toán thì mất cọc.`));
+  setChildren(box, head, wonNotice, form);
+}
+
+// Trang "Đơn đấu giá của tôi".
+let ordersFilter = 'all';
+async function renderOrders() {
+  document.title = 'Đơn đấu giá – Đấu Giá Nhật';
+  if (!currentUser) return navigate('/login?next=%2Forders', { replace: true });
+  setChildren(app, h('div', { class: 'orders' }, h('div', { class: 'skeleton loading-line', style: 'width:220px;height:24px' }),
+    Array.from({ length: 4 }, () => h('div', { class: 'skeleton', style: 'height:110px;margin-top:10px' }))));
+  let data;
+  try {
+    data = await api('/api/bids');
+  } catch (err) {
+    renderError(err.message, null, err.status);
+    return;
+  }
+  setBalance(data.balanceVnd);
+  const groups = {
+    all: ['Tất cả', () => true],
+    open: ['Đang xử lý', (b) => OPEN_BID.includes(b.status)],
+    won: ['Đã thắng', (b) => ['won', 'completed', 'forfeited'].includes(b.status)],
+    closed: ['Đã kết thúc', (b) => ['lost', 'rejected', 'cancelled'].includes(b.status)],
+  };
+  const list = h('div', { class: 'order-list' });
+  const tabs = Object.entries(groups).map(([key, [label, fn]]) =>
+    h('button', { type: 'button', 'aria-pressed': String(ordersFilter === key), onclick: () => {
+      ordersFilter = key;
+      tabs.forEach((t) => t.setAttribute('aria-pressed', String(t.dataset.k === key)));
+      draw();
+    }, 'data-k': key }, `${label} (${data.bids.filter(fn).length})`));
+  tabs.forEach((t, i) => (t.dataset.k = Object.keys(groups)[i]));
+
+  function draw() {
+    const items = data.bids.filter(groups[ordersFilter][1]);
+    setChildren(list, items.length ? items.map(orderCard) : h('div', { class: 'error-box' },
+      h('h2', {}, 'Chưa có đơn nào'), h('p', { class: 'muted' }, 'Mở một sản phẩm và bấm “Đặt giá” để tạo đơn.')));
+  }
+
+  function orderCard(b) {
+    const live = b.live;
+    const left = live ? timeLeftShort(live.endTime) : null;
+    const outbid = live && b.status === 'placed' && live.price > b.maxBidJpy;
+    return h('article', { class: 'order-card' },
+      h('a', { class: 'order-img', href: `/item/${b.auctionId}`, 'data-link': true }, b.image ? img(b.image) : null),
+      h('div', { class: 'order-body' },
+        h('div', { class: 'order-top' },
+          h('span', { class: 'small muted' }, `#${b.id} · ${new Date(b.createdAt).toLocaleString('vi-VN', { dateStyle: 'short', timeStyle: 'short' })}`),
+          statusBadge(b.status)),
+        h('a', { class: 'order-title', href: `/item/${b.auctionId}`, 'data-link': true, title: b.title }, b.titleVi || b.title),
+        h('div', { class: 'order-facts' },
+          h('div', {}, h('span', {}, 'Giá tối đa'), h('b', {}, yen(b.maxBidJpy))),
+          b.finalPriceJpy ? h('div', {}, h('span', {}, 'Giá thắng'), h('b', { class: 'price' }, yen(b.finalPriceJpy))) : null,
+          live ? h('div', {}, h('span', {}, 'Giá hiện tại'), h('b', { class: outbid ? 'price' : '' }, yen(live.price)), h('small', {}, ` · ${live.bids} lượt`)) : null,
+          left ? h('div', {}, h('span', {}, 'Còn lại'), h('b', { class: left.soon ? 'price' : '' }, left.text)) : null,
+          h('div', {}, h('span', {}, b.finalPriceJpy ? 'Tổng (chưa ship)' : 'Tổng tối đa (chưa ship)'), h('b', {}, fmtVnd(b.estimate.totalVnd))),
+          h('div', {}, h('span', {}, 'Tiền cọc'), h('b', {}, fmtVnd(b.depositVnd)), h('small', {}, ` · ${DEPOSIT_STATUS[b.depositStatus]}`)),
+          b.status === 'won' && b.depositStatus === 'held'
+            ? h('div', {}, h('span', {}, 'Còn phải trả (đã trừ cọc)'), h('b', { class: 'price' }, fmtVnd(Math.max(0, b.estimate.totalVnd - b.depositVnd))))
+            : null),
+        outbid ? h('div', { class: 'warn-text' }, 'Đang bị vượt giá. Nâng giá nếu muốn tiếp tục đấu.') : null,
+        b.status === 'won' ? h('div', { class: 'notice' }, 'Bạn đã thắng! Vui lòng thanh toán theo hướng dẫn của chúng tôi. Không thanh toán sẽ mất tiền cọc.') : null,
+        b.adminNote ? h('div', { class: 'order-note' }, 'Ghi chú từ chúng tôi: ', b.adminNote) : null,
+        h('div', { class: 'order-actions' },
+          OPEN_BID.includes(b.status) ? h('button', { class: 'btn btn-sm', type: 'button', onclick: async () => {
+            const v = prompt(`Giá tối đa mới (¥), cao hơn ${b.maxBidJpy.toLocaleString('ja-JP')}:`, String(b.maxBidJpy + 1000));
+            if (!v) return;
+            try {
+              await api(`/api/bids/${b.id}`, { method: 'PATCH', json: { maxBidJpy: Number(v.replace(/[^\d]/g, '')) } });
+              toast('Đã nâng giá.');
+              renderOrders();
+            } catch (ex) {
+              toast(ex.message, true);
+            }
+          } }, 'Nâng giá') : null,
+          b.status === 'pending' ? h('button', { class: 'btn btn-sm', type: 'button', onclick: async () => {
+            if (!confirm(`Hủy đơn #${b.id}? Tiền cọc sẽ được hoàn về tài khoản.`)) return;
+            try {
+              const r = await api(`/api/bids/${b.id}/cancel`, { method: 'POST', json: {} });
+              setBalance(r.balanceVnd);
+              toast('Đã hủy đơn và hoàn cọc.');
+              renderOrders();
+            } catch (ex) {
+              toast(ex.message, true);
+            }
+          } }, 'Hủy đơn') : null,
+          h('a', { class: 'btn btn-sm', href: `https://auctions.yahoo.co.jp/jp/auction/${b.auctionId}`, target: '_blank', rel: 'noopener' }, 'Yahoo ↗'))));
+  }
+
+  draw();
+  setChildren(app, h('div', { class: 'orders' },
+    h('div', { class: 'orders-head' },
+      h('h1', {}, 'Đơn đấu giá của tôi'),
+      h('div', { class: 'balance-chip' }, 'Số dư: ', h('b', {}, fmtVnd(data.balanceVnd)), ' · ', h('a', { href: '/account#wallet', 'data-link': true }, 'Nạp tiền / lịch sử'))),
+    h('div', { class: 'seg', role: 'group', 'aria-label': 'Lọc đơn' }, tabs),
+    list));
+}
+
+// Mục "Ví" trong trang tài khoản.
+function walletPanel() {
+  const body = h('div', {}, h('div', { class: 'skeleton loading-line' }));
+  const panel = h('section', { class: 'panel', id: 'wallet' }, h('h2', {}, 'Ví tiền cọc'), body);
+  api('/api/bids/wallet').then((w) => {
+    setBalance(w.balanceVnd);
+    const st = w.settings;
+    setChildren(body,
+      h('div', { class: 'wallet-balance' }, h('span', { class: 'muted' }, 'Số dư khả dụng'), h('strong', {}, fmtVnd(w.balanceVnd))),
+      h('p', { class: 'small muted' },
+        `Mỗi đơn đặt giá giữ ${fmtVnd(st.depositVnd)} tiền cọc (cần số dư tối thiểu ${fmtVnd(Math.max(st.minBalanceVnd, st.depositVnd))}). `,
+        'Không thắng: hoàn cọc. Thắng nhưng không thanh toán: mất cọc.'),
+      h('h3', { class: 'wallet-h3' }, 'Cách nạp tiền'),
+      st.topupInstructions
+        ? h('div', { class: 'topup' }, st.topupInstructions, h('div', { class: 'small muted', style: 'margin-top:6px' }, `Nội dung chuyển khoản nên ghi email: ${currentUser.email}`))
+        : h('p', { class: 'muted' }, 'Liên hệ quản trị viên để được hướng dẫn nạp tiền.'),
+      h('h3', { class: 'wallet-h3' }, 'Lịch sử giao dịch'),
+      w.transactions.length
+        ? h('div', { class: 'tx-wrap' }, h('table', { class: 'facts tx-table' },
+            h('thead', {}, h('tr', {}, ['Thời gian', 'Loại', 'Số tiền', 'Số dư sau', 'Ghi chú'].map((t) => h('th', {}, t)))),
+            h('tbody', {}, w.transactions.map((t) => h('tr', {},
+              h('td', { class: 'nowrap' }, new Date(t.createdAt).toLocaleString('vi-VN', { dateStyle: 'short', timeStyle: 'short' })),
+              h('td', {}, TX_TYPE[t.type] || t.type),
+              h('td', { class: `nowrap ${t.amountVnd < 0 ? 'neg' : 'pos'}` }, `${t.amountVnd > 0 ? '+' : ''}${fmtVnd(t.amountVnd)}`),
+              h('td', { class: 'nowrap' }, fmtVnd(t.balanceAfter)),
+              h('td', {}, t.note || ''))))))
+        : h('p', { class: 'muted' }, 'Chưa có giao dịch.'));
+    if (location.hash === '#wallet') panel.scrollIntoView({ block: 'start' });
+  }).catch((err) => setChildren(body, h('div', { class: 'form-error' }, err.message)));
+  return panel;
 }
 
 // ---- Xem ảnh toàn màn hình ---------------------------------------------------
@@ -836,9 +1147,12 @@ function renderUserMenu() {
   if (currentUser) {
     setChildren(userMenu,
       h('span', {}, 'Xin chào, ', h('a', { class: 'user-name', href: '/account', 'data-link': true, title: currentUser.email }, currentUser.name)),
+      h('a', { href: '/account#wallet', 'data-link': true, title: 'Số dư ví' }, `Số dư: ${fmtVnd(currentUser.balanceVnd)}`),
+      h('a', { href: '/orders', 'data-link': true }, 'Đơn đấu giá'),
       currentUser.role === 'admin' ? h('a', { href: '/admin' }, 'Quản trị') : null,
       h('button', { class: 'link-btn', type: 'button', onclick: logout }, 'Đăng xuất'));
     setChildren(mobile,
+      h('a', { href: '/orders', 'data-link': true }, 'Đơn'),
       currentUser.role === 'admin' ? h('a', { href: '/admin' }, 'Quản trị') : null,
       h('a', { href: '/account', 'data-link': true, class: 'user-name', title: currentUser.email }, '👤 ', currentUser.name),
       gear);
@@ -1004,6 +1318,7 @@ function renderAccount() {
     h('h1', {}, 'Tài khoản của tôi'),
     h('p', { class: 'muted small' },
       `Vai trò: ${currentUser.role === 'admin' ? 'Quản trị viên' : 'Thành viên'} · Tham gia: ${new Date(currentUser.createdAt).toLocaleDateString('vi-VN')}`),
+    walletPanel(),
     h('section', { class: 'panel' }, h('h2', {}, 'Thông tin'), profile),
     h('section', { class: 'panel' }, h('h2', {}, 'Đổi mật khẩu'), pw)));
 }

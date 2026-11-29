@@ -1,0 +1,364 @@
+// Đơn đặt giá hộ (khách gửi giá tối đa, quản trị viên đặt giá trên Yahoo) và ví tiền cọc của khách.
+//
+// Quy tắc tiền cọc:
+//   - Khách chỉ tạo đơn được khi số dư >= mức tối thiểu và >= tiền cọc (đặt trong /admin).
+//   - Tạo đơn: giữ tiền cọc (trừ khỏi số dư, deposit_hold).
+//   - Đơn bị từ chối / không thắng / khách hủy: hoàn cọc về số dư (deposit_refund).
+//   - Thắng và khách đã thanh toán (completed): quản trị viên chọn trừ cọc vào tiền thanh toán (captured)
+//     hoặc hoàn cọc về số dư.
+//   - Thắng nhưng khách không thanh toán (forfeited): khách mất cọc, không hoàn.
+import express from 'express';
+import { query, one, withTransaction, getSettings } from './db.js';
+import { HttpError, requireUser, requireAdmin, publicUser } from './auth.js';
+import { parseAuctionId } from './yahoo.js';
+import { getItemCached, liveInfo } from './items.js';
+import { translateMany } from './translate.js';
+
+const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+const iso = (d) => (d ? new Date(d).toISOString() : null);
+const toMysqlDate = (d) => (d ? new Date(d).toISOString().slice(0, 19).replace('T', ' ') : null);
+
+export const STATUSES = ['pending', 'placed', 'won', 'lost', 'rejected', 'cancelled', 'completed', 'forfeited'];
+const OPEN_STATUSES = ['pending', 'placed'];
+const MIN_MINUTES_BEFORE_END = 5;
+const MAX_JPY = 100_000_000;
+const MAX_VND = 100_000_000_000;
+
+// Các bước chuyển trạng thái quản trị viên được phép làm.
+const ADMIN_TRANSITIONS = {
+  pending: ['placed', 'rejected'],
+  placed: ['won', 'lost', 'rejected'],
+  won: ['completed', 'forfeited', 'lost'],
+};
+
+export function estimate(jpy, rate, feePercent, feeFixedVnd) {
+  const goodsVnd = Math.round(Number(jpy) * Number(rate));
+  const feeVnd = Math.round((goodsVnd * Number(feePercent)) / 100) + Number(feeFixedVnd);
+  return { goodsVnd, feeVnd, totalVnd: goodsVnd + feeVnd };
+}
+
+function publicBid(r, live = null) {
+  const jpy = r.final_price_jpy ?? r.max_bid_jpy;
+  return {
+    id: r.id,
+    auctionId: r.auction_id,
+    title: r.title,
+    titleVi: r.title_vi,
+    image: r.image_url,
+    endTime: iso(r.end_time),
+    priceAtRequestJpy: r.price_at_request_jpy,
+    maxBidJpy: r.max_bid_jpy,
+    finalPriceJpy: r.final_price_jpy,
+    rateVnd: Number(r.rate_vnd),
+    feePercent: Number(r.fee_percent),
+    feeFixedVnd: Number(r.fee_fixed_vnd),
+    depositVnd: Number(r.deposit_vnd),
+    depositStatus: r.deposit_status,
+    status: r.status,
+    customerNote: r.customer_note,
+    adminNote: r.admin_note,
+    createdAt: iso(r.created_at),
+    updatedAt: iso(r.updated_at),
+    estimate: estimate(jpy, r.rate_vnd, r.fee_percent, r.fee_fixed_vnd),
+    live,
+    user: r.user_email ? { id: r.user_id, email: r.user_email, name: r.user_name } : undefined,
+  };
+}
+
+function parseJpy(v, label = 'Giá tối đa') {
+  const n = Number(v);
+  if (!Number.isInteger(n) || n <= 0 || n > MAX_JPY) throw new HttpError(400, `${label} phải là số nguyên yên (¥) hợp lệ.`);
+  return n;
+}
+
+/** Cộng/trừ số dư trong một giao dịch, ghi lịch sử. amount âm = trừ. Không cho số dư âm. */
+async function changeBalance(c, userId, amount, type, { bidId = null, note = null, by = null } = {}) {
+  const u = await c.one('SELECT balance_vnd FROM users WHERE id = ? FOR UPDATE', [userId]);
+  if (!u) throw new HttpError(404, 'Không tìm thấy người dùng.');
+  const after = Number(u.balance_vnd) + amount;
+  if (after < 0) throw new HttpError(400, 'Số dư không đủ.');
+  if (amount === 0) return after;
+  await c.q('UPDATE users SET balance_vnd = ? WHERE id = ?', [after, userId]);
+  await c.q(
+    `INSERT INTO wallet_transactions (user_id, amount_vnd, balance_after, type, bid_id, note, created_at, created_by)
+     VALUES (?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(), ?)`,
+    [userId, amount, after, type, bidId, note, by],
+  );
+  return after;
+}
+
+async function refundDeposit(c, bid, by, reason) {
+  if (bid.deposit_status !== 'held') return;
+  await changeBalance(c, bid.user_id, Number(bid.deposit_vnd), 'deposit_refund', {
+    bidId: bid.id, note: `Hoàn cọc đơn #${bid.id}${reason ? ` (${reason})` : ''}`, by,
+  });
+  await c.q("UPDATE bid_requests SET deposit_status = 'refunded' WHERE id = ?", [bid.id]);
+}
+
+function publicTx(t) {
+  return {
+    id: t.id,
+    amountVnd: Number(t.amount_vnd),
+    balanceAfter: Number(t.balance_after),
+    type: t.type,
+    bidId: t.bid_id,
+    note: t.note,
+    createdAt: iso(t.created_at),
+    createdBy: t.created_by_name || null,
+  };
+}
+
+async function walletOf(userId) {
+  const u = await one('SELECT balance_vnd FROM users WHERE id = ?', [userId]);
+  const txs = await query(
+    `SELECT t.*, u.name AS created_by_name FROM wallet_transactions t
+     LEFT JOIN users u ON u.id = t.created_by WHERE t.user_id = ? ORDER BY t.id DESC LIMIT 100`,
+    [userId],
+  );
+  return { balanceVnd: Number(u?.balance_vnd ?? 0), transactions: txs.map(publicTx) };
+}
+
+function bidSettings(s) {
+  return {
+    bidsEnabled: s.bidsEnabled,
+    depositVnd: s.bidDepositVnd,
+    minBalanceVnd: s.bidMinBalanceVnd,
+    feePercent: s.bidFeePercent,
+    feeFixedVnd: s.bidFeeFixedVnd,
+    rateVnd: s.jpyToVnd,
+    topupInstructions: s.topupInstructions,
+  };
+}
+
+/** Kiểm tra phiên đấu giá còn nhận giá và giá tối đa hợp lệ; trả về sản phẩm (đã tải mới). */
+async function checkAuction(auctionId, maxBid) {
+  const item = await getItemCached(auctionId, { fresh: true });
+  if (item.status && item.status !== 'open') throw new HttpError(400, 'Phiên đấu giá này đã kết thúc.');
+  const endMs = new Date(item.endTime).getTime();
+  if (!Number.isFinite(endMs) || endMs - Date.now() < MIN_MINUTES_BEFORE_END * 60 * 1000) {
+    throw new HttpError(400, `Phiên đấu giá còn dưới ${MIN_MINUTES_BEFORE_END} phút, không kịp đặt giá hộ.`);
+  }
+  const minBid = item.bids > 0 ? item.price + 1 : item.price;
+  if (maxBid < minBid) {
+    throw new HttpError(400, `Giá tối đa phải từ ${minBid.toLocaleString('ja-JP')} ¥ trở lên (giá hiện tại ${item.price.toLocaleString('ja-JP')} ¥).`);
+  }
+  return item;
+}
+
+// ---- API cho khách: /api/bids ---------------------------------------------------
+
+export function bidsRouter() {
+  const r = express.Router();
+  r.use(requireUser);
+
+  // Ví: số dư, lịch sử, hướng dẫn nạp tiền.
+  r.get('/wallet', wrap(async (req, res) => {
+    res.json({ ...(await walletOf(req.user.id)), settings: bidSettings(await getSettings()) });
+  }));
+
+  // Danh sách đơn của tôi (đơn đang xử lý kèm giá hiện tại trên Yahoo).
+  r.get('/', wrap(async (req, res) => {
+    const auctionId = req.query.auctionId ? parseAuctionId(req.query.auctionId) : null;
+    const rows = auctionId
+      ? await query('SELECT * FROM bid_requests WHERE user_id = ? AND auction_id = ? ORDER BY id DESC LIMIT 20', [req.user.id, auctionId])
+      : await query('SELECT * FROM bid_requests WHERE user_id = ? ORDER BY id DESC LIMIT 200', [req.user.id]);
+    const live = req.query.live === '0' ? new Map() : await liveInfo(rows.filter((b) => OPEN_STATUSES.includes(b.status)).map((b) => b.auction_id));
+    const user = await one('SELECT balance_vnd FROM users WHERE id = ?', [req.user.id]);
+    res.json({
+      bids: rows.map((b) => publicBid(b, live.get(b.auction_id) ?? null)),
+      balanceVnd: Number(user.balance_vnd),
+      settings: bidSettings(await getSettings()),
+    });
+  }));
+
+  // Tạo đơn đặt giá.
+  r.post('/', wrap(async (req, res) => {
+    const s = await getSettings();
+    if (!s.bidsEnabled) throw new HttpError(403, 'Hiện tạm ngừng nhận đặt giá hộ.');
+    const auctionId = parseAuctionId(req.body?.auctionId);
+    if (!auctionId) throw new HttpError(400, 'Mã sản phẩm không hợp lệ.');
+    const maxBid = parseJpy(req.body?.maxBidJpy);
+    const note = String(req.body?.note ?? '').trim().slice(0, 500) || null;
+
+    // Kiểm tra nhanh số dư trước khi gọi Yahoo (kiểm tra lại trong giao dịch bên dưới).
+    const need = Math.max(s.bidMinBalanceVnd, s.bidDepositVnd);
+    if (Number(req.user.balance_vnd) < need) {
+      throw Object.assign(new HttpError(402, `Số dư cần tối thiểu ${need.toLocaleString('vi-VN')} ₫ để đặt giá. Vui lòng nạp thêm tiền.`), { code: 'insufficient_balance' });
+    }
+
+    const item = await checkAuction(auctionId, maxBid);
+    let titleVi = null;
+    try {
+      titleVi = (await translateMany([item.title])).texts[0];
+    } catch {
+      /* không dịch được thì thôi */
+    }
+
+    const bidId = await withTransaction(async (c) => {
+      const u = await c.one('SELECT balance_vnd FROM users WHERE id = ? FOR UPDATE', [req.user.id]);
+      if (Number(u.balance_vnd) < need) {
+        throw new HttpError(402, `Số dư cần tối thiểu ${need.toLocaleString('vi-VN')} ₫ để đặt giá. Vui lòng nạp thêm tiền.`);
+      }
+      const dup = await c.one(
+        "SELECT id FROM bid_requests WHERE user_id = ? AND auction_id = ? AND status IN ('pending','placed') LIMIT 1",
+        [req.user.id, auctionId],
+      );
+      if (dup) throw new HttpError(409, `Bạn đã có đơn #${dup.id} đang xử lý cho sản phẩm này. Hãy nâng giá trong đơn đó.`);
+      const ins = await c.q(
+        `INSERT INTO bid_requests (user_id, auction_id, title, title_vi, image_url, end_time, price_at_request_jpy, max_bid_jpy,
+           rate_vnd, fee_percent, fee_fixed_vnd, deposit_vnd, status, customer_note, created_at, updated_at, updated_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, UTC_TIMESTAMP(), UTC_TIMESTAMP(), ?)`,
+        [
+          req.user.id, auctionId, item.title.slice(0, 500), titleVi ? titleVi.slice(0, 500) : null,
+          item.images[0]?.thumb?.slice(0, 1000) || null, toMysqlDate(item.endTime), item.price, maxBid,
+          s.jpyToVnd, s.bidFeePercent, s.bidFeeFixedVnd, s.bidDepositVnd, note, req.user.id,
+        ],
+      );
+      await changeBalance(c, req.user.id, -s.bidDepositVnd, 'deposit_hold', {
+        bidId: ins.insertId, note: `Cọc đơn #${ins.insertId}`, by: req.user.id,
+      });
+      return ins.insertId;
+    });
+
+    const bid = await one('SELECT * FROM bid_requests WHERE id = ?', [bidId]);
+    const u = await one('SELECT balance_vnd FROM users WHERE id = ?', [req.user.id]);
+    res.status(201).json({ bid: publicBid(bid), balanceVnd: Number(u.balance_vnd) });
+  }));
+
+  // Nâng giá tối đa (đơn chờ duyệt hoặc đã đặt) -> đơn quay về "chờ duyệt" để quản trị viên cập nhật trên Yahoo.
+  r.patch('/:id', wrap(async (req, res) => {
+    const id = Number(req.params.id);
+    const maxBid = parseJpy(req.body?.maxBidJpy);
+    const bid = await one('SELECT * FROM bid_requests WHERE id = ? AND user_id = ?', [id, req.user.id]);
+    if (!bid) throw new HttpError(404, 'Không tìm thấy đơn.');
+    if (!OPEN_STATUSES.includes(bid.status)) throw new HttpError(400, 'Đơn này không còn sửa được.');
+    if (maxBid <= bid.max_bid_jpy) throw new HttpError(400, 'Giá mới phải cao hơn giá tối đa hiện tại của đơn.');
+    await checkAuction(bid.auction_id, maxBid);
+    const result = await withTransaction(async (c) => {
+      const cur = await c.one('SELECT status FROM bid_requests WHERE id = ? FOR UPDATE', [id]);
+      if (!OPEN_STATUSES.includes(cur.status)) throw new HttpError(409, 'Đơn vừa được cập nhật, vui lòng tải lại.');
+      await c.q(
+        "UPDATE bid_requests SET max_bid_jpy = ?, status = 'pending', updated_at = UTC_TIMESTAMP(), updated_by = ? WHERE id = ?",
+        [maxBid, req.user.id, id],
+      );
+      return c.one('SELECT * FROM bid_requests WHERE id = ?', [id]);
+    });
+    res.json({ bid: publicBid(result) });
+  }));
+
+  // Khách hủy đơn (chỉ khi còn chờ duyệt) -> hoàn cọc.
+  r.post('/:id/cancel', wrap(async (req, res) => {
+    const id = Number(req.params.id);
+    const result = await withTransaction(async (c) => {
+      const bid = await c.one('SELECT * FROM bid_requests WHERE id = ? AND user_id = ? FOR UPDATE', [id, req.user.id]);
+      if (!bid) throw new HttpError(404, 'Không tìm thấy đơn.');
+      if (bid.status !== 'pending') {
+        throw new HttpError(400, 'Chỉ hủy được đơn đang chờ duyệt. Đơn đã đặt giá trên Yahoo thì không rút lại được.');
+      }
+      await c.q("UPDATE bid_requests SET status = 'cancelled', updated_at = UTC_TIMESTAMP(), updated_by = ? WHERE id = ?", [req.user.id, id]);
+      await refundDeposit(c, bid, req.user.id, 'khách hủy');
+      return c.one('SELECT * FROM bid_requests WHERE id = ?', [id]);
+    });
+    const u = await one('SELECT balance_vnd FROM users WHERE id = ?', [req.user.id]);
+    res.json({ bid: publicBid(result), balanceVnd: Number(u.balance_vnd) });
+  }));
+
+  return r;
+}
+
+// ---- API quản trị: /api/admin/bids, /api/admin/users/:id/wallet -----------------
+
+export function adminBidsRouter() {
+  const r = express.Router();
+  r.use(requireAdmin);
+
+  r.get('/bids', wrap(async (req, res) => {
+    const pageSize = 30;
+    const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+    const where = [];
+    const params = [];
+    const status = String(req.query.status || '');
+    if (status === 'open') where.push("b.status IN ('pending','placed')");
+    else if (STATUSES.includes(status)) {
+      where.push('b.status = ?');
+      params.push(status);
+    }
+    const q = String(req.query.q || '').trim();
+    if (q) {
+      const like = `%${q.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
+      where.push('(b.auction_id LIKE ? OR b.title LIKE ? OR b.title_vi LIKE ? OR u.email LIKE ? OR u.name LIKE ?)');
+      params.push(like, like, like, like, like);
+    }
+    const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
+    const total = Number((await one(`SELECT COUNT(*) AS n FROM bid_requests b JOIN users u ON u.id = b.user_id ${whereSql}`, params)).n);
+    const openFirst = ['open', 'pending', 'placed'].includes(status);
+    const rows = await query(
+      `SELECT b.*, u.email AS user_email, u.name AS user_name FROM bid_requests b JOIN users u ON u.id = b.user_id
+       ${whereSql} ORDER BY ${openFirst ? 'b.end_time ASC, b.id ASC' : 'b.updated_at DESC, b.id DESC'}
+       LIMIT ${pageSize} OFFSET ${(page - 1) * pageSize}`,
+      params,
+    );
+    const live = await liveInfo(rows.filter((b) => OPEN_STATUSES.includes(b.status)).map((b) => b.auction_id));
+    const countRows = await query('SELECT status, COUNT(*) AS n FROM bid_requests GROUP BY status');
+    const counts = Object.fromEntries(STATUSES.map((st) => [st, 0]));
+    for (const c of countRows) counts[c.status] = Number(c.n);
+    res.json({ bids: rows.map((b) => publicBid(b, live.get(b.auction_id) ?? null)), total, page, pageSize, counts });
+  }));
+
+  r.post('/bids/:id/status', wrap(async (req, res) => {
+    const id = Number(req.params.id);
+    const next = String(req.body?.status || '');
+    const adminNote = req.body?.adminNote !== undefined ? String(req.body.adminNote).trim().slice(0, 500) || null : undefined;
+    const result = await withTransaction(async (c) => {
+      const bid = await c.one('SELECT * FROM bid_requests WHERE id = ? FOR UPDATE', [id]);
+      if (!bid) throw new HttpError(404, 'Không tìm thấy đơn.');
+      if (!(ADMIN_TRANSITIONS[bid.status] || []).includes(next)) {
+        throw new HttpError(400, `Không thể chuyển đơn từ "${bid.status}" sang "${next}".`);
+      }
+      let finalPrice = bid.final_price_jpy;
+      if (next === 'won') finalPrice = parseJpy(req.body?.finalPriceJpy, 'Giá thắng');
+      await c.q(
+        `UPDATE bid_requests SET status = ?, final_price_jpy = ?, admin_note = COALESCE(?, admin_note),
+           updated_at = UTC_TIMESTAMP(), updated_by = ? WHERE id = ?`,
+        [next, finalPrice, adminNote ?? null, req.user.id, id],
+      );
+      if (['rejected', 'lost'].includes(next)) {
+        await refundDeposit(c, bid, req.user.id, next === 'lost' ? 'không thắng' : 'đơn bị từ chối');
+      }
+      if (next === 'completed' && bid.deposit_status === 'held') {
+        if (req.body?.depositAction === 'refund') {
+          await refundDeposit(c, bid, req.user.id, 'khách đã thanh toán đủ');
+        } else {
+          await c.q("UPDATE bid_requests SET deposit_status = 'captured' WHERE id = ?", [id]);
+        }
+      }
+      if (next === 'forfeited' && bid.deposit_status === 'held') {
+        await c.q("UPDATE bid_requests SET deposit_status = 'forfeited' WHERE id = ?", [id]);
+      }
+      return c.one('SELECT b.*, u.email AS user_email, u.name AS user_name FROM bid_requests b JOIN users u ON u.id = b.user_id WHERE b.id = ?', [id]);
+    });
+    res.json({ bid: publicBid(result) });
+  }));
+
+  // Ví của một người dùng.
+  r.get('/users/:id/wallet', wrap(async (req, res) => {
+    const u = await one('SELECT * FROM users WHERE id = ?', [Number(req.params.id)]);
+    if (!u) throw new HttpError(404, 'Không tìm thấy người dùng.');
+    res.json({ user: publicUser(u), ...(await walletOf(u.id)) });
+  }));
+
+  // Nạp (số dương) hoặc trừ (số âm) tiền.
+  r.post('/users/:id/wallet', wrap(async (req, res) => {
+    const userId = Number(req.params.id);
+    const amount = Number(req.body?.amountVnd);
+    if (!Number.isInteger(amount) || amount === 0 || Math.abs(amount) > MAX_VND) {
+      throw new HttpError(400, 'Số tiền phải là số nguyên ₫ khác 0 (số âm để trừ tiền).');
+    }
+    const note = String(req.body?.note ?? '').trim().slice(0, 255) || (amount > 0 ? 'Nạp tiền' : 'Trừ tiền');
+    await withTransaction((c) => changeBalance(c, userId, amount, amount > 0 ? 'topup' : 'adjust', { note, by: req.user.id }));
+    const u = await one('SELECT * FROM users WHERE id = ?', [userId]);
+    res.json({ user: publicUser(u), ...(await walletOf(userId)) });
+  }));
+
+  return r;
+}

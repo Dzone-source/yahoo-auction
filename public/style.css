@@ -472,6 +472,76 @@ main.wrap { padding-top: 16px; padding-bottom: 40px; min-height: 60vh; outline: 
 .lb-next { right: 14px; top: 50%; transform: translateY(-50%); }
 .lb-count { position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%); color: #ddd; font-size: 13px; }
 
+
+/* ---------------------------------------------------------------------
+   Đặt giá hộ, đơn, ví
+   --------------------------------------------------------------------- */
+.badge-lost { background: var(--accent-soft); color: var(--price); border-color: transparent; }
+.warn-text { color: var(--price); font-size: 13px; font-weight: 600; }
+.bid-box { display: grid; gap: 8px; }
+.bid-head { display: flex; align-items: center; justify-content: space-between; font-size: 14px; }
+.bid-head strong { color: var(--bid); }
+.bid-hint { margin: 0; font-size: 12px; color: var(--muted); }
+.bid-box .field { margin-bottom: 8px; }
+.bid-box .field input { height: 42px; font-size: 16px; }
+.bid-box .field input[type=number] { font-weight: 700; }
+.bid-est { background: var(--surface-2); border-radius: 6px; padding: 8px 10px; font-size: 12px; margin-bottom: 8px; }
+.est-row { display: flex; justify-content: space-between; gap: 8px; padding: 2px 0; font-variant-numeric: tabular-nums; }
+.est-row.strong { font-weight: 700; font-size: 13px; border-top: 1px dashed var(--border-strong); margin-top: 2px; padding-top: 4px; }
+.bid-balance { font-size: 13px; margin-bottom: 8px; }
+.bid-current { display: grid; gap: 4px; font-size: 13px; background: var(--info-soft); border-radius: 6px; padding: 10px; }
+.bid-raise { display: flex; gap: 6px; }
+.bid-raise input { flex: 1; min-width: 0; height: 38px; border: 1px solid var(--border-strong); border-radius: 6px; padding: 0 10px; background: var(--surface); font-weight: 700; }
+.bid-links { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; }
+
+.site-toast {
+  position: fixed; left: 50%; bottom: 24px; transform: translate(-50%, 20px); z-index: 70; opacity: 0; pointer-events: none;
+  background: var(--text); color: var(--surface); padding: 10px 16px; border-radius: 10px; font-size: 14px; box-shadow: var(--shadow-lg);
+  transition: opacity .2s, transform .2s; max-width: calc(100vw - 32px);
+}
+.site-toast.show { opacity: 1; transform: translate(-50%, 0); }
+.site-toast.error { background: var(--price); color: #fff; }
+body.has-mobile-bar .site-toast { bottom: 88px; }
+
+.orders { max-width: 960px; margin: 0 auto; }
+.orders-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+.orders-head h1 { font-size: 20px; margin: 0; }
+.balance-chip { font-size: 13px; background: var(--surface); border: 1px solid var(--border); border-radius: 999px; padding: 4px 12px; }
+.seg { display: inline-flex; flex-wrap: wrap; gap: 4px; margin-bottom: 12px; }
+.seg button { border: 1px solid var(--border-strong); background: var(--surface); border-radius: 999px; padding: 4px 12px; cursor: pointer; font-size: 13px; }
+.seg button[aria-pressed=true] { background: var(--text); color: var(--surface); border-color: var(--text); }
+.order-list { display: grid; gap: 10px; }
+.order-card { display: flex; gap: 12px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px; }
+.order-img { width: 110px; height: 110px; flex-shrink: 0; border-radius: 6px; overflow: hidden; background: var(--surface-2); }
+.order-img img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.order-body { flex: 1; min-width: 0; display: grid; gap: 6px; }
+.order-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.order-title { font-weight: 600; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.order-facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 4px 12px; font-size: 13px; }
+.order-facts span { display: block; color: var(--muted); font-size: 11px; }
+.order-facts small { color: var(--muted); }
+.order-note { font-size: 13px; background: var(--surface-2); border-radius: 6px; padding: 6px 10px; }
+.order-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.order-card .notice { margin: 0; }
+
+.account { max-width: 760px; }
+.wallet-balance { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; background: var(--surface-2); border-radius: 8px; padding: 12px 14px; }
+.wallet-balance strong { font-size: 24px; color: var(--ok); font-variant-numeric: tabular-nums; }
+.wallet-h3 { font-size: 14px; margin: 16px 0 6px; }
+.topup { white-space: pre-wrap; background: var(--warn-soft); border-radius: 8px; padding: 10px 12px; font-size: 14px; }
+.tx-wrap { overflow-x: auto; }
+.tx-table th { width: auto; }
+.tx-table .pos { color: var(--ok); font-weight: 600; }
+.tx-table .neg { color: var(--price); font-weight: 600; }
+.nowrap { white-space: nowrap; }
+
+@media (max-width: 760px) {
+  .order-card { padding: 10px; gap: 10px; }
+  .order-img { width: 72px; height: 72px; }
+  .order-facts { grid-template-columns: 1fr 1fr; }
+  .orders-head h1 { font-size: 18px; }
+}
+
 /* =====================================================================
    Máy tính bảng
    ===================================================================== */

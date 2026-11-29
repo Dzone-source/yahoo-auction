@@ -38,9 +38,16 @@ export function adminRouter() {
              COALESCE(SUM(role = 'admin'), 0) AS admins,
              COALESCE(SUM(status = 'locked'), 0) AS locked,
              COALESCE(SUM(created_at >= UTC_TIMESTAMP() - INTERVAL 7 DAY), 0) AS new7d,
-             COALESCE(SUM(last_login_at >= UTC_TIMESTAMP() - INTERVAL 1 DAY), 0) AS active24h
+             COALESCE(SUM(last_login_at >= UTC_TIMESTAMP() - INTERVAL 1 DAY), 0) AS active24h,
+             COALESCE(SUM(balance_vnd), 0) AS balanceTotal
       FROM users`);
-    res.json(Object.fromEntries(Object.entries(row).map(([k, v]) => [k, Number(v)])));
+    const bids = await one(`
+      SELECT COALESCE(SUM(status = 'pending'), 0) AS bidsPending,
+             COALESCE(SUM(status = 'placed'), 0) AS bidsPlaced,
+             COALESCE(SUM(status = 'won'), 0) AS bidsWon,
+             COALESCE(SUM(CASE WHEN deposit_status = 'held' THEN deposit_vnd ELSE 0 END), 0) AS depositsHeld
+      FROM bid_requests`);
+    res.json(Object.fromEntries(Object.entries({ ...row, ...bids }).map(([k, v]) => [k, Number(v)])));
   }));
 
   // ---- Cài đặt / tỷ giá -----------------------------------------------------------
@@ -80,6 +87,27 @@ export function adminRouter() {
     }
     if (body.requireLogin !== undefined) {
       await setSetting('require_login', body.requireLogin ? '1' : '0', req.user.id);
+    }
+    if (body.bidsEnabled !== undefined) {
+      await setSetting('bids_enabled', body.bidsEnabled ? '1' : '0', req.user.id);
+    }
+    const vndSetting = async (field, key, label) => {
+      if (body[field] === undefined) return;
+      const n = Number(body[field]);
+      if (!Number.isInteger(n) || n < 0 || n > 10_000_000_000) throw new HttpError(400, `${label} phải là số nguyên ₫ không âm.`);
+      await setSetting(key, n, req.user.id);
+    };
+    await vndSetting('bidDepositVnd', 'bid_deposit_vnd', 'Tiền cọc mỗi đơn');
+    await vndSetting('bidMinBalanceVnd', 'bid_min_balance_vnd', 'Số dư tối thiểu');
+    await vndSetting('bidFeeFixedVnd', 'bid_fee_fixed_vnd', 'Phí cố định');
+    if (body.bidFeePercent !== undefined) {
+      const n = Number(body.bidFeePercent);
+      if (!Number.isFinite(n) || n < 0 || n > 100) throw new HttpError(400, 'Phí phần trăm phải từ 0 đến 100.');
+      await setSetting('bid_fee_percent', Math.round(n * 1000) / 1000, req.user.id);
+    }
+    if (body.topupInstructions !== undefined) {
+      const t = String(body.topupInstructions).slice(0, 2000);
+      await setSetting('topup_instructions', t, req.user.id);
     }
     res.json({ settings: await getSettings() });
   }));

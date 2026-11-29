@@ -1,0 +1,236 @@
+import { test as nodeTest, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { TEST_DB, skipNoDb, resetDb, closeDb } from './db-helper.js';
+
+const test = (name, fn) => nodeTest(name, { skip: skipNoDb }, fn);
+const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures');
+
+// Sản phẩm mẫu: giá 16.000 ¥, chưa có lượt đấu giá; đặt thời gian kết thúc là 3 ngày sau.
+let endIso = new Date(Date.now() + 3 * 86400e3).toISOString();
+const itemHtml = () => fs.readFileSync(path.join(dir, 'item.html'), 'utf8')
+  .replace(/"endTime":"[^"]+"/, `"endTime":"${endIso}"`)
+  .replace(/"status":"[a-z]+"/, '"status":"open"');
+
+const realFetch = globalThis.fetch;
+globalThis.fetch = async (input, init = {}) => {
+  const url = String(input);
+  if (url.startsWith('http://127.0.0.1')) return realFetch(input, init);
+  if (url.startsWith('https://auctions.yahoo.co.jp/jp/auction/u1253589055')) return new Response(itemHtml(), { status: 200 });
+  if (url.startsWith('https://translate.googleapis.com/')) return Response.json([[['VI', 'x']]]);
+  throw new Error(`unexpected fetch ${url}`);
+};
+
+process.env.TRANSLATE_PROVIDERS = 'google';
+process.env.ADMIN_EMAIL = 'admin@example.com';
+process.env.ADMIN_PASSWORD = 'admin-pass-123';
+process.env.AUTH_RATE_LIMIT = '1000';
+const { createApp } = await import('../src/server.js');
+const { ensureAdminFromEnv } = await import('../src/auth.js');
+
+let server;
+let base;
+before(async () => {
+  if (!TEST_DB) return;
+  await resetDb();
+  await ensureAdminFromEnv();
+  server = createApp().listen(0, '127.0.0.1');
+  await new Promise((r) => server.once('listening', r));
+  base = `http://127.0.0.1:${server.address().port}`;
+});
+after(async () => {
+  server?.close();
+  globalThis.fetch = realFetch;
+  await closeDb();
+});
+
+function client() {
+  let cookie = '';
+  const call = async (method, p, body) => {
+    const res = await realFetch(base + p, {
+      method,
+      headers: { ...(body !== undefined ? { 'content-type': 'application/json' } : {}), ...(cookie ? { cookie } : {}) },
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+    for (const c of res.headers.getSetCookie?.() || []) {
+      const [pair] = c.split(';');
+      cookie = pair.endsWith('=') ? '' : pair;
+    }
+    let data = null;
+    try {
+      data = await res.json();
+    } catch {
+      /* bỏ qua */
+    }
+    return { status: res.status, data };
+  };
+  return { get: (p) => call('GET', p), post: (p, b = {}) => call('POST', p, b), put: (p, b) => call('PUT', p, b), patch: (p, b) => call('PATCH', p, b) };
+}
+
+let admin;
+let cust;
+let custId;
+
+test('chuẩn bị: admin cài phí, khách đăng ký', async () => {
+  admin = client();
+  assert.equal((await admin.post('/api/auth/login', { email: 'admin@example.com', password: 'admin-pass-123' })).status, 200);
+  const r = await admin.put('/api/admin/settings', { jpyToVnd: 170, bidFeePercent: 5, bidFeeFixedVnd: 30000, topupInstructions: 'CK Vietcombank 0123' });
+  assert.equal(r.status, 200);
+  assert.equal(r.data.settings.bidDepositVnd, 200000);
+  assert.equal(r.data.settings.bidMinBalanceVnd, 200000);
+  assert.equal(r.data.settings.bidFeePercent, 5);
+  cust = client();
+  const reg = await cust.post('/api/auth/register', { name: 'Khách A', email: 'a@example.com', password: 'secret123' });
+  custId = reg.data.user.id;
+  assert.equal(reg.data.user.balanceVnd, 0);
+});
+
+test('không đủ 200.000 ₫ thì không đặt giá được', async () => {
+  const r = await cust.post('/api/bids', { auctionId: 'u1253589055', maxBidJpy: 20000 });
+  assert.equal(r.status, 402);
+  assert.match(r.data.error, /200\.000/);
+  // Chưa đăng nhập -> 401
+  assert.equal((await client().post('/api/bids', { auctionId: 'u1253589055', maxBidJpy: 20000 })).status, 401);
+});
+
+test('admin nạp tiền, khách đặt giá: trừ cọc 200.000 ₫, ước tính phí đúng', async () => {
+  let r = await admin.post(`/api/admin/users/${custId}/wallet`, { amountVnd: 250000, note: 'CK lần 1' });
+  assert.equal(r.status, 200);
+  assert.equal(r.data.balanceVnd, 250000);
+  assert.equal(r.data.transactions[0].type, 'topup');
+
+  assert.equal((await cust.post('/api/bids', { auctionId: 'u1253589055', maxBidJpy: 15000 })).status, 400); // dưới giá hiện tại
+  r = await cust.post('/api/bids', { auctionId: 'https://auctions.yahoo.co.jp/jp/auction/u1253589055', maxBidJpy: 20000, note: 'Giao nhanh' });
+  assert.equal(r.status, 201, JSON.stringify(r.data));
+  assert.equal(r.data.balanceVnd, 50000);
+  const bid = r.data.bid;
+  assert.equal(bid.status, 'pending');
+  assert.equal(bid.depositStatus, 'held');
+  assert.equal(bid.depositVnd, 200000);
+  // 20.000 ¥ × 170 = 3.400.000; phí 5% = 170.000 + 30.000 = 200.000
+  assert.deepEqual(bid.estimate, { goodsVnd: 3400000, feeVnd: 200000, totalVnd: 3600000 });
+
+  // Đơn trùng sản phẩm -> 409 (sau khi nạp thêm cho đủ số dư)
+  await admin.post(`/api/admin/users/${custId}/wallet`, { amountVnd: 200000 });
+  assert.equal((await cust.post('/api/bids', { auctionId: 'u1253589055', maxBidJpy: 21000 })).status, 409);
+
+  const w = await cust.get('/api/bids/wallet');
+  assert.equal(w.data.balanceVnd, 250000);
+  assert.equal(w.data.settings.topupInstructions, 'CK Vietcombank 0123');
+  assert.deepEqual(w.data.transactions.map((t) => t.type), ['topup', 'deposit_hold', 'topup']);
+});
+
+test('khách hủy đơn chờ duyệt -> hoàn cọc', async () => {
+  const list = await cust.get('/api/bids');
+  const id = list.data.bids[0].id;
+  assert.ok(list.data.bids[0].live, 'có giá hiện tại từ Yahoo');
+  const r = await cust.post(`/api/bids/${id}/cancel`);
+  assert.equal(r.status, 200);
+  assert.equal(r.data.bid.status, 'cancelled');
+  assert.equal(r.data.bid.depositStatus, 'refunded');
+  assert.equal(r.data.balanceVnd, 450000);
+  assert.equal((await cust.post(`/api/bids/${id}/cancel`)).status, 400);
+});
+
+test('quy trình admin: đặt giá -> thắng -> hoàn tất giữ cọc; khách không hủy được đơn đã đặt', async () => {
+  let r = await cust.post('/api/bids', { auctionId: 'u1253589055', maxBidJpy: 18000 });
+  const id = r.data.bid.id;
+  assert.equal(r.data.balanceVnd, 250000);
+
+  const q = await admin.get('/api/admin/bids?status=open');
+  assert.equal(q.data.bids[0].id, id);
+  assert.equal(q.data.bids[0].user.email, 'a@example.com');
+  assert.equal(q.data.counts.pending, 1);
+
+  assert.equal((await admin.post(`/api/admin/bids/${id}/status`, { status: 'won' })).status, 400); // sai thứ tự
+  assert.equal((await admin.post(`/api/admin/bids/${id}/status`, { status: 'placed', adminNote: 'Đã đặt 18.000' })).status, 200);
+  assert.equal((await cust.post(`/api/bids/${id}/cancel`)).status, 400);
+
+  // Khách nâng giá -> quay về chờ duyệt
+  r = await cust.patch(`/api/bids/${id}`, { maxBidJpy: 17000 });
+  assert.equal(r.status, 400);
+  r = await cust.patch(`/api/bids/${id}`, { maxBidJpy: 19000 });
+  assert.equal(r.data.bid.status, 'pending');
+  assert.equal(r.data.bid.maxBidJpy, 19000);
+  await admin.post(`/api/admin/bids/${id}/status`, { status: 'placed' });
+
+  assert.equal((await admin.post(`/api/admin/bids/${id}/status`, { status: 'won' })).status, 400); // thiếu giá thắng
+  r = await admin.post(`/api/admin/bids/${id}/status`, { status: 'won', finalPriceJpy: 17500 });
+  assert.equal(r.data.bid.status, 'won');
+  assert.equal(r.data.bid.estimate.goodsVnd, 17500 * 170);
+  r = await admin.post(`/api/admin/bids/${id}/status`, { status: 'completed' });
+  assert.equal(r.data.bid.depositStatus, 'captured');
+  const w = await cust.get('/api/bids/wallet');
+  assert.equal(w.data.balanceVnd, 250000); // cọc đã trừ vào thanh toán, không hoàn
+});
+
+test('thắng nhưng không thanh toán -> mất cọc; thắng đã thanh toán có thể hoàn cọc về ví', async () => {
+  await admin.post(`/api/admin/users/${custId}/wallet`, { amountVnd: 150000 }); // 400.000
+  let r = await cust.post('/api/bids', { auctionId: 'u1253589055', maxBidJpy: 22000 });
+  let id = r.data.bid.id;
+  await admin.post(`/api/admin/bids/${id}/status`, { status: 'placed' });
+  await admin.post(`/api/admin/bids/${id}/status`, { status: 'won', finalPriceJpy: 21000 });
+  r = await admin.post(`/api/admin/bids/${id}/status`, { status: 'forfeited', adminNote: 'Quá hạn thanh toán' });
+  assert.equal(r.data.bid.status, 'forfeited');
+  assert.equal(r.data.bid.depositStatus, 'forfeited');
+  assert.equal((await admin.post(`/api/admin/bids/${id}/status`, { status: 'completed' })).status, 400);
+  assert.equal((await cust.get('/api/bids/wallet')).data.balanceVnd, 200000); // mất 200.000
+
+  r = await cust.post('/api/bids', { auctionId: 'u1253589055', maxBidJpy: 22000 });
+  id = r.data.bid.id;
+  await admin.post(`/api/admin/bids/${id}/status`, { status: 'placed' });
+  await admin.post(`/api/admin/bids/${id}/status`, { status: 'won', finalPriceJpy: 21000 });
+  r = await admin.post(`/api/admin/bids/${id}/status`, { status: 'completed', depositAction: 'refund' });
+  assert.equal(r.data.bid.depositStatus, 'refunded');
+  assert.equal((await cust.get('/api/bids/wallet')).data.balanceVnd, 200000);
+  // trả số dư về 250.000 như các test sau mong đợi
+  await admin.post(`/api/admin/users/${custId}/wallet`, { amountVnd: 50000 });
+});
+
+test('admin: thua -> hoàn cọc; từ chối -> hoàn cọc; không trừ quá số dư', async () => {
+  let r = await cust.post('/api/bids', { auctionId: 'u1253589055', maxBidJpy: 30000 });
+  const id = r.data.bid.id;
+  await admin.post(`/api/admin/bids/${id}/status`, { status: 'placed' });
+  r = await admin.post(`/api/admin/bids/${id}/status`, { status: 'lost', adminNote: 'Bị vượt giá' });
+  assert.equal(r.data.bid.depositStatus, 'refunded');
+  assert.equal((await admin.post(`/api/admin/bids/${id}/status`, { status: 'won', finalPriceJpy: 1 })).status, 400);
+
+  r = await cust.post('/api/bids', { auctionId: 'u1253589055', maxBidJpy: 30000 });
+  r = await admin.post(`/api/admin/bids/${r.data.bid.id}/status`, { status: 'rejected', adminNote: 'Hàng cấm vận chuyển' });
+  assert.equal(r.data.bid.depositStatus, 'refunded');
+  assert.equal((await cust.get('/api/bids/wallet')).data.balanceVnd, 250000);
+
+  assert.equal((await admin.post(`/api/admin/users/${custId}/wallet`, { amountVnd: -999999999 })).status, 400);
+  r = await admin.post(`/api/admin/users/${custId}/wallet`, { amountVnd: -50000, note: 'Phí khác' });
+  assert.equal(r.data.balanceVnd, 200000);
+});
+
+test('phiên sắp kết thúc hoặc tắt đặt giá hộ -> từ chối', async () => {
+  endIso = new Date(Date.now() + 2 * 60e3).toISOString();
+  let r = await cust.post('/api/bids', { auctionId: 'u1253589055', maxBidJpy: 30000 });
+  assert.equal(r.status, 400);
+  assert.match(r.data.error, /dưới 5 phút/);
+  endIso = new Date(Date.now() + 3 * 86400e3).toISOString();
+  await admin.put('/api/admin/settings', { bidsEnabled: false });
+  r = await cust.post('/api/bids', { auctionId: 'u1253589055', maxBidJpy: 30000 });
+  assert.equal(r.status, 403);
+  await admin.put('/api/admin/settings', { bidsEnabled: true });
+  // Người dùng thường không vào được API quản trị đơn
+  assert.equal((await cust.get('/api/admin/bids')).status, 403);
+  assert.equal((await cust.post(`/api/admin/users/${custId}/wallet`, { amountVnd: 1000000 })).status, 403);
+});
+
+test('đặt giá đồng thời không làm số dư âm', async () => {
+  // Số dư 200.000 ₫ chỉ đủ 1 đơn: gửi 2 đơn cùng lúc cho 2 khách hàng... dùng 1 khách, 2 sản phẩm giống nhau -> 1 thành công
+  const [a, b] = await Promise.all([
+    cust.post('/api/bids', { auctionId: 'u1253589055', maxBidJpy: 40000 }),
+    cust.post('/api/bids', { auctionId: 'u1253589055', maxBidJpy: 41000 }),
+  ]);
+  const statuses = [a.status, b.status].sort();
+  assert.equal(statuses[0], 201);
+  assert.notEqual(statuses[1], 201);
+  const w = await cust.get('/api/bids/wallet');
+  assert.equal(w.data.balanceVnd, 0);
+});
