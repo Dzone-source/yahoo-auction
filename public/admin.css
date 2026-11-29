@@ -77,3 +77,6 @@ table.data .actions { display: flex; gap: 4px; justify-content: flex-end; }
   table.data.users .actions { justify-content: flex-start; flex-wrap: wrap; }
   .toolbar .grow { flex-basis: 100%; }
 }
+
+/* Giữ thanh công cụ trang quản trị đơn giản (không dùng kiểu thanh công cụ của trang kết quả). */
+.admin .toolbar { background: none; border: none; border-radius: 0; padding: 0; margin: 0 0 12px; justify-content: flex-start; flex-wrap: wrap; }

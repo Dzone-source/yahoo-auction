@@ -2,38 +2,70 @@
 <html lang="vi">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Đấu Giá Nhật – Xem Yahoo! Auctions bằng tiếng Việt</title>
   <meta name="description" content="Tìm kiếm, xem ảnh và đọc mô tả sản phẩm Yahoo! Auctions Japan đã dịch sang tiếng Việt.">
   <meta name="referrer" content="no-referrer">
+  <meta name="theme-color" content="#ffffff">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23e5484d'/%3E%3Ctext x='16' y='22' font-size='16' text-anchor='middle' fill='white' font-family='sans-serif' font-weight='700'%3EĐG%3C/text%3E%3C/svg%3E">
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-  <header class="topbar">
-    <div class="wrap topbar-inner">
-      <a href="/" class="logo" data-link>
+  <header class="site-header">
+    <!-- Thanh tiện ích (PC) -->
+    <div class="utility">
+      <div class="wrap utility-inner">
+        <span class="utility-note">Xem Yahoo! Auctions Nhật Bản bằng tiếng Việt</span>
+        <span class="utility-right">
+          <span id="rate-badge" class="rate-badge" title="Tỷ giá do quản trị viên cập nhật"></span>
+          <span id="user-menu" class="user-menu"></span>
+          <button id="settings-btn" class="link-btn" type="button" aria-haspopup="dialog" title="Cài đặt">⚙︎<span class="hide-sm"> Cài đặt</span></button>
+        </span>
+      </div>
+    </div>
+
+    <!-- Logo + tìm kiếm -->
+    <div class="wrap header-main">
+      <a href="/" class="logo" data-link aria-label="Đấu Giá Nhật – trang chủ">
         <span class="logo-mark">ĐG</span>
         <span class="logo-text">Đấu Giá Nhật<small>Yahoo! Auctions tiếng Việt</small></span>
       </a>
-      <form id="search-form" class="search" role="search" autocomplete="off">
-        <input id="q" name="q" type="search" placeholder="Từ khóa, mã sản phẩm hoặc dán link Yahoo…" aria-label="Từ khóa tìm kiếm">
-        <button type="submit" class="btn btn-primary">Tìm</button>
+      <div class="m-actions" id="m-actions"></div>
+      <form id="search-form" class="searchbox" role="search" autocomplete="off">
+        <div class="searchbox-row">
+          <select id="search-cat" class="search-cat" aria-label="Danh mục tìm kiếm">
+            <option value="">Tất cả danh mục</option>
+          </select>
+          <input id="q" name="q" type="search" enterkeyhint="search" placeholder="Từ khóa, mã sản phẩm hoặc link Yahoo…" aria-label="Từ khóa tìm kiếm">
+          <button type="submit" class="search-btn" aria-label="Tìm kiếm"><span class="search-icon" aria-hidden="true"></span><span class="hide-sm">Tìm kiếm</span></button>
+        </div>
         <label class="qvi" title="Tự dịch từ khóa tiếng Việt/tiếng Anh sang tiếng Nhật trước khi tìm">
           <input id="qvi" type="checkbox"> Dịch từ khóa sang tiếng Nhật
         </label>
       </form>
-      <div class="top-actions">
-        <div id="user-menu" class="user-menu"></div>
-        <button id="settings-btn" class="btn btn-ghost btn-sm" type="button" aria-haspopup="dialog" title="Cài đặt">⚙︎</button>
-      </div>
     </div>
+
+    <!-- Thanh danh mục -->
+    <nav class="catnav" aria-label="Danh mục">
+      <div class="wrap catnav-inner" id="catnav"></div>
+    </nav>
   </header>
 
   <main id="app" class="wrap" tabindex="-1"></main>
 
-  <footer class="footer wrap">
-    <p>Dữ liệu và hình ảnh thuộc về <a href="https://auctions.yahoo.co.jp/" target="_blank" rel="noopener">Yahoo! Auctions Japan</a> và người bán. Bản dịch tự động chỉ mang tính tham khảo – hãy kiểm tra bản gốc trước khi đặt giá.</p>
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <div>
+        <strong>Đấu Giá Nhật</strong>
+        <p>Công cụ xem và dịch sản phẩm Yahoo! Auctions Japan sang tiếng Việt. Website không phải của Yahoo và không
+          trực tiếp bán hàng; đấu giá và thanh toán vẫn thực hiện trên Yahoo hoặc qua dịch vụ mua hộ.</p>
+      </div>
+      <div>
+        <strong>Lưu ý</strong>
+        <p>Dữ liệu và hình ảnh thuộc về <a href="https://auctions.yahoo.co.jp/" target="_blank" rel="noopener">Yahoo! Auctions Japan</a>
+          và người bán. Bản dịch tự động chỉ mang tính tham khảo, hãy kiểm tra bản gốc trước khi đặt giá.</p>
+      </div>
+    </div>
   </footer>
 
   <dialog id="settings" class="dialog">
@@ -51,6 +83,7 @@
       </label>
       <p id="provider-info" class="muted small"></p>
       <div class="dialog-actions">
+        <button class="btn" value="cancel" formnovalidate>Đóng</button>
         <button class="btn btn-primary" value="save">Lưu</button>
       </div>
     </form>
