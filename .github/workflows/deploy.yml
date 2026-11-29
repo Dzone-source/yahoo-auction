@@ -1,0 +1,81 @@
+# Mỗi lần push: chạy test (kèm MariaDB). Nếu test đạt và đã cấu hình secret VPS_HOST,
+# SSH vào VPS và chạy deploy/update.sh để cập nhật website.
+#
+# Secrets cần đặt (GitHub -> Settings -> Secrets and variables -> Actions -> New repository secret):
+#   VPS_HOST         IP hoặc tên miền của VPS
+#   VPS_USER         user SSH (ví dụ root, hoặc user "deploy" có quyền sudo cho update.sh)
+#   VPS_SSH_KEY      khóa riêng (private key) SSH dùng để đăng nhập VPS
+#   VPS_PORT         (tùy chọn) cổng SSH, mặc định 22
+#   VPS_APP_DIR      (tùy chọn) thư mục mã nguồn trên VPS, mặc định /opt/yahoo-auction
+#   VPS_KNOWN_HOSTS  (tùy chọn, nên có) kết quả `ssh-keyscan IP-VPS`, để xác thực đúng máy chủ
+name: Test & Deploy
+
+on:
+  push:
+    branches:
+      - main
+      - claude/loving-ramanujan-w1rh0t
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      mariadb:
+        image: mariadb:11
+        env:
+          MARIADB_ROOT_PASSWORD: rootpw
+          MARIADB_DATABASE: yahoo_test
+          MARIADB_USER: test
+          MARIADB_PASSWORD: testpw
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=5s --health-timeout=5s --health-retries=20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+        env:
+          TEST_DATABASE_URL: mysql://test:testpw@127.0.0.1:3306/yahoo_test
+
+  deploy:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Triển khai lên VPS
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_PORT: ${{ secrets.VPS_PORT }}
+          VPS_APP_DIR: ${{ secrets.VPS_APP_DIR }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+        run: |
+          if [ -z "$VPS_HOST" ] || [ -z "$VPS_SSH_KEY" ]; then
+            echo "Chưa cấu hình secret VPS_HOST / VPS_SSH_KEY: bỏ qua bước triển khai."
+            exit 0
+          fi
+          PORT="${VPS_PORT:-22}"
+          APP_DIR="${VPS_APP_DIR:-/opt/yahoo-auction}"
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/id_deploy && chmod 600 ~/.ssh/id_deploy
+          if [ -n "$VPS_KNOWN_HOSTS" ]; then
+            printf '%s\n' "$VPS_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          else
+            ssh-keyscan -p "$PORT" -H "$VPS_HOST" > ~/.ssh/known_hosts 2>/dev/null
+          fi
+          SUDO=""
+          [ "${VPS_USER:-root}" = "root" ] || SUDO="sudo -n"
+          ssh -i ~/.ssh/id_deploy -p "$PORT" -o BatchMode=yes -o StrictHostKeyChecking=yes \
+            "${VPS_USER:-root}@$VPS_HOST" \
+            "$SUDO bash $APP_DIR/deploy/update.sh"

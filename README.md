@@ -35,7 +35,7 @@ vẫn dùng được bằng địa chỉ IP: chỉ cần bỏ qua bước 5 và 
 [5. Tên miền](#5-trỏ-tên-miền-về-vps-nếu-có) · [6. Tải mã nguồn](#6-tải-mã-nguồn) ·
 [7. Cài đặt](#7-cài-đặt-và-chạy) · [8. Kiểm tra](#8-kiểm-tra) · [9. Key dịch](#9-cấu-hình-dịch-ổn-định-khuyên-làm) ·
 [10. Trang quản trị](#10-đăng-nhập-trang-quản-trị) · [11. Vận hành & sao lưu](#11-vận-hành-hằng-ngày) ·
-[12. Sự cố](#12-xử-lý-sự-cố-thường-gặp)
+[12. Cập nhật từ GitHub](#12-cập-nhật-khi-có-code-mới-trên-github) · [13. Sự cố](#13-xử-lý-sự-cố-thường-gặp)
 
 ### 1. Chuẩn bị
 
@@ -299,7 +299,7 @@ Chạy các lệnh trong thư mục `/opt/yahoo-auction`:
 | Áp dụng thay đổi trong `.env` | `sudo docker compose up -d` (có tên miền thì thêm `--profile https`) |
 | Khởi động lại | `sudo docker compose restart` |
 | Dừng hẳn | `sudo docker compose --profile https down` |
-| Cập nhật phiên bản mới | `sudo git pull && sudo bash deploy/install.sh` |
+| Cập nhật phiên bản mới từ GitHub | `sudo bash deploy/update.sh` (xem [bước 12](#12-cập-nhật-khi-có-code-mới-trên-github)) |
 | Xem tài nguyên đang dùng | `sudo docker stats --no-stream` |
 
 #### Sao lưu và khôi phục MariaDB
@@ -345,7 +345,121 @@ sudo DOMAIN=yahoo.tenmien.com bash deploy/install.sh
 
 Sau đó có thể đóng cổng 3000: `sudo ufw delete allow 3000/tcp`.
 
-### 12. Xử lý sự cố thường gặp
+### 12. Cập nhật khi có code mới trên GitHub
+
+#### Cách 1: Chạy một lệnh trên VPS
+
+Mỗi khi đã push code mới lên GitHub, SSH vào VPS và chạy:
+
+```bash
+cd /opt/yahoo-auction && sudo bash deploy/update.sh
+```
+
+Script `deploy/update.sh` sẽ:
+
+1. Lấy code mới từ GitHub. Nếu không có gì mới thì báo "Đã là phiên bản mới nhất" và dừng.
+2. **Sao lưu database** vào `backups/db-<ngày-giờ>-before-<commit>.sql.gz` (tự xóa bản cũ hơn 14 ngày). Nếu sao lưu
+   lỗi, script dừng lại và không cập nhật.
+3. Cập nhật code, build lại image, khởi động lại container và chờ website chạy lại bình thường.
+
+Tùy chọn thêm:
+
+| Muốn | Lệnh |
+| --- | --- |
+| Build lại dù GitHub không có gì mới | `sudo FORCE=1 bash deploy/update.sh` |
+| Bỏ qua bước sao lưu | `sudo SKIP_BACKUP=1 bash deploy/update.sh` |
+| Lấy code từ nhánh khác | `sudo BRANCH=main bash deploy/update.sh` |
+
+**Quay về phiên bản trước** nếu bản mới có lỗi. Xem danh sách commit:
+
+```bash
+cd /opt/yahoo-auction && git log --oneline -10
+```
+
+Quay về một commit cụ thể (thay `abc1234` bằng mã commit muốn quay về), rồi build lại:
+
+```bash
+sudo git reset --hard abc1234 && sudo bash deploy/install.sh
+```
+
+Nếu cần, khôi phục cả database từ file `backups/...-before-....sql.gz` như mục 11. Lần chạy `update.sh` tiếp theo sẽ lại
+đưa code lên bản mới nhất trên GitHub.
+
+#### Cách 2: Tự động triển khai mỗi khi push lên GitHub (GitHub Actions)
+
+File `.github/workflows/deploy.yml` đã có sẵn. Mỗi lần push lên nhánh `main` hoặc `claude/loving-ramanujan-w1rh0t`:
+
+1. GitHub chạy toàn bộ test (kèm MariaDB).
+2. Test đạt thì GitHub SSH vào VPS và chạy `deploy/update.sh` như cách 1.
+
+Khi chưa cấu hình các secret ở bước 4 bên dưới, GitHub chỉ chạy test và bỏ qua bước triển khai. Muốn đổi nhánh nào
+được tự triển khai, sửa mục `branches:` trong file workflow.
+
+**Bước 1. Tạo khóa SSH riêng cho việc triển khai.** Làm trên máy tính của bạn, không đặt mật khẩu cho khóa:
+
+```bash
+ssh-keygen -t ed25519 -f deploy_key -N "" -C github-deploy
+```
+
+Lệnh này tạo hai file: `deploy_key` (khóa riêng, dán vào GitHub) và `deploy_key.pub` (khóa công khai, đặt lên VPS).
+
+**Bước 2. Tạo user `deploy` trên VPS** (an toàn hơn dùng root). User này chỉ được phép chạy đúng script cập nhật
+bằng quyền root. Chạy trên VPS:
+
+```bash
+sudo adduser --disabled-password --gecos "" deploy
+```
+
+```bash
+sudo mkdir -p /home/deploy/.ssh && sudo nano /home/deploy/.ssh/authorized_keys
+```
+
+Dán **toàn bộ nội dung file `deploy_key.pub`** vào file vừa mở, lưu lại, rồi sửa quyền:
+
+```bash
+sudo chown -R deploy:deploy /home/deploy/.ssh && sudo chmod 700 /home/deploy/.ssh && sudo chmod 600 /home/deploy/.ssh/authorized_keys
+```
+
+Cho phép `deploy` chạy script cập nhật bằng sudo mà không cần mật khẩu:
+
+```bash
+echo 'deploy ALL=(root) NOPASSWD: /usr/bin/bash /opt/yahoo-auction/deploy/update.sh' | sudo tee /etc/sudoers.d/yahoo-deploy
+```
+
+```bash
+sudo chmod 440 /etc/sudoers.d/yahoo-deploy && sudo visudo -c
+```
+
+Dòng cuối phải báo `parsed OK`.
+
+**Bước 3. Lấy "dấu vân tay" của VPS** để GitHub chắc chắn đang kết nối đúng máy. Làm trên máy tính của bạn:
+
+```bash
+ssh-keyscan IP-VPS
+```
+
+**Bước 4. Khai báo secret trên GitHub.** Vào repository → **Settings → Secrets and variables → Actions → New
+repository secret**, tạo lần lượt:
+
+| Tên secret | Giá trị |
+| --- | --- |
+| `VPS_HOST` | IP hoặc tên miền của VPS |
+| `VPS_USER` | `deploy` |
+| `VPS_SSH_KEY` | Toàn bộ nội dung file `deploy_key` (gồm cả dòng `-----BEGIN…` và `-----END…`) |
+| `VPS_KNOWN_HOSTS` | Toàn bộ kết quả lệnh `ssh-keyscan` ở bước 3 |
+| `VPS_PORT` | (tùy chọn) Cổng SSH nếu không phải `22` |
+| `VPS_APP_DIR` | (tùy chọn) Thư mục mã nguồn nếu không phải `/opt/yahoo-auction` |
+
+Sau đó xóa file `deploy_key` trên máy tính (hoặc cất ở nơi an toàn).
+
+**Bước 5. Kiểm tra.** Vào tab **Actions** của repository → chọn workflow **Test & Deploy** → **Run workflow** để chạy
+thử ngay, hoặc push một commit bất kỳ. Bấm vào lần chạy để xem log. Bước "Triển khai lên VPS" sẽ in ra đúng nội dung
+mà `update.sh` in trên VPS.
+
+> **Lưu ý bảo mật:** với cách này, ai push được vào nhánh triển khai thì cũng chạy được code trên VPS. Chỉ cấp quyền
+> ghi repository cho người tin cậy, và nên bật **Branch protection** cho nhánh đó (Settings → Branches).
+
+### 13. Xử lý sự cố thường gặp
 
 | Hiện tượng | Nguyên nhân và cách xử lý |
 | --- | --- |
@@ -357,6 +471,10 @@ Sau đó có thể đóng cổng 3000: `sudo ufw delete allow 3000/tcp`.
 | Build lỗi khi `npm ci` | VPS không ra được Internet hoặc thiếu RAM. Kiểm tra `curl -I https://registry.npmjs.org/`; VPS 512 MB RAM nên tạo thêm swap. |
 | Container `app` khởi động lại liên tục, log báo "Không kết nối được MariaDB" hoặc `Access denied` | Thường do đã sửa `DB_PASSWORD` sau lần cài đầu. Trả lại giá trị cũ trong `.env`. Nếu đây là cài mới chưa có dữ liệu cần giữ: `sudo docker compose down -v` rồi chạy lại bước 7 (**xóa toàn bộ dữ liệu**). |
 | Không đăng nhập được quản trị | Đặt lại mật khẩu bằng lệnh `reset-password` ở bước 10. Báo "thử quá nhiều lần" thì đợi 15 phút. |
+| `update.sh` báo "thư mục trên VPS có thay đổi khác với GitHub" | Có người sửa file trực tiếp trên VPS. Xem bằng `sudo git status`. Không cần giữ thì chạy `sudo git reset --hard origin/<nhánh>` rồi chạy lại `update.sh`. |
+| GitHub Actions báo `Permission denied (publickey)` | Khóa trong `VPS_SSH_KEY` không khớp với `/home/deploy/.ssh/authorized_keys`, hoặc sai `VPS_USER`/`VPS_PORT`. |
+| GitHub Actions báo `sudo: a password is required` | Chưa tạo đúng file `/etc/sudoers.d/yahoo-deploy` (bước 2 cách 2), hoặc thư mục mã nguồn khác `/opt/yahoo-auction`. |
+| GitHub Actions báo `Host key verification failed` | `VPS_KNOWN_HOSTS` sai hoặc VPS đã cài lại. Chạy lại `ssh-keyscan IP-VPS` và cập nhật secret. |
 | Muốn xem lỗi chi tiết | `sudo docker compose logs --tail 200 app db` |
 
 ## Chạy không dùng Docker
