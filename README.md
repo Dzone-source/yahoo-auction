@@ -459,6 +459,29 @@ mà `update.sh` in trên VPS.
 > **Lưu ý bảo mật:** với cách này, ai push được vào nhánh triển khai thì cũng chạy được code trên VPS. Chỉ cấp quyền
 > ghi repository cho người tin cậy, và nên bật **Branch protection** cho nhánh đó (Settings → Branches).
 
+#### Nâng cấp từ bản cũ chưa có database (v1)
+
+Nếu VPS đang chạy bản đầu tiên (chưa có đăng nhập, trang quản trị, MariaDB), **không cần cài MariaDB riêng**. MariaDB
+chạy trong Docker cùng website. Chạy trên VPS (thay `ban@email.com` bằng email quản trị của bạn):
+
+```bash
+cd /opt/yahoo-auction && sudo git pull
+```
+
+```bash
+sudo ADMIN_EMAIL=ban@email.com bash deploy/install.sh
+```
+
+Có tên miền thì thêm `DOMAIN=` giống lúc cài (nếu đã có trong `.env` thì không cần):
+
+```bash
+sudo DOMAIN=yahoo.tenmien.com ADMIN_EMAIL=ban@email.com bash deploy/install.sh
+```
+
+Script sẽ bổ sung các biến còn thiếu vào `.env` (mật khẩu MariaDB, tài khoản quản trị), giữ nguyên cấu hình cũ (tên
+miền, cổng, key dịch), tạo container `yahoo-auction-db` và in ra mật khẩu quản trị. Từ các lần sau, cập nhật bằng
+`sudo bash deploy/update.sh` như cách 1.
+
 ### 13. Xử lý sự cố thường gặp
 
 | Hiện tượng | Nguyên nhân và cách xử lý |
