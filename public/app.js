@@ -658,9 +658,6 @@ async function renderItem(id) {
         h('div', {}, h('div', { class: 'k' }, 'Thời gian còn lại'), h('div', { class: 'v' }, makeCountdown()))),
       h('div', { class: 'bb-actions' },
         bidBox,
-        h('div', { class: 'row' },
-          h('a', { class: 'btn btn-sm', href: item.url, target: '_blank', rel: 'noopener' }, 'Xem trên Yahoo ↗'),
-          h('button', { class: 'btn btn-sm', type: 'button', onclick: (e) => copyText(item.url, e.currentTarget) }, 'Sao chép link')),
         h('p', { class: 'bb-note' }, 'Kết thúc: ', formatDate(item.endTime), '. ',
           h('a', { href: translatedPageLink(item.id), target: '_blank', rel: 'noopener' }, 'Trang gốc dịch bởi Google ↗')))),
     h('div', { class: 'panel seller-card' },
@@ -1286,7 +1283,6 @@ async function copyText(text, btn) {
 const dlg = document.getElementById('settings');
 const showOrigIn = document.getElementById('show-original');
 const autoTrIn = document.getElementById('auto-translate');
-document.getElementById('settings-btn').addEventListener('click', openSettings);
 function openSettings() {
   document.getElementById('rate-info').textContent = `${rate().toLocaleString('vi-VN')} ₫ / 1 ¥${serverConfig.jpyToVndUpdatedAt ? ` · cập nhật ${new Date(serverConfig.jpyToVndUpdatedAt).toLocaleString('vi-VN')}` : ''}`;
   showOrigIn.checked = settings.showOriginal;
@@ -1312,32 +1308,44 @@ async function loadConfig() {
 }
 
 // ---- Tài khoản: menu, đăng nhập, đăng ký, trang cá nhân ---------------------------
-const userMenu = document.getElementById('user-menu');
+
+// Số tiền rút gọn cho nút header: 1,2tr / 350k.
+function fmtShort(n) {
+  const v = Number(n) || 0;
+  if (v >= 1e9) return `${(v / 1e9).toLocaleString('vi-VN', { maximumFractionDigits: 1 })} tỷ`;
+  if (v >= 1e6) return `${(v / 1e6).toLocaleString('vi-VN', { maximumFractionDigits: 1 })}tr`;
+  if (v >= 1e3) return `${Math.round(v / 1e3)}k`;
+  return `${v}`;
+}
+
+// Nút trên header: biểu tượng + nhãn.
+function hbtn({ icon, label, href, onclick, title, cls = '', link = true }) {
+  const inner = [h('span', { class: 'hb-icon', 'aria-hidden': 'true' }, icon), h('span', { class: 'hb-label' }, label)];
+  if (href) return h('a', { class: `hbtn ${cls}`, href, title: title || label, 'data-link': link ? true : null, 'aria-current': location.pathname === href.split('#')[0] ? 'page' : null }, inner);
+  return h('button', { class: `hbtn ${cls}`, type: 'button', onclick, title: title || label }, inner);
+}
 
 function renderUserMenu() {
   const here = encodeURIComponent(location.pathname + location.search);
   const onAuthPage = ['/login', '/register'].includes(location.pathname);
   const loginHref = onAuthPage ? '/login' : `/login?next=${here}`;
   const registerHref = onAuthPage ? '/register' : `/register?next=${here}`;
-  const mobile = document.getElementById('m-actions');
-  const gear = h('button', { class: 'link-btn', type: 'button', onclick: openSettings, 'aria-label': 'Cài đặt' }, '⚙︎');
+  const bar = document.getElementById('hdr-actions');
+  const settingsBtn = hbtn({ icon: '⚙', label: 'Cài đặt', onclick: openSettings, cls: 'hb-settings' });
+  bar.classList.toggle('logged', !!currentUser);
   if (currentUser) {
-    setChildren(userMenu,
-      h('span', {}, 'Xin chào, ', h('a', { class: 'user-name', href: '/account', 'data-link': true, title: currentUser.email }, currentUser.name)),
-      h('a', { href: '/account#wallet', 'data-link': true, title: 'Số dư ví' }, `Số dư: ${fmtVnd(currentUser.balanceVnd)}`),
-      h('a', { href: '/orders', 'data-link': true }, 'Đơn đấu giá'),
-      currentUser.role === 'admin' ? h('a', { href: '/admin' }, 'Quản trị') : null,
-      h('button', { class: 'link-btn', type: 'button', onclick: logout }, 'Đăng xuất'));
-    setChildren(mobile,
-      h('a', { href: '/orders', 'data-link': true }, 'Đơn'),
-      currentUser.role === 'admin' ? h('a', { href: '/admin' }, 'Quản trị') : null,
-      h('a', { href: '/account', 'data-link': true, class: 'user-name', title: currentUser.email }, '👤 ', currentUser.name),
-      gear);
+    setChildren(bar,
+      hbtn({ icon: '💰', label: fmtShort(currentUser.balanceVnd), href: '/account#wallet', title: `Số dư ví: ${fmtVnd(currentUser.balanceVnd)} – bấm để nạp tiền`, cls: 'hb-wallet' }),
+      hbtn({ icon: '📦', label: 'Đơn', href: '/orders', title: 'Đơn đấu giá của tôi' }),
+      currentUser.role === 'admin' ? hbtn({ icon: '🛠', label: 'Quản trị', href: '/admin', link: false }) : null,
+      hbtn({ icon: '👤', label: 'Tài khoản', href: '/account', title: `${currentUser.name} (${currentUser.email})` }),
+      settingsBtn,
+      hbtn({ icon: '⎋', label: 'Thoát', onclick: logout, title: 'Đăng xuất', cls: 'hb-logout' }));
   } else {
-    setChildren(userMenu,
-      h('a', { href: loginHref, 'data-link': true }, 'Đăng nhập'),
-      serverConfig.allowRegistration ? h('a', { href: registerHref, 'data-link': true }, 'Đăng ký') : null);
-    setChildren(mobile, h('a', { href: loginHref, 'data-link': true }, 'Đăng nhập'), gear);
+    setChildren(bar,
+      hbtn({ icon: '👤', label: 'Đăng nhập', href: loginHref, cls: 'hb-primary' }),
+      serverConfig.allowRegistration ? hbtn({ icon: '✚', label: 'Đăng ký', href: registerHref }) : null,
+      settingsBtn);
   }
 }
 
@@ -1497,7 +1505,10 @@ function renderAccount() {
       `Vai trò: ${currentUser.role === 'admin' ? 'Quản trị viên' : 'Thành viên'} · Tham gia: ${new Date(currentUser.createdAt).toLocaleDateString('vi-VN')}`),
     walletPanel(),
     h('section', { class: 'panel' }, h('h2', {}, 'Thông tin'), profile),
-    h('section', { class: 'panel' }, h('h2', {}, 'Đổi mật khẩu'), pw)));
+    h('section', { class: 'panel' }, h('h2', {}, 'Đổi mật khẩu'), pw),
+    h('div', { style: 'margin-top:12px;display:flex;gap:8px;justify-content:center' },
+      h('button', { class: 'btn', type: 'button', onclick: openSettings }, '⚙ Cài đặt hiển thị'),
+      h('button', { class: 'btn', type: 'button', onclick: logout }, 'Đăng xuất'))));
 }
 
 loadConfig().finally(route);

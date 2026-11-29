@@ -129,7 +129,27 @@ h1, h2, h3 { line-height: 1.35; }
 /* ---------------------------------------------------------------------
    Header trang người dùng
    --------------------------------------------------------------------- */
-.site-header { background: var(--header-bg); border-bottom: 1px solid var(--border); }
+.site-header { background: var(--header-bg); border-bottom: 1px solid var(--border); box-shadow: 0 2px 8px rgba(0, 0, 0, .06); position: relative; z-index: 10; }
+
+/* Nút trên header: biểu tượng + nhãn */
+.hdr-actions { display: flex; align-items: stretch; gap: 6px; margin-left: auto; flex-shrink: 0; }
+.hbtn {
+  display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  min-width: 58px; height: 50px; padding: 4px 8px; border-radius: 10px;
+  border: 1px solid var(--border); background: var(--surface-2); color: var(--text);
+  font-size: 11px; font-weight: 600; line-height: 1.1; cursor: pointer; text-decoration: none !important;
+  transition: background .12s, border-color .12s, transform .08s;
+}
+.hbtn:hover { border-color: var(--bid); color: var(--bid); background: var(--surface); }
+.hbtn:active { transform: scale(.97); }
+.hbtn[aria-current=page] { border-color: var(--bid); color: var(--bid); background: var(--surface); }
+.hb-icon { font-size: 18px; line-height: 1; }
+.hb-label { white-space: nowrap; max-width: 76px; overflow: hidden; text-overflow: ellipsis; }
+.hbtn.hb-primary { background: var(--bid); border-color: var(--bid); color: #fff; }
+.hbtn.hb-primary:hover { background: var(--bid-dark); color: #fff; }
+.hbtn.hb-wallet { border-color: var(--ok); color: var(--ok); background: var(--ok-soft); }
+.hbtn.hb-wallet:hover { color: var(--ok); }
+.hbtn.hb-wallet .hb-label { font-variant-numeric: tabular-nums; }
 .utility { border-bottom: 1px solid var(--border); font-size: 12px; color: var(--muted); }
 .utility-inner { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 30px; }
 .utility-right { display: flex; align-items: center; gap: 14px; }
@@ -594,10 +614,15 @@ body.has-mobile-bar .site-toast { bottom: 88px; }
   .utility { display: none; }
   .header-main { flex-wrap: wrap; gap: 8px; padding-top: 8px; padding-bottom: 8px; }
   .logo-mark { width: 30px; height: 30px; font-size: 12px; border-radius: 7px; }
-  .logo-text { font-size: 15px; }
+  .logo-text { font-size: 14px; }
   .logo-text small { display: none; }
-  .m-actions { display: flex !important; margin-left: auto; align-items: center; gap: 12px; font-size: 13px; }
-  .searchbox { flex-basis: 100%; max-width: none; }
+  .searchbox { flex-basis: 100%; max-width: none; order: 3; }
+  .hdr-actions { gap: 3px; order: 2; }
+  .hbtn { min-width: 0; width: 50px; height: 46px; padding: 3px 1px; border-radius: 9px; font-size: 9.5px; letter-spacing: -.2px; }
+  .hb-icon { font-size: 16px; }
+  .hb-label { max-width: 49px; }
+  .header-main .logo { gap: 6px; }
+  .hbtn.hb-logout, .hdr-actions.logged .hb-settings { display: none; }
   .searchbox-row { height: 40px; }
   .search-cat { display: none; }
   .search-btn { padding: 0 14px; }
@@ -685,4 +710,8 @@ body.has-mobile-bar .site-toast { bottom: 88px; }
   .mobile-bar .btn { min-height: 44px; }
   body.has-mobile-bar { padding-bottom: 72px; }
 }
-.m-actions { display: none; }
+
+/* Màn hình rất hẹp: chỉ giữ biểu tượng logo để các nút header nằm cùng một hàng. */
+@media (max-width: 380px) {
+  .header-main .logo-text { display: none; }
+}
