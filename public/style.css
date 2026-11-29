@@ -810,3 +810,51 @@ body.has-mobile-bar .fab-tr { bottom: calc(84px + env(safe-area-inset-bottom)); 
   .fab-tr .fab-ico { width: 30px; height: 30px; }
 }
 @media print { .fab-tr { display: none; } }
+
+/* ---- Danh mục kiểu Yahoo ---- */
+.catnav a.catnav-all { font-weight: 700; color: var(--bid); }
+.cat-cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.cat-card {
+  display: flex; flex-direction: column; min-width: 0; padding: 10px 12px; border: 1px solid var(--border);
+  border-radius: 10px; background: var(--surface);
+}
+.cat-card-head { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 14px; color: var(--text); }
+.cat-card-head:hover { color: var(--bid); text-decoration: none; }
+.cat-card-head .cat-icon { font-size: 22px; width: 28px; }
+.cat-card-head .cat-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cat-kids { list-style: none; margin: 8px 0 0; padding: 0 0 0 36px; display: grid; gap: 3px; font-size: 13px; }
+.cat-kids a { color: var(--link); display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cat-more { margin-top: auto; padding-top: 6px; padding-left: 36px; font-size: 12px; color: var(--muted); }
+.cat-page { max-width: 1100px; margin: 0 auto; }
+.cat-page h1 { font-size: 22px; margin: 0 0 12px; }
+.cat-index { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 16px; }
+.cat-index a {
+  padding: 5px 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface);
+  font-size: 13px; color: var(--text); white-space: nowrap;
+}
+.cat-index a:hover { border-color: var(--bid); color: var(--bid); text-decoration: none; }
+.cat-block { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; margin-bottom: 12px; scroll-margin-top: 12px; }
+.cat-block h2 { display: flex; align-items: baseline; gap: 10px; font-size: 17px; margin: 0 0 8px; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
+.cat-block h2 a { color: var(--text); display: inline-flex; align-items: center; gap: 8px; }
+.cat-block h2 a:hover { color: var(--bid); text-decoration: none; }
+.cat-block h2 .count, .cat-list .count { color: var(--faint); font-size: 12px; font-weight: 400; }
+.cat-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px 16px; font-size: 13px; }
+.cat-list a { display: flex; gap: 6px; align-items: baseline; padding: 4px 0; color: var(--link); min-width: 0; }
+.cat-list a span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cat-list .count { margin-left: auto; flex-shrink: 0; }
+.filter-list .cat-up a { color: var(--muted); }
+.filter-list .cat-cur a { font-weight: 700; }
+@media (max-width: 1000px) {
+  .cat-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .cat-list { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 760px) {
+  .cat-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .cat-card { padding: 8px 10px; }
+  .cat-card-head { font-size: 13px; }
+  .cat-card-head .cat-icon { font-size: 18px; width: 22px; }
+  .cat-kids { padding-left: 0; font-size: 12px; }
+  .cat-kids li:nth-child(n+4) { display: none; }
+  .cat-more { padding-left: 0; }
+  .cat-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

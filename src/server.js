@@ -17,6 +17,7 @@ import { bidsRouter, adminBidsRouter } from './bids.js';
 import { autoBidAdminRouter, startAutoBidWorker } from './autobid.js';
 import { topupsRouter, adminTopupsRouter } from './topups.js';
 import { notificationsRouter, startOutbidMonitor } from './notify.js';
+import { categoriesRouter, categoriesAdminRouter, startCategoryRefresher, localizeSearch, localizeItemPath } from './categories.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
@@ -69,6 +70,8 @@ export function createApp() {
   app.use('/api/topups', topupsRouter());
   app.use('/api/notifications', notificationsRouter());
   app.use('/api/admin', emailAdminRouter());
+  app.use('/api/admin', categoriesAdminRouter());
+  app.use('/api/categories', categoriesRouter());
   app.get('/verify-email', verifyEmailHandler);
   app.use('/api/admin', adminTopupsRouter());
 
@@ -171,6 +174,11 @@ export function createApp() {
         if (result.currentCategory) result.currentCategory.nameVi = tr.texts[texts.length - 1];
         result.translation = { provider: tr.provider, error: tr.error };
       }
+      try {
+        await localizeSearch(result);
+      } catch (err) {
+        console.error('categories:', err.message);
+      }
       res.json(result);
     } catch (err) {
       next(err);
@@ -182,6 +190,11 @@ export function createApp() {
       const id = yahoo.parseAuctionId(req.params.id);
       if (!id) return res.status(400).json({ error: 'Mã sản phẩm không hợp lệ.' });
       const item = structuredClone(await getItemCached(id));
+      try {
+        item.categoryPath = await localizeItemPath(item.categoryPath);
+      } catch (err) {
+        console.error('categories:', err.message);
+      }
       item.shipping = await getShippingCached(item, (await getSettings()).shipDestPref).catch(() => null);
       item.vi = null;
       item.translation = null;
@@ -316,6 +329,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     await ensureAdminFromEnv();
     if (process.env.AUTO_BID_WORKER !== '0') await startAutoBidWorker();
     if (process.env.OUTBID_MONITOR !== '0') startOutbidMonitor();
+    if (process.env.CATEGORY_REFRESH !== '0') startCategoryRefresher();
   } catch (err) {
     console.error(err.message);
     process.exit(1);

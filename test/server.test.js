@@ -57,7 +57,7 @@ test('GET /api/search trả về sản phẩm có tiêu đề đã dịch', asyn
     if (/[぀-ヿ一-鿿]/.test(it.title)) assert.equal(it.titleVi, `VI:${it.title.trim()}`);
   }
   assert.equal(data.translation.provider, 'google');
-  assert.ok(data.categories[0].nameVi.startsWith('VI:'));
+  assert.equal(data.categories[0].nameVi, 'Đồ chơi, game'); // tên danh mục dịch sẵn
 });
 
 test('GET /api/search mặc định không dịch trên máy chủ (trình duyệt tự dịch)', async () => {

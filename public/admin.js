@@ -95,7 +95,7 @@ function openForm(title, fields, submitLabel, onSubmit) {
 function show(tab, ...children) {
   if (currentTab() === tab) setChildren(main, ...children);
 }
-const TABS = { overview: renderOverview, bids: renderBids, finance: renderFinance, yahoo: renderYahoo, email: renderEmail, rate: renderRate, users: renderUsers, settings: renderSettings };
+const TABS = { overview: renderOverview, bids: renderBids, finance: renderFinance, yahoo: renderYahoo, email: renderEmail, categories: renderCategoriesAdmin, rate: renderRate, users: renderUsers, settings: renderSettings };
 function currentTab() {
   const t = location.hash.replace('#', '').split('?')[0];
   return TABS[t] ? t : 'overview';
@@ -980,6 +980,76 @@ const PRESET_VALUES = {
   zoho: { host: 'smtp.zoho.com', port: 465, secure: true },
   outlook: { host: 'smtp.office365.com', port: 587, secure: false },
 };
+
+// ---- Danh mục (tên tiếng Việt) -------------------------------------------------------------
+const catFilter = { q: '', untranslated: false, parent: '' };
+async function renderCategoriesAdmin() {
+  const params = new URLSearchParams();
+  if (catFilter.q) params.set('q', catFilter.q);
+  if (catFilter.untranslated) params.set('untranslated', '1');
+  if (catFilter.parent) params.set('parent', catFilter.parent);
+  const data = await api(`/api/admin/categories?${params}`);
+  const search = h('input', { class: 'input grow', type: 'search', placeholder: 'Tìm theo tên tiếng Nhật, tiếng Việt hoặc mã…', value: catFilter.q });
+  let t;
+  search.addEventListener('input', () => {
+    clearTimeout(t);
+    t = setTimeout(() => {
+      catFilter.q = search.value.trim();
+      renderCategoriesAdmin().then(() => {
+        const s = main.querySelector('input[type=search]');
+        s?.focus();
+        s?.setSelectionRange(s.value.length, s.value.length);
+      });
+    }, 300);
+  });
+  const parentSel = h('select', { class: 'input', onchange: (e) => { catFilter.parent = e.target.value; renderCategoriesAdmin(); } },
+    h('option', { value: '' }, 'Mọi danh mục'),
+    data.tops.map((c) => h('option', { value: c.id, selected: String(catFilter.parent) === String(c.id) }, `Con của: ${c.name}`)));
+  const onlyUntr = h('label', { class: 'check' },
+    h('input', { type: 'checkbox', checked: catFilter.untranslated, onchange: (e) => { catFilter.untranslated = e.target.checked; renderCategoriesAdmin(); } }),
+    ' Chỉ hiện tên chưa dịch');
+
+  const rows = data.categories.map((c) => {
+    const input = h('input', { class: 'input', value: c.vi || '', placeholder: 'Chưa dịch – khách thấy bản dịch Google', maxlength: 200 });
+    const save = async () => {
+      try {
+        const r = await api(`/api/admin/categories/${c.id}`, { method: 'PUT', json: { vi: input.value } });
+        input.value = r.vi || '';
+        toast('Đã lưu tên danh mục.');
+      } catch (ex) {
+        toast(ex.message, true);
+      }
+    };
+    input.addEventListener('keydown', (e) => e.key === 'Enter' && save());
+    return h('tr', {},
+      h('td', { 'data-label': 'Mã' }, h('a', { href: `/search?category=${c.id}`, target: '_blank' }, c.id)),
+      h('td', { class: 'wrap', 'data-label': 'Tên Yahoo' }, h('span', { lang: 'ja' }, c.ja),
+        c.parentName ? h('div', { class: 'email' }, `trong: ${c.parentName}`) : c.top ? h('div', { class: 'email' }, 'Danh mục cấp 1') : null),
+      h('td', { 'data-label': 'Tên tiếng Việt', style: 'min-width:240px' }, input, c.manual ? h('div', { class: 'email' }, 'Đã sửa tay') : null),
+      h('td', { 'data-label': 'Sản phẩm' }, c.count != null ? fmtNum(c.count) : '—'),
+      h('td', { class: 'cell-actions' }, h('button', { class: 'btn btn-sm btn-primary', type: 'button', onclick: save }, 'Lưu')));
+  });
+
+  show('categories',
+    h('h1', {}, 'Danh mục'),
+    h('p', { class: 'muted small' },
+      'Danh mục và danh mục con được tải từ Yahoo (tự cập nhật mỗi 6 giờ) và hiển thị tên tiếng Việt dịch sẵn. ',
+      'Sửa tên rồi bấm Lưu (hoặc Enter); để trống để dùng lại tên dịch sẵn. Tên chưa dịch sẽ được Google dịch trên trình duyệt của khách.'),
+    h('div', { class: 'toolbar' }, search, parentSel, onlyUntr,
+      h('button', { class: 'btn', type: 'button', onclick: async () => {
+        try {
+          toast((await api('/api/admin/categories/refresh', { method: 'POST' })).message);
+        } catch (ex) {
+          toast(ex.message, true);
+        }
+      } }, '⟳ Cập nhật từ Yahoo')),
+    h('p', { class: 'muted small' }, `${fmtNum(data.total)} danh mục · ${fmtNum(data.untranslated)} chưa dịch · hiện ${data.categories.length}`),
+    h('div', { class: 'table-wrap' }, rows.length
+      ? h('table', { class: 'data cats' },
+          h('thead', {}, h('tr', {}, ['Mã', 'Tên Yahoo', 'Tên tiếng Việt', 'Sản phẩm', ''].map((x) => h('th', {}, x)))),
+          h('tbody', {}, rows))
+      : h('div', { class: 'empty' }, data.total ? 'Không có danh mục phù hợp.' : 'Chưa có danh mục. Bấm “Cập nhật từ Yahoo” để tải.')));
+}
 
 async function renderEmail() {
   const cfg = await api('/api/admin/email');

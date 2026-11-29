@@ -362,6 +362,15 @@ Kết quả của mỗi lần tự đặt giá:
 
 Mỗi lần chỉ đặt một đơn, đơn sắp kết thúc được đặt trước. Ảnh chụp được giữ 30 ngày.
 
+#### Danh mục (giống Yahoo, tên tiếng Việt dịch sẵn)
+
+- Thanh danh mục, trang chủ và trang **Tất cả danh mục** (`/categories`) hiển thị 20 danh mục chính của Yahoo kèm
+  danh mục con và số sản phẩm, tên tiếng Việt dịch sẵn (không cần Google). Trang tìm kiếm có đường dẫn danh mục
+  (Trang chủ › Danh mục › Đồ chơi, game › Game) và danh sách danh mục con giống Yahoo.
+- Danh mục con được máy chủ tải từ Yahoo khi khởi động và tự cập nhật mỗi 6 giờ (tắt bằng `CATEGORY_REFRESH=0`).
+- Mục **Danh mục** trong `/admin`: sửa tên tiếng Việt của bất kỳ danh mục nào, lọc "Chỉ hiện tên chưa dịch", bấm
+  **Cập nhật từ Yahoo** để tải lại ngay. Tên chưa dịch vẫn được Google dịch trên trình duyệt của khách.
+
 #### Hạng thành viên & phí đặt hộ
 
 Khách được xếp 5 hạng **BRONZE → SILVER → GOLD → PLATINUM → TITANIUM**, mỗi hạng có phí đặt hộ riêng
