@@ -910,6 +910,7 @@ async function renderBidBox(box, item) {
       const r = await api('/api/bids', { method: 'POST', json: { auctionId: item.id, maxBidJpy: v, note: noteIn.value } });
       setBalance(r.balanceVnd);
       toast(`Đã gửi đơn #${r.bid.id}. Chúng tôi sẽ đặt giá trên Yahoo sớm nhất.`);
+      askNotificationPermission();
       renderBidBox(box, item);
     } catch (ex) {
       err.textContent = ex.message;
@@ -970,7 +971,7 @@ async function renderOrders() {
   function orderCard(b) {
     const live = b.live;
     const left = live ? timeLeftShort(live.endTime) : null;
-    const outbid = live && b.status === 'placed' && live.price > b.maxBidJpy;
+    const outbid = OPEN_BID.includes(b.status) && ((live && live.price > b.maxBidJpy) || (!live && b.outbidPriceJpy));
     return h('article', { class: 'order-card' },
       h('a', { class: 'order-img', href: `/item/${b.auctionId}`, 'data-link': true }, b.image ? img(b.image) : null),
       h('div', { class: 'order-body' },
@@ -1305,6 +1306,7 @@ async function loadConfig() {
     /* dùng cấu hình mặc định */
   }
   renderRateBadge();
+  startNotificationPolling();
 }
 
 // ---- Tài khoản: menu, đăng nhập, đăng ký, trang cá nhân ---------------------------
@@ -1325,6 +1327,89 @@ function hbtn({ icon, label, href, onclick, title, cls = '', link = true }) {
   return h('button', { class: `hbtn ${cls}`, type: 'button', onclick, title: title || label }, inner);
 }
 
+function withBadge(el, n) {
+  if (n > 0) el.append(h('span', { class: 'hb-badge', 'aria-label': `${n} thông báo mới` }, n > 9 ? '9+' : n));
+  return el;
+}
+
+// ---- Thông báo (bị vượt giá…) -----------------------------------------------------------
+let unreadCount = 0;
+const shownNotices = new Set();
+let noticeQueue = [];
+let noticeOpen = false;
+let pollTimer = null;
+
+async function pollNotifications() {
+  if (!currentUser) return;
+  let data;
+  try {
+    data = await api('/api/notifications?unread=1');
+  } catch {
+    return;
+  }
+  if (data.unread !== unreadCount) {
+    unreadCount = data.unread;
+    renderUserMenu();
+  }
+  const fresh = data.notifications.filter((n) => !shownNotices.has(n.id)).reverse();
+  for (const n of fresh) {
+    shownNotices.add(n.id);
+    noticeQueue.push(n);
+    // Thông báo của trình duyệt khi người dùng đang ở tab khác (nếu đã cho phép).
+    if (document.hidden && 'Notification' in window && Notification.permission === 'granted') {
+      try {
+        const native = new Notification(n.title, { body: n.message, tag: `dgn-${n.id}` });
+        native.onclick = () => { window.focus(); native.close(); };
+      } catch {
+        /* một số trình duyệt di động không hỗ trợ */
+      }
+    }
+  }
+  showNextNotice();
+}
+
+function showNextNotice() {
+  if (noticeOpen || !noticeQueue.length) return;
+  const n = noticeQueue.shift();
+  noticeOpen = true;
+  const dlg = h('dialog', { class: 'dialog notice-dialog' });
+  const markRead = () => api(`/api/notifications/${n.id}/read`, { method: 'POST', json: {} }).catch(() => {});
+  const done = async (go) => {
+    dlg.close();
+    await markRead();
+    unreadCount = Math.max(0, unreadCount - 1);
+    renderUserMenu();
+    if (go && n.link) navigate(n.link);
+  };
+  dlg.addEventListener('close', () => {
+    dlg.remove();
+    noticeOpen = false;
+    setTimeout(showNextNotice, 300);
+  });
+  setChildren(dlg,
+    h('div', { class: 'notice-icon', 'aria-hidden': 'true' }, n.type === 'outbid' ? '⚠️' : '🔔'),
+    h('h2', {}, n.title),
+    h('p', {}, n.message),
+    h('div', { class: 'dialog-actions' },
+      h('button', { class: 'btn', type: 'button', onclick: () => done(false) }, 'Để sau'),
+      n.link ? h('button', { class: 'btn btn-bid', type: 'button', onclick: () => done(true) }, n.type === 'outbid' ? 'Nâng giá ngay' : 'Xem') : null));
+  document.body.append(dlg);
+  dlg.showModal();
+}
+
+function startNotificationPolling() {
+  clearInterval(pollTimer);
+  if (!currentUser) return;
+  pollNotifications();
+  pollTimer = setInterval(pollNotifications, 60 * 1000);
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) pollNotifications(); });
+
+// Xin quyền thông báo của trình duyệt (gọi sau khi khách đặt giá thành công).
+function askNotificationPermission() {
+  if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission().catch(() => {});
+}
+
 function renderUserMenu() {
   const here = encodeURIComponent(location.pathname + location.search);
   const onAuthPage = ['/login', '/register'].includes(location.pathname);
@@ -1336,7 +1421,7 @@ function renderUserMenu() {
   if (currentUser) {
     setChildren(bar,
       hbtn({ icon: '💰', label: fmtShort(currentUser.balanceVnd), href: '/account#wallet', title: `Số dư ví: ${fmtVnd(currentUser.balanceVnd)} – bấm để nạp tiền`, cls: 'hb-wallet' }),
-      hbtn({ icon: '📦', label: 'Đơn', href: '/orders', title: 'Đơn đấu giá của tôi' }),
+      withBadge(hbtn({ icon: '📦', label: 'Đơn', href: '/orders', title: 'Đơn đấu giá của tôi' }), unreadCount),
       currentUser.role === 'admin' ? hbtn({ icon: '🛠', label: 'Quản trị', href: '/admin', link: false }) : null,
       hbtn({ icon: '👤', label: 'Tài khoản', href: '/account', title: `${currentUser.name} (${currentUser.email})` }),
       settingsBtn,
@@ -1356,6 +1441,8 @@ async function logout() {
     /* bỏ qua */
   }
   currentUser = null;
+  unreadCount = 0;
+  clearInterval(pollTimer);
   navigate('/');
 }
 

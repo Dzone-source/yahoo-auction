@@ -108,6 +108,7 @@ export function publicBid(r, live = null) {
     updatedAt: iso(r.updated_at),
     shipFeeJpy: r.ship_fee_jpy,
     shipStatus: r.ship_status,
+    outbidPriceJpy: r.outbid_price_jpy ?? null,
     estimate: estimate(jpy, r.rate_vnd, r.fee_percent, r.fee_fixed_vnd, r.ship_fee_jpy),
     live,
     user: r.user_email ? { id: r.user_id, email: r.user_email, name: r.user_name } : undefined,
@@ -298,6 +299,7 @@ export function bidsRouter() {
       if (!OPEN_STATUSES.includes(cur.status)) throw new HttpError(409, 'Đơn vừa được cập nhật, vui lòng tải lại.');
       await c.q(
         `UPDATE bid_requests SET max_bid_jpy = ?, status = 'pending', updated_at = UTC_TIMESTAMP(), updated_by = ?,
+           outbid_price_jpy = NULL, outbid_at = NULL,
            auto_status = IF(auto_status IN ('queued','running'), auto_status, 'none'), auto_message = IF(auto_status IN ('queued','running'), auto_message, NULL)
          WHERE id = ?`,
         [maxBid, req.user.id, id],

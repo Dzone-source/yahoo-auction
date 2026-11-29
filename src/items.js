@@ -21,7 +21,7 @@ export async function getItemCached(id, { fresh = false } = {}) {
 }
 
 /** Tóm tắt trạng thái hiện tại của nhiều sản phẩm (bỏ qua sản phẩm lỗi), tối đa 4 yêu cầu song song. */
-export async function liveInfo(ids) {
+export async function liveInfo(ids, { fresh = false } = {}) {
   const unique = [...new Set(ids)];
   const out = new Map();
   let next = 0;
@@ -29,7 +29,7 @@ export async function liveInfo(ids) {
     while (next < unique.length) {
       const id = unique[next++];
       try {
-        const it = await getItemCached(id);
+        const it = await getItemCached(id, { fresh });
         out.set(id, {
           price: it.price,
           bids: it.bids,

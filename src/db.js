@@ -96,6 +96,8 @@ const SCHEMA = [
      extra_fee_vnd   BIGINT NOT NULL DEFAULT 0,
      ship_fee_jpy    INT UNSIGNED NULL,
      ship_status     VARCHAR(16) NULL,
+     outbid_price_jpy INT UNSIGNED NULL,
+     outbid_at       DATETIME NULL,
      rate_vnd        DECIMAL(12,4) NOT NULL,
      fee_percent     DECIMAL(6,3) NOT NULL DEFAULT 0,
      fee_fixed_vnd   BIGINT NOT NULL DEFAULT 0,
@@ -150,6 +152,20 @@ const SCHEMA = [
      CONSTRAINT fk_topups_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
      CONSTRAINT fk_topups_processed_by FOREIGN KEY (processed_by) REFERENCES users(id) ON DELETE SET NULL
    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+  `CREATE TABLE IF NOT EXISTS notifications (
+     id         INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+     user_id    INT UNSIGNED NOT NULL,
+     type       VARCHAR(32) NOT NULL,
+     bid_id     INT UNSIGNED NULL,
+     title      VARCHAR(200) NOT NULL,
+     message    VARCHAR(1000) NOT NULL,
+     link       VARCHAR(255) NULL,
+     created_at DATETIME NOT NULL,
+     read_at    DATETIME NULL,
+     KEY idx_notif_user (user_id, read_at, id),
+     CONSTRAINT fk_notif_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+     CONSTRAINT fk_notif_bid FOREIGN KEY (bid_id) REFERENCES bid_requests(id) ON DELETE CASCADE
+   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
   `CREATE TABLE IF NOT EXISTS wallet_transactions (
      id            INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
      user_id       INT UNSIGNED NOT NULL,
@@ -189,6 +205,9 @@ async function migrate(p) {
     auto_finished_at: 'DATETIME NULL',
     auto_screenshot: 'VARCHAR(255) NULL',
   };
+  if (!(await column('bid_requests', 'outbid_price_jpy'))) {
+    await p.query('ALTER TABLE bid_requests ADD COLUMN outbid_price_jpy INT UNSIGNED NULL, ADD COLUMN outbid_at DATETIME NULL');
+  }
   if (!(await column('bid_requests', 'ship_fee_jpy'))) {
     await p.query('ALTER TABLE bid_requests ADD COLUMN ship_fee_jpy INT UNSIGNED NULL, ADD COLUMN ship_status VARCHAR(16) NULL');
   }

@@ -14,6 +14,7 @@ import { getItemCached, getShippingCached } from './items.js';
 import { bidsRouter, adminBidsRouter } from './bids.js';
 import { autoBidAdminRouter, startAutoBidWorker } from './autobid.js';
 import { topupsRouter, adminTopupsRouter } from './topups.js';
+import { notificationsRouter, startOutbidMonitor } from './notify.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
@@ -64,6 +65,7 @@ export function createApp() {
   app.use('/api/admin', adminBidsRouter());
   app.use('/api/admin', autoBidAdminRouter());
   app.use('/api/topups', topupsRouter());
+  app.use('/api/notifications', notificationsRouter());
   app.use('/api/admin', adminTopupsRouter());
 
   app.get('/api/config', async (req, res, next) => {
@@ -297,6 +299,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     await initDb();
     await ensureAdminFromEnv();
     if (process.env.AUTO_BID_WORKER !== '0') await startAutoBidWorker();
+    if (process.env.OUTBID_MONITOR !== '0') startOutbidMonitor();
   } catch (err) {
     console.error(err.message);
     process.exit(1);

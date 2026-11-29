@@ -134,8 +134,8 @@ h1, h2, h3 { line-height: 1.35; }
 /* Nút trên header: biểu tượng + nhãn */
 .hdr-actions { display: flex; align-items: stretch; gap: 6px; margin-left: auto; flex-shrink: 0; }
 .hbtn {
-  display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
-  min-width: 58px; height: 50px; padding: 4px 8px; border-radius: 10px;
+  position: relative; display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  width: 66px; height: 52px; padding: 4px 2px; border-radius: 10px; flex-shrink: 0;
   border: 1px solid var(--border); background: var(--surface-2); color: var(--text);
   font-size: 11px; font-weight: 600; line-height: 1.1; cursor: pointer; text-decoration: none !important;
   transition: background .12s, border-color .12s, transform .08s;
@@ -144,7 +144,18 @@ h1, h2, h3 { line-height: 1.35; }
 .hbtn:active { transform: scale(.97); }
 .hbtn[aria-current=page] { border-color: var(--bid); color: var(--bid); background: var(--surface); }
 .hb-icon { font-size: 18px; line-height: 1; }
-.hb-label { white-space: nowrap; max-width: 76px; overflow: hidden; text-overflow: ellipsis; }
+.hb-label { white-space: nowrap; max-width: 62px; overflow: hidden; text-overflow: ellipsis; }
+.hb-badge {
+  position: absolute; top: -6px; right: -6px; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 9px;
+  background: var(--price); color: #fff; font-size: 11px; font-weight: 700; line-height: 18px; text-align: center;
+  box-shadow: 0 0 0 2px var(--header-bg);
+}
+.notice-dialog { text-align: center; width: min(400px, calc(100vw - 32px)); }
+.notice-dialog .notice-icon { font-size: 40px; line-height: 1; margin-bottom: 6px; }
+.notice-dialog h2 { margin: 0 0 8px; }
+.notice-dialog p { margin: 0 0 8px; line-height: 1.6; }
+.notice-dialog .dialog-actions { justify-content: center; }
+.notice-dialog .dialog-actions .btn { min-width: 120px; }
 .hbtn.hb-primary { background: var(--bid); border-color: var(--bid); color: #fff; }
 .hbtn.hb-primary:hover { background: var(--bid-dark); color: #fff; }
 .hbtn.hb-wallet { border-color: var(--ok); color: var(--ok); background: var(--ok-soft); }
@@ -548,7 +559,9 @@ body.has-mobile-bar .site-toast { bottom: 88px; }
 .order-body { flex: 1; min-width: 0; display: grid; gap: 6px; }
 .order-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .order-title { font-weight: 600; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.order-facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 4px 12px; font-size: 13px; }
+/* Lưới thông tin đơn: số cột cố định để các ô thẳng hàng (PC 4, tablet 3, điện thoại 2). */
+.order-facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px 16px; font-size: 13px; }
+.order-facts > div { min-width: 0; overflow-wrap: anywhere; }
 .order-facts span { display: block; color: var(--muted); font-size: 11px; }
 .order-facts small { color: var(--muted); }
 .order-note { font-size: 13px; background: var(--surface-2); border-radius: 6px; padding: 6px 10px; }
@@ -597,6 +610,7 @@ body.has-mobile-bar .site-toast { bottom: 88px; }
    Máy tính bảng
    ===================================================================== */
 @media (max-width: 1024px) {
+  .order-facts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .item-layout { grid-template-columns: minmax(0, 1fr) 340px; }
   .grid.list .card-body { grid-template-columns: minmax(0, 1fr) 130px; }
   .grid.list .card-meta { grid-column: 2; grid-row: auto; flex-direction: row; justify-content: flex-end; gap: 10px; }
@@ -618,6 +632,7 @@ body.has-mobile-bar .site-toast { bottom: 88px; }
   .logo-text small { display: none; }
   .searchbox { flex-basis: 100%; max-width: none; order: 3; }
   .hdr-actions { gap: 3px; order: 2; }
+  .order-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 12px; }
   .hbtn { min-width: 0; width: 50px; height: 46px; padding: 3px 1px; border-radius: 9px; font-size: 9.5px; letter-spacing: -.2px; }
   .hb-icon { font-size: 16px; }
   .hb-label { max-width: 49px; }
