@@ -284,10 +284,22 @@ export function sanitizeDescription(html) {
     allowedSchemes: ['https', 'http'],
     allowedSchemesByTag: { img: ['https', 'http'] },
     transformTags: {
-      a: (tagName, attribs) => ({
-        tagName,
-        attribs: { ...attribs, target: '_blank', rel: 'noopener noreferrer nofollow' },
-      }),
+      // Không đưa khách sang Yahoo: link tới phiên đấu giá Yahoo -> trang sản phẩm trên website này;
+      // link Yahoo khác -> chữ thường. Link ngoài Yahoo giữ nguyên (mở tab mới).
+      a: (tagName, attribs) => {
+        const href = attribs.href || '';
+        let host = '';
+        try {
+          host = new URL(href).hostname;
+        } catch {
+          /* href không hợp lệ */
+        }
+        if (/(^|\.)yahoo\.co\.jp$|(^|\.)yahoo\.com$|(^|\.)paypay/i.test(host)) {
+          const id = /\/auction\//i.test(href) || /aID=/i.test(href) ? parseAuctionId(href) : null;
+          return id ? { tagName: 'a', attribs: { href: `/item/${id}` } } : { tagName: 'span', attribs: {} };
+        }
+        return { tagName, attribs: { ...attribs, target: '_blank', rel: 'noopener noreferrer nofollow' } };
+      },
       img: (tagName, attribs) => ({
         tagName,
         attribs: { ...attribs, loading: 'lazy', referrerpolicy: 'no-referrer' },

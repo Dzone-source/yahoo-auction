@@ -139,13 +139,6 @@ async function api(url, opts = {}) {
   return data;
 }
 
-function googleTranslateLink(text) {
-  const t = (text || '').slice(0, 1800);
-  return `https://translate.google.com/?sl=ja&tl=vi&op=translate&text=${encodeURIComponent(t)}`;
-}
-function translatedPageLink(id) {
-  return `https://auctions-yahoo-co-jp.translate.goog/jp/auction/${encodeURIComponent(id)}?_x_tr_sl=ja&_x_tr_tl=vi&_x_tr_hl=vi`;
-}
 
 // ---- Đã xem gần đây ------------------------------------------------------------
 function rememberItem(item) {
@@ -466,8 +459,7 @@ async function renderSearch(params) {
       jaBox, qviFailed,
       h('div', { class: 'results-head' },
         h('h1', {}, heading),
-        h('div', { class: 'sub' }, `${fmtCount(data.total)} sản phẩm · trang ${page}/${totalPages} · `,
-          h('a', { href: data.sourceUrl, target: '_blank', rel: 'noopener' }, 'Xem trên Yahoo ↗'))),
+        h('div', { class: 'sub' }, `${fmtCount(data.total)} sản phẩm · trang ${page}/${totalPages}`)),
       h('div', { class: 'toolbar' }, filterBtn, sortTabs, sortSelect, h('div', { class: 'view-toggle', role: 'group', 'aria-label': 'Kiểu hiển thị' }, viewBtns)),
       activeFilters.length ? h('div', { class: 'active-filters' }, activeFilters) : null,
       notice,
@@ -736,10 +728,7 @@ async function renderItem(id) {
     ? h('div', { class: 'notice' },
         descTranslated && vi.title ? 'Một vài mục chưa dịch được' : 'Không dịch tự động được',
         ' (', item.translation?.error || 'lỗi dịch vụ dịch', '). ',
-        h('a', { href: location.pathname, onclick: (e) => { e.preventDefault(); route(); } }, 'Thử dịch lại'),
-        ', ',
-        h('a', { href: googleTranslateLink(item.descriptionText), target: '_blank', rel: 'noopener' }, 'dịch mô tả bằng Google Dịch'),
-        ' hoặc ', h('a', { href: translatedPageLink(item.id), target: '_blank', rel: 'noopener' }, 'mở trang gốc đã dịch'), '.')
+        h('a', { href: location.pathname, onclick: (e) => { e.preventDefault(); route(); } }, 'Thử dịch lại'), '.')
     : null;
 
   const mainLabel = isBuyNowOnly ? 'Giá mua ngay' : closed ? 'Giá cuối' : 'Giá hiện tại';
@@ -792,13 +781,11 @@ async function renderItem(id) {
       timeBox,
       h('div', { class: 'bb-actions' },
         cartToggle(item),
-        bidBox,
-        h('p', { class: 'bb-note' },
-          h('a', { href: translatedPageLink(item.id), target: '_blank', rel: 'noopener' }, 'Trang gốc dịch bởi Google ↗')))),
+        bidBox)),
     h('div', { class: 'panel seller-card' },
       h('h3', {}, 'Người bán'),
       h('div', { class: 'seller-name' },
-        item.seller.url ? h('a', { href: item.seller.url, target: '_blank', rel: 'noopener' }, item.seller.name || item.seller.id) : item.seller.name,
+        h('span', {}, item.seller.name || item.seller.id),
         item.seller.isStore ? [' ', h('span', { class: 'badge badge-store' }, 'Cửa hàng')] : null),
       h('div', { class: 'seller-meta' },
         item.seller.goodRating ? `Đánh giá tốt ${item.seller.goodRating}` : null,
@@ -815,7 +802,7 @@ async function renderItem(id) {
       ? h('a', { class: 'btn btn-bid', href: `/register?next=${encodeURIComponent(location.pathname)}`, 'data-link': true }, 'Đăng ký')
       : serverConfig.bidsEnabled !== false && !closed
         ? h('button', { class: 'btn btn-bid', type: 'button', onclick: () => bidBox.scrollIntoView({ behavior: 'smooth', block: 'center' }) }, 'Đặt giá')
-        : h('a', { class: 'btn btn-bid', href: item.url, target: '_blank', rel: 'noopener' }, 'Xem trên Yahoo'));
+        : h('button', { class: 'btn', type: 'button', disabled: true }, closed ? 'Đã kết thúc' : 'Tạm ngừng đặt giá'));
   document.body.classList.add('has-mobile-bar');
 
   if (!closed) startLiveSync(item, bidBox);
@@ -1150,10 +1137,7 @@ async function renderBidBox(box, item, opts = {}) {
     'Số dư: ', h('b', {}, fmtVnd(data.balanceVnd)),
     enough ? null : [' · ', h('span', { class: 'warn-text' }, `cần tối thiểu ${fmtVnd(need)}`), ' · ', h('a', { href: '/account#wallet', 'data-link': true }, 'Nạp tiền')]),
   err,
-  submit,
-  h('p', { class: 'bb-note' },
-    `Chúng tôi đặt giá tối đa của bạn trên Yahoo; Yahoo tự nâng giá dần nên giá thắng thường thấp hơn giá tối đa. `,
-    `Giữ cọc ${fmtVnd(st.depositVnd)}/đơn: không thắng thì hoàn cọc, thắng mà không thanh toán thì mất cọc.`));
+  submit);
   setChildren(box, head, wonNotice, form);
 }
 
@@ -1481,7 +1465,7 @@ async function renderOrders() {
             ? (!b.delivery || b.delivery.editable
                 ? h('button', { class: 'btn btn-sm btn-primary', type: 'button', onclick: () => deliveryDialog(b) }, b.delivery ? '🚚 Đổi cách nhận hàng' : '🚚 Tùy chọn giao hàng')
                 : null)
-            : h('a', { class: 'btn btn-sm', href: `https://auctions.yahoo.co.jp/jp/auction/${b.auctionId}`, target: '_blank', rel: 'noopener' }, 'Yahoo ↗'))));
+            : null)));
   }
 
   function invoiceBox(b) {
@@ -1737,8 +1721,7 @@ function renderError(message, id, status) {
     h('p', {},
       status === 401
         ? h('a', { class: 'btn btn-primary', href: `/login?next=${next}`, 'data-link': true }, 'Đăng nhập')
-        : h('button', { class: 'btn', type: 'button', onclick: route }, 'Thử lại'), ' ',
-      id ? h('a', { class: 'btn', href: `https://auctions.yahoo.co.jp/jp/auction/${encodeURIComponent(id)}`, target: '_blank', rel: 'noopener' }, 'Mở trên Yahoo ↗') : null)));
+        : h('button', { class: 'btn', type: 'button', onclick: route }, 'Thử lại'), ' ')));
 }
 
 // ---- Giỏ hàng (lưu sản phẩm để xem lại / đặt giá sau) -------------------------------------------

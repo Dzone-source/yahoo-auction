@@ -175,3 +175,12 @@ test('parseSearchHtml bỏ hàng Yahoo!フリマ / ショッピング (không ph
   assert.equal(r.items.length, 3);
   assert.ok(!r.items.some((it) => ['1254156799', 'r1253738404'].includes(it.id)));
 });
+
+test('mô tả: link phiên Yahoo -> trang sản phẩm trên web; link Yahoo khác -> chữ thường', () => {
+  const out = sanitizeDescription('<a href="https://auctions.yahoo.co.jp/jp/auction/x1234567890">他の出品</a>'
+    + '<a href="https://auctions.yahoo.co.jp/seller/abc">出品者</a><a href="https://example.com/x">外部</a>');
+  assert.match(out, /<a href="\/item\/x1234567890">他の出品<\/a>/);
+  assert.match(out, /<span>出品者<\/span>/);
+  assert.ok(!/yahoo/i.test(out));
+  assert.match(out, /href="https:\/\/example.com\/x"/);
+});
