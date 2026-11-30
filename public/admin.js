@@ -769,7 +769,7 @@ async function renderBids() {
     bidFilter.page = 1;
     renderBids();
   }, class: segClass(st, n) }, h('span', {}, label), h('span', { class: 'seg-n' }, fmtNum(n)))));
-  const search = h('input', { class: 'input grow', type: 'search', placeholder: 'Tìm mã sản phẩm, tên hàng, email khách…', value: bidFilter.q });
+  const search = h('input', { class: 'input grow', type: 'search', placeholder: 'Mã đơn (DG…), mã vận đơn, mã sản phẩm, tên hàng, email khách…', value: bidFilter.q });
   let debounce;
   search.addEventListener('input', () => {
     clearTimeout(debounce);
@@ -788,7 +788,7 @@ async function renderBids() {
         if (!e.currentTarget.src.includes('/img?')) e.currentTarget.src = `/img?url=${encodeURIComponent(b.image)}`;
       } }) : null),
       h('div', { class: 'order-body' },
-        h('div', { class: 'order-top' }, h('span', { class: 'small muted' }, `#${b.id} · ${b.auctionId} · tạo ${fmtDate(b.createdAt)}`), statusBadge(b.status)),
+        h('div', { class: 'order-top' }, h('span', { class: 'small muted' }, h('b', { class: 'order-code' }, b.code), ` · ${b.auctionId} · tạo ${fmtDate(b.createdAt)}`), statusBadge(b.status)),
         h('a', { class: 'order-title', href: `/item/${b.auctionId}`, target: '_blank', title: b.title }, b.titleVi || b.title),
         h('div', { class: 'order-facts' },
           h('div', {}, h('span', {}, 'Khách'), h('b', {}, b.user?.name || ''), h('div', { class: 'small muted' }, b.user?.email || '')),

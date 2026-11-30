@@ -7,6 +7,7 @@
 //   - Thắng và khách đã thanh toán (completed): quản trị viên chọn trừ cọc vào tiền thanh toán (captured)
 //     hoặc hoàn cọc về số dư.
 //   - Thắng nhưng khách không thanh toán (forfeited): khách mất cọc, không hoàn.
+import QRCode from 'qrcode';
 import { journeyOf, addEvent } from './tracking.js';
 import { deliveryOf } from './delivery.js';
 import { requireTermsAccepted } from './terms.js';
@@ -93,10 +94,18 @@ async function payFromWalletTx(bidId, { userId = null, by }) {
   });
 }
 
+/** Mã đơn hàng hiển thị cho khách/kho: DG + số đơn 6 chữ số (vd DG000123). */
+export const orderCode = (id) => `DG${String(id).padStart(6, '0')}`;
+const parseOrderCode = (q) => {
+  const m = String(q).trim().match(/^(?:DG|#)?0*(\d{1,9})$/i);
+  return m ? Number(m[1]) : null;
+};
+
 export function publicBid(r, live = null) {
   const jpy = r.final_price_jpy ?? r.max_bid_jpy;
   return {
     id: r.id,
+    code: orderCode(r.id),
     auctionId: r.auction_id,
     title: r.title,
     titleVi: r.title_vi,
@@ -311,6 +320,19 @@ export function bidsRouter() {
     res.status(201).json({ bid: publicBid(bid), balanceVnd: Number(u.balance_vnd) });
   }));
 
+  // Phiếu nhận hàng: mã đơn + mã vận đơn + QR (QR chứa mã đơn để kho quét/tìm nhanh).
+  r.get('/:id/slip', wrap(async (req, res) => {
+    const b = await one('SELECT * FROM bid_requests WHERE id = ? AND user_id = ?', [Number(req.params.id), req.user.id]);
+    if (!b) throw new HttpError(404, 'Không tìm thấy đơn.');
+    if (!['won', 'completed'].includes(b.status)) throw new HttpError(400, 'Phiếu nhận hàng chỉ có cho đơn đã thắng.');
+    const code = orderCode(b.id);
+    const qrSvg = await QRCode.toString(code, { type: 'svg', margin: 1, errorCorrectionLevel: 'M', color: { dark: '#000000', light: '#ffffff' } });
+    res.json({
+      code, qrSvg, title: b.title, titleVi: b.title_vi, status: b.status, customer: { name: req.user.name, email: req.user.email },
+      journey: journeyOf(b), delivery: deliveryOf(b),
+    });
+  }));
+
   // Nâng giá tối đa (đơn chờ duyệt hoặc đã đặt) -> đơn quay về "chờ duyệt" để quản trị viên cập nhật trên Yahoo.
   r.patch('/:id', wrap(async (req, res) => {
     const id = Number(req.params.id);
@@ -388,8 +410,12 @@ export function adminBidsRouter() {
     const q = String(req.query.q || '').trim();
     if (q) {
       const like = `%${q.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
-      where.push('(b.auction_id LIKE ? OR b.title LIKE ? OR b.title_vi LIKE ? OR u.email LIKE ? OR u.name LIKE ?)');
-      params.push(like, like, like, like, like);
+      // Tìm theo mã đơn (DG000123 / #123), mã vận đơn (Nhật hoặc Việt Nam), mã sản phẩm, tên hàng, khách.
+      const codeId = parseOrderCode(q);
+      const trackNo = q.replace(/[\s-]/g, '');
+      where.push(`(b.auction_id LIKE ? OR b.title LIKE ? OR b.title_vi LIKE ? OR u.email LIKE ? OR u.name LIKE ?
+        OR b.jp_tracking = ? OR b.delivery_tracking = ?${codeId ? ' OR b.id = ?' : ''})`);
+      params.push(like, like, like, like, like, trackNo, q, ...(codeId ? [codeId] : []));
     }
     const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
     const total = Number((await one(`SELECT COUNT(*) AS n FROM bid_requests b JOIN users u ON u.id = b.user_id ${whereSql}`, params)).n);

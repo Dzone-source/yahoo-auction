@@ -139,3 +139,24 @@ test('admin chạy kiểm tra hằng ngày ngay: tự đánh dấu đơn đã t�
   assert.equal(d.pending, 0);
   assert.equal(d.last.arrived, 1);
 });
+
+test('mã đơn hàng + phiếu nhận hàng (QR); admin tìm theo mã đơn / mã vận đơn', async () => {
+  const code = `DG${String(bidId).padStart(6, '0')}`;
+  const mine = (await cust.get('/api/bids?live=0')).data.bids.find((b) => b.id === bidId);
+  assert.equal(mine.code, code);
+  assert.equal(mine.journey.tracking, '432156789012');
+  const slip = await cust.get(`/api/bids/${bidId}/slip`);
+  assert.equal(slip.status, 200);
+  assert.equal(slip.data.code, code);
+  assert.match(slip.data.qrSvg, /^<svg/);
+  assert.equal(slip.data.journey.tracking, '432156789012');
+  // Khách khác không xem được phiếu
+  const other = client();
+  await other.post('/api/auth/register', { name: 'O', email: 'o@example.com', password: 'secret123', acceptTerms: true });
+  assert.equal((await other.get(`/api/bids/${bidId}/slip`)).status, 404);
+  // Admin tìm theo mã đơn, "#id", mã vận đơn (có gạch nối)
+  for (const q of [code, code.toLowerCase(), `#${bidId}`, '4321-5678-9012']) {
+    const r = await admin.get(`/api/admin/bids?status=&q=${encodeURIComponent(q)}`);
+    assert.deepEqual(r.data.bids.map((b) => b.id), [bidId], q);
+  }
+});

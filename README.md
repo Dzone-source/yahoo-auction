@@ -388,6 +388,15 @@ Mỗi lần chỉ đặt một đơn, đơn sắp kết thúc được đặt tr
 - Hàng tới Việt Nam: bấm **🇻🇳 Đã về kho Việt Nam**. Khách chọn nhận tại kho được báo "Mời bạn tới lấy" (đơn chuyển
   "Sẵn sàng lấy tại kho"); khách chưa chọn được nhắc chọn cách nhận hàng.
 
+#### Mã đơn hàng, mã vận đơn và phiếu nhận hàng
+
+- Mỗi đơn có **mã đơn hàng** cố định dạng `DG000123`. Trang **Đơn đấu giá** của khách (đơn đã thắng) hiện khung mã
+  đơn + **mã vận đơn** (hãng + số; thêm mã giao hàng tại Việt Nam nếu có), có nút sao chép.
+- Nút **🧾 Phiếu nhận hàng**: phiếu có mã QR (chứa mã đơn), mã đơn, mã vận đơn, tên sản phẩm, khách hàng, nơi nhận;
+  khách đưa màn hình hoặc **In phiếu** khi tới kho.
+- Admin: ô tìm kiếm ở **Đơn đặt giá** nhận mã đơn (`DG000123`, `#123`) hoặc mã vận đơn; máy quét QR dạng bàn phím
+  quét thẳng vào ô tìm kiếm để ra đúng đơn.
+
 #### Giao hàng sau khi thanh toán
 
 - Đơn đã thanh toán ("Hoàn tất") có nút **🚚 Tùy chọn giao hàng** ở trang Đơn đấu giá: khách chọn **Giao tận nơi**

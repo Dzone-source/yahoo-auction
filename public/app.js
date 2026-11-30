@@ -1147,6 +1147,76 @@ async function renderBidBox(box, item) {
   setChildren(box, head, wonNotice, form);
 }
 
+// ---- Mã đơn hàng / mã vận đơn và phiếu nhận hàng ---------------------------------------------
+async function copyText(text, btn) {
+  try {
+    await navigator.clipboard.writeText(text);
+    if (btn) {
+      const old = btn.textContent;
+      btn.textContent = '✓';
+      setTimeout(() => (btn.textContent = old), 1200);
+    }
+  } catch {
+    prompt('Sao chép:', text);
+  }
+}
+function codeItem(label, value, { mono = true, muted = false } = {}) {
+  return h('div', { class: 'code-item' },
+    h('span', { class: 'ci-label' }, label),
+    h('span', { class: 'ci-row' },
+      h('b', { class: `ci-value${mono ? ' mono' : ''}${muted ? ' muted' : ''}` }, value),
+      muted ? null : h('button', { class: 'ci-copy', type: 'button', title: 'Sao chép', onclick: (e) => copyText(value, e.currentTarget) }, '⧉')));
+}
+function codeStrip(b) {
+  const j = b.journey || {};
+  return h('div', { class: 'code-strip' },
+    codeItem('Mã đơn hàng', b.code),
+    j.tracking ? codeItem(`Mã vận đơn${j.carrier ? ` · ${j.carrier.name.replace(/\s*\(.*\)/, '')}` : ''}`, j.tracking) : codeItem('Mã vận đơn', 'Chưa có – chờ người bán gửi', { mono: false, muted: true }),
+    b.delivery?.tracking ? codeItem('Mã giao hàng tại VN', b.delivery.tracking) : null);
+}
+
+async function slipDialog(bidId) {
+  let s;
+  try {
+    s = await api(`/api/bids/${bidId}/slip`);
+  } catch (ex) {
+    return toast(ex.message, true);
+  }
+  const j = s.journey || {};
+  const d = s.delivery;
+  const qr = h('div', { class: 'slip-qr', html: s.qrSvg }); // SVG do máy chủ tạo từ mã đơn
+  const row = (k, v) => (v ? h('div', { class: 'slip-row' }, h('span', {}, k), h('b', {}, v)) : null);
+  const slip = h('div', { class: 'slip slip-print' },
+    h('div', { class: 'slip-head' }, h('img', { src: '/logo.png', alt: 'Đấu giá co2.vn', class: 'slip-logo' }), h('div', {}, h('b', {}, 'PHIẾU NHẬN HÀNG'), h('div', { class: 'small muted' }, 'Xuất trình tại kho để đối chiếu'))),
+    h('div', { class: 'slip-main' },
+      qr,
+      h('div', { class: 'slip-codes' },
+        h('div', { class: 'small muted' }, 'Mã đơn hàng'),
+        h('div', { class: 'slip-code' }, s.code),
+        h('div', { class: 'small muted', style: 'margin-top:8px' }, `Mã vận đơn${j.carrier ? ` (${j.carrier.name})` : ''}`),
+        h('div', { class: 'slip-track' }, j.tracking || '—'),
+        d?.tracking ? [h('div', { class: 'small muted', style: 'margin-top:8px' }, 'Mã giao hàng tại Việt Nam'), h('div', { class: 'slip-track' }, d.tracking)] : null)),
+    h('div', { class: 'slip-info' },
+      row('Sản phẩm', s.titleVi || s.title),
+      row('Khách hàng', [s.customer.name, d?.phone].filter(Boolean).join(' · ') || s.customer.email),
+      row('Email', s.customer.email),
+      d ? row(d.method === 'pickup' ? 'Nhận tại' : 'Giao tới', d.address) : row('Nhận hàng', 'Chưa chọn cách nhận hàng'),
+      row('Tình trạng', { won: 'Chờ thanh toán', paid: 'Chờ người bán gửi', to_jp: 'Đang tới kho Nhật', to_vn: 'Đang về Việt Nam', at_vn: 'Đã về kho Việt Nam', shipping_vn: 'Đang giao', ready: 'Sẵn sàng lấy tại kho', done: 'Đã nhận' }[j.stage] || '')));
+  const dlg = h('dialog', { class: 'dialog slip-dialog' },
+    slip,
+    h('div', { class: 'dialog-actions no-print' },
+      h('button', { class: 'btn', type: 'button', onclick: () => copyText(`${s.code}${j.tracking ? ` / ${j.tracking}` : ''}`) }, 'Sao chép mã'),
+      h('button', { class: 'btn', type: 'button', onclick: () => dlg.close() }, 'Đóng'),
+      h('button', { class: 'btn btn-primary', type: 'button', onclick: () => window.print() }, '🖨 In phiếu')));
+  dlg.addEventListener('close', () => {
+    document.body.classList.remove('printing-slip');
+    dlg.remove();
+  });
+  document.body.classList.add('printing-slip');
+  document.body.append(dlg);
+  dlg.showModal();
+}
+
 // ---- Giao hàng sau khi thanh toán ------------------------------------------------------------
 function deliveryBox(d) {
   return h('div', { class: `delivery-box st-${d.status}` },
@@ -1277,7 +1347,7 @@ function journeyCard(o) {
   return h('article', { class: 'order-card journey-card' },
     h('a', { class: 'order-img', href: `/item/${o.auctionId}`, 'data-link': true }, o.image ? img(o.image) : null),
     h('div', { class: 'order-body' },
-      h('div', { class: 'order-top' }, h('span', { class: 'small muted' }, `#${o.id}`), h('span', { class: `badge jn-badge st-${j.stage}` }, headline)),
+      h('div', { class: 'order-top' }, h('b', { class: 'order-code' }, `DG${String(o.id).padStart(6, '0')}`), h('span', { class: `badge jn-badge st-${j.stage}` }, headline)),
       h('a', { class: 'order-title', href: `/item/${o.auctionId}`, 'data-link': true, title: o.title }, o.titleVi || o.title),
       h('ol', { class: 'jn-steps' }, steps.map((st) => {
         const state = stepState(st.idx);
@@ -1354,7 +1424,7 @@ async function renderOrders() {
       h('a', { class: 'order-img', href: `/item/${b.auctionId}`, 'data-link': true }, b.image ? img(b.image) : null),
       h('div', { class: 'order-body' },
         h('div', { class: 'order-top' },
-          h('span', { class: 'small muted' }, `#${b.id} · ${new Date(b.createdAt).toLocaleString('vi-VN', { dateStyle: 'short', timeStyle: 'short' })}`),
+          h('span', { class: 'small muted' }, h('b', { class: 'order-code' }, b.code), ` · ${new Date(b.createdAt).toLocaleString('vi-VN', { dateStyle: 'short', timeStyle: 'short' })}`),
           statusBadge(b.status)),
         h('a', { class: 'order-title', href: `/item/${b.auctionId}`, 'data-link': true, title: b.title }, b.titleVi || b.title),
         h('div', { class: 'order-facts' },
@@ -1366,6 +1436,7 @@ async function renderOrders() {
           h('div', {}, h('span', {}, 'Tiền cọc'), h('b', {}, fmtVnd(b.depositVnd)), h('small', {}, ` · ${DEPOSIT_STATUS[b.depositStatus]}`)),
           null),
         outbid ? h('div', { class: 'warn-text' }, 'Đang bị vượt giá. Nâng giá nếu muốn tiếp tục đấu.') : null,
+        ['won', 'completed'].includes(b.status) ? codeStrip(b) : null,
         b.invoice ? invoiceBox(b) : null,
         b.delivery ? deliveryBox(b.delivery) : b.status === 'completed' ? h('div', { class: 'order-note delivery-todo' }, '🚚 Đơn đã thanh toán. Hãy chọn cách nhận hàng.') : null,
         b.adminNote ? h('div', { class: 'order-note' }, 'Ghi chú từ chúng tôi: ', b.adminNote) : null,
@@ -1393,6 +1464,9 @@ async function renderOrders() {
               toast(ex.message, true);
             }
           } }, 'Hủy đơn') : null,
+          ['won', 'completed'].includes(b.status)
+            ? h('button', { class: 'btn btn-sm', type: 'button', onclick: () => slipDialog(b.id) }, '🧾 Phiếu nhận hàng')
+            : null,
           b.status === 'completed'
             ? (!b.delivery || b.delivery.editable
                 ? h('button', { class: 'btn btn-sm btn-primary', type: 'button', onclick: () => deliveryDialog(b) }, b.delivery ? '🚚 Đổi cách nhận hàng' : '🚚 Tùy chọn giao hàng')
@@ -1655,17 +1729,6 @@ function renderError(message, id, status) {
         ? h('a', { class: 'btn btn-primary', href: `/login?next=${next}`, 'data-link': true }, 'Đăng nhập')
         : h('button', { class: 'btn', type: 'button', onclick: route }, 'Thử lại'), ' ',
       id ? h('a', { class: 'btn', href: `https://auctions.yahoo.co.jp/jp/auction/${encodeURIComponent(id)}`, target: '_blank', rel: 'noopener' }, 'Mở trên Yahoo ↗') : null)));
-}
-
-async function copyText(text, btn) {
-  try {
-    await navigator.clipboard.writeText(text);
-    const old = btn.textContent;
-    btn.textContent = 'Đã sao chép ✓';
-    setTimeout(() => (btn.textContent = old), 1500);
-  } catch {
-    prompt('Sao chép link:', text);
-  }
 }
 
 async function loadConfig() {
