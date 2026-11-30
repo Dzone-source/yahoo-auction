@@ -525,7 +525,9 @@ main.wrap { padding-top: 16px; padding-bottom: 40px; min-height: 60vh; outline: 
    --------------------------------------------------------------------- */
 .badge-lost { background: var(--accent-soft); color: var(--price); border-color: transparent; }
 .warn-text { color: var(--price); font-size: 13px; font-weight: 600; }
-.bid-box { display: grid; gap: 8px; }
+.bid-box { display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr); min-width: 0; }
+.bid-box > *, .bid-box form, .bid-box .field, .bid-stepper, .bid-est { min-width: 0; }
+.buybox { min-width: 0; }
 .bid-head { display: flex; align-items: center; justify-content: space-between; font-size: 14px; }
 .bid-head strong { color: var(--bid); }
 .bid-hint { margin: 0; font-size: 12px; color: var(--muted); }
@@ -1180,7 +1182,7 @@ textarea.dl-input { resize: vertical; }
 .est-intl-row small { color: inherit; opacity: .75; font-size: 11px; }
 .est-intl { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 2px 0 4px; font-size: 12px; }
 .est-select, .est-kg { font: inherit; font-size: 12px; border-radius: 6px; border: 1px solid var(--border-strong); background: var(--surface); color: var(--text); padding: 4px 6px; }
-.est-select { flex: 1 1 180px; min-width: 0; max-width: 100%; }
+.est-select { flex: 1 1 140px; min-width: 0; max-width: 100%; width: 0; text-overflow: ellipsis; }
 .est-kg { width: 64px; text-align: right; }
 .bid-box .bid-est .est-select, .bid-box .bid-est .est-kg { background: rgba(255, 255, 255, .08); border-color: rgba(255, 255, 255, .25); color: #fff; }
 .bid-box .bid-est .est-select option { color: #111; }
