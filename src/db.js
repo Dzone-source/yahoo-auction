@@ -23,6 +23,7 @@ const DEFAULT_SETTINGS = {
   topup_content_prefix: '',
   topup_min_vnd: '10000',
   ship_dest_pref: '27',
+  zalo_phone: '0796969444',
   smtp_host: '',
   smtp_port: '587',
   smtp_secure: '0',
@@ -428,6 +429,7 @@ export async function getSettings() {
     topupContentPrefix: map.topup_content_prefix ?? '',
     topupMinVnd: Number(map.topup_min_vnd ?? DEFAULT_SETTINGS.topup_min_vnd),
     shipDestPref: /^\d{2}$/.test(map.ship_dest_pref || '') ? map.ship_dest_pref : '27',
+    zaloPhone: map.zalo_phone ?? DEFAULT_SETTINGS.zalo_phone,
     smtp: {
       host: map.smtp_host || '',
       port: Number(map.smtp_port) || 587,

@@ -362,6 +362,12 @@ Kết quả của mỗi lần tự đặt giá:
 
 Mỗi lần chỉ đặt một đơn, đơn sắp kết thúc được đặt trước. Ảnh chụp được giữ 30 ngày.
 
+#### Nút liên hệ Zalo
+
+Nút **Zalo** nổi ở góc phải mọi trang (và mục **Hỗ trợ** trong trang Tài khoản) mở `https://zalo.me/<số>`: điện thoại
+mở thẳng ứng dụng Zalo, máy tính mở Zalo Web. Đổi số ở **Cài đặt → Liên hệ Zalo** trong `/admin` (mặc định
+0796969444); để trống để ẩn nút.
+
 #### Thông báo trên trình duyệt (Web Push) và đồng bộ giá
 
 - Mỗi thông báo mới (bị vượt giá, thắng đấu giá, hàng tới kho Nhật/Việt Nam, cập nhật giao hàng…) được **đẩy tới

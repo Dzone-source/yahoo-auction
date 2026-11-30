@@ -101,6 +101,7 @@ export function createApp() {
         tiers: tierConfig(s),
         termsVersion: await currentTermsVersion(),
         shipDestPref: s.shipDestPref,
+        zaloPhone: s.zaloPhone,
         translateProviders: providerOrder().map((p) => p.name),
         user: req.user ? { ...publicUser(req.user), tier } : null,
       });

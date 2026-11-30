@@ -112,3 +112,13 @@ test('admin cập nhật trạng thái giao -> khách nhận thông báo, không
   assert.equal((await admin.get('/api/admin/bids?status=to_deliver')).data.bids.length, 0);
   assert.equal((await admin.del(`/api/admin/warehouses/${wh.id}`)).status, 200);
 });
+
+test('nút Zalo: mặc định 0796969444, admin đổi/ẩn được, số sai bị từ chối', async () => {
+  assert.equal((await client().get('/api/config')).data.zaloPhone, '0796969444');
+  assert.equal((await admin.put('/api/admin/settings', { zaloPhone: 'abc' })).status, 400);
+  assert.equal((await admin.put('/api/admin/settings', { zaloPhone: '0912 345 678' })).status, 200);
+  assert.equal((await client().get('/api/config')).data.zaloPhone, '0912345678');
+  await admin.put('/api/admin/settings', { zaloPhone: '' });
+  assert.equal((await client().get('/api/config')).data.zaloPhone, '');
+  await admin.put('/api/admin/settings', { zaloPhone: '0796969444' });
+});

@@ -1083,3 +1083,42 @@ textarea.dl-input { resize: vertical; }
   .no-print { display: none !important; }
   .slip, .slip * { color: #000 !important; }
 }
+
+/* ---- Căn chỉnh giao diện điện thoại ---- */
+.qvi input { margin: 0; }
+.wallet-balance, .wallet-sub > div { padding: 12px 14px; }
+@media (max-width: 760px) {
+  /* Thanh danh mục: chữ thẳng hàng với lề nội dung */
+  .catnav-inner { padding: 0; }
+  /* Ảnh sản phẩm: khung 4:3 vừa với ảnh Yahoo, không để trống phía trên/dưới */
+  .swipe-track { aspect-ratio: 4 / 3; background: var(--surface-2); }
+  /* Nút dịch nổi: thu gọn thành nút tròn để không che nội dung */
+  .fab-tr { width: 46px; height: 46px; padding: 0; justify-content: center; border-radius: 50%; gap: 0; }
+  .fab-tr > span:not(.fab-ico) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .fab-tr .fab-ico { width: 36px; height: 36px; }
+}
+
+/* ---- Nút liên hệ Zalo (nổi phía trên nút dịch) ---- */
+.fab-zalo {
+  position: fixed; right: 16px; bottom: calc(72px + env(safe-area-inset-bottom)); z-index: 38;
+  display: inline-flex; align-items: center; gap: 6px; height: 46px; padding: 0 16px 0 6px; border-radius: 23px;
+  background: #0068ff; color: #fff !important; font-weight: 800; font-size: 14px; text-decoration: none !important;
+  box-shadow: 0 6px 20px rgba(0, 104, 255, .35); transition: transform .1s;
+}
+.fab-zalo:hover { transform: translateY(-1px); }
+.fz-ico { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: #fff; color: #0068ff; }
+.fz-ico svg { width: 22px; height: 22px; }
+.btn-zalo { background: #0068ff; border-color: #0068ff; color: #fff !important; font-weight: 700; }
+.btn-zalo:hover { background: #0057d6; }
+@media (max-width: 760px) {
+  .fab-zalo { right: 10px; width: 50px; height: 50px; padding: 0; flex-direction: column; justify-content: center; gap: 0; border-radius: 50%; bottom: calc(120px + env(safe-area-inset-bottom)); }
+  .fab-zalo .fz-label { font-size: 10px; line-height: 1; letter-spacing: .2px; }
+  .fab-zalo .fz-ico { width: 24px; height: 22px; background: transparent; color: #fff; }
+  .fab-zalo .fz-ico svg { width: 20px; height: 20px; }
+  body.has-mobile-bar .fab-zalo { bottom: calc(190px + env(safe-area-inset-bottom)); }
+}
+@media print { .fab-zalo { display: none; } }
+@media (min-width: 761px) {
+  /* PC không có thanh giá dưới cùng: giữ nút dịch và nút Zalo ở vị trí chuẩn */
+  body.has-mobile-bar .fab-tr { bottom: calc(16px + env(safe-area-inset-bottom)); }
+}

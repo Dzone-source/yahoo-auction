@@ -1731,6 +1731,20 @@ function renderError(message, id, status) {
       id ? h('a', { class: 'btn', href: `https://auctions.yahoo.co.jp/jp/auction/${encodeURIComponent(id)}`, target: '_blank', rel: 'noopener' }, 'Mở trên Yahoo ↗') : null)));
 }
 
+// ---- Nút liên hệ Zalo (nổi, mọi trang) ---------------------------------------------------------
+const zaloUrl = (phone) => `https://zalo.me/${String(phone).replace(/^\+?84/, '0')}`;
+const ZALO_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 3C6.5 3 2 6.6 2 11.1c0 2.5 1.4 4.8 3.7 6.3-.2 1-.8 2.4-1.9 3.4 1.9 0 3.7-.8 5-1.8.98.25 2.07.36 3.2.36 5.5 0 10-3.6 10-8.1S17.5 3 12 3z"/></svg>';
+function renderZalo() {
+  document.querySelector('.fab-zalo')?.remove();
+  const phone = serverConfig.zaloPhone;
+  if (!phone) return;
+  const a = h('a', { class: 'fab-zalo', href: zaloUrl(phone), target: '_blank', rel: 'noopener', title: `Chat Zalo với chúng tôi: ${phone}`, 'aria-label': `Liên hệ Zalo ${phone}` });
+  const ico = h('span', { class: 'fz-ico' });
+  ico.innerHTML = ZALO_SVG; // biểu tượng tĩnh
+  a.append(ico, h('span', { class: 'fz-label' }, 'Zalo'));
+  document.body.append(a);
+}
+
 async function loadConfig() {
   try {
     serverConfig = await api('/api/config');
@@ -1739,6 +1753,7 @@ async function loadConfig() {
     /* dùng cấu hình mặc định */
   }
   renderRateBadge();
+  renderZalo();
   startNotificationPolling();
   syncPush();
 }
@@ -2374,6 +2389,11 @@ function renderAccount() {
     pushPanel(),
     h('section', { class: 'panel' }, h('h2', {}, 'Thông tin'), profile),
     h('section', { class: 'panel' }, h('h2', {}, 'Đổi mật khẩu'), pw),
+    serverConfig.zaloPhone
+      ? h('section', { class: 'panel contact-panel' }, h('h2', {}, 'Hỗ trợ'),
+          h('p', { class: 'small' }, 'Cần hỗ trợ đơn hàng, nạp tiền hay nhận hàng? Nhắn Zalo cho chúng tôi.'),
+          h('a', { class: 'btn btn-zalo', href: zaloUrl(serverConfig.zaloPhone), target: '_blank', rel: 'noopener' }, `💬 Zalo ${serverConfig.zaloPhone}`))
+      : null,
     h('p', { class: 'small center' }, h('a', { href: '/terms', 'data-link': true }, '📄 Điều khoản sử dụng & Chính sách hoàn tiền')),
     h('div', { style: 'margin-top:12px;display:flex;gap:8px;justify-content:center' },
       h('button', { class: 'btn', type: 'button', onclick: logout }, 'Đăng xuất'))));

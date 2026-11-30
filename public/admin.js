@@ -541,6 +541,23 @@ async function renderWarehouses() {
       : h('div', { class: 'empty' }, 'Chưa có kho nào. Bấm "+ Thêm kho" để thêm địa chỉ kho cho khách tới lấy hàng.'));
 }
 
+// ---- Liên hệ (nút Zalo) ------------------------------------------------------------------------
+function contactSettingsPanel(settings) {
+  const input = h('input', { class: 'input', name: 'zalo', inputmode: 'tel', maxlength: 20, value: settings.zaloPhone || '', placeholder: 'Ví dụ 0796969444' });
+  return h('section', { class: 'panel', id: 'contact' }, h('h2', {}, 'Liên hệ Zalo'),
+    h('p', { class: 'muted small' }, 'Số Zalo hiện ở nút "Zalo" nổi góc phải mọi trang và trong trang Tài khoản của khách. Để trống để ẩn nút.'),
+    h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' }, input,
+      h('button', { class: 'btn btn-primary', type: 'button', onclick: async () => {
+        try {
+          await api('/api/admin/settings', { method: 'PUT', json: { zaloPhone: input.value } });
+          toast('Đã lưu số Zalo.');
+        } catch (ex) {
+          toast(ex.message, true);
+        }
+      } }, 'Lưu'),
+      input.value ? h('a', { class: 'btn', href: `https://zalo.me/${input.value}`, target: '_blank' }, 'Thử mở Zalo ↗') : null));
+}
+
 // ---- Cài đặt -----------------------------------------------------------------------
 async function renderSettings() {
   const { settings } = await api('/api/admin/settings');
@@ -563,6 +580,7 @@ async function renderSettings() {
       sw('allowRegistration', 'Cho phép đăng ký tài khoản mới', 'Tắt để chỉ quản trị viên mới tạo được tài khoản (ở mục Người dùng).'),
       sw('requireLogin', 'Yêu cầu đăng nhập để xem', 'Bật để khách phải đăng nhập mới tìm kiếm và xem sản phẩm được.'),
       sw('bidsEnabled', 'Nhận đặt giá hộ', 'Tắt để tạm ngừng nhận đơn đặt giá mới (đơn cũ vẫn xử lý bình thường).')),
+    contactSettingsPanel(settings),
     tierSettingsPanel(settings),
     await termsSettingsPanel(),
     bankSettingsPanel(settings),

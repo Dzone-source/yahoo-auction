@@ -123,6 +123,11 @@ export function adminRouter() {
     await textSetting('topupContentPrefix', 'topup_content_prefix', 10, /^[A-Za-z0-9]*$/, 'Tiền tố nội dung (chỉ chữ và số)');
     await vndSetting('topupMinVnd', 'topup_min_vnd', 'Số tiền nạp tối thiểu');
     await textSetting('shipDestPref', 'ship_dest_pref', 2, /^(0[1-9]|[1-3]\d|4[0-7])$/, 'Mã tỉnh nhận hàng (01–47)');
+    if (body.zaloPhone !== undefined) {
+      const z = String(body.zaloPhone).replace(/[\s.-]/g, '');
+      if (z && !/^(\+?84|0)\d{9,10}$/.test(z)) throw new HttpError(400, 'Số Zalo không hợp lệ (ví dụ 0796969444). Để trống để ẩn nút Zalo.');
+      await setSetting('zalo_phone', z, req.user.id);
+    }
     if (body.memberTiers !== undefined) await saveTierConfig(body.memberTiers, req.user.id);
     if (body.topupInstructions !== undefined) {
       const t = String(body.topupInstructions).slice(0, 2000);
