@@ -103,6 +103,17 @@ test('hãng báo đã giao -> tự chuyển "đang về Việt Nam" + báo khác
   assert.ok(r.data.journey.jpArrivedAt);
   let notes = (await cust.get('/api/notifications')).data.notifications;
   assert.ok(notes.some((n) => n.title.includes('đã tới kho Nhật')));
+  // Bắt buộc trả phí vận chuyển Nhật–Việt trước khi nhận: admin cân + nhập phí, khách trả bằng số dư.
+  assert.equal((await cust.get(`/api/bids/${bidId}/slip`)).data.code, 'intl_unpaid');
+  const fee = await admin.put(`/api/admin/bids/${bidId}/intl-fee`, { weightKg: 2.5 });
+  assert.equal(fee.data.feeVnd, 438000, '2,5 kg × 175.000 ₫ (mức 1–9 kg)');
+  assert.equal((await cust.post(`/api/intl/${bidId}/pay`)).status, 402, 'chưa đủ số dư');
+  await query('UPDATE users SET balance_vnd = 500000 WHERE id = (SELECT user_id FROM bid_requests WHERE id = ?)', [bidId]);
+  const pay = await cust.post(`/api/intl/${bidId}/pay`);
+  assert.equal(pay.status, 200, JSON.stringify(pay.data));
+  assert.equal(pay.data.balanceVnd, 62000);
+  assert.equal(pay.data.intl.paid, true);
+  assert.equal((await cust.post(`/api/intl/${bidId}/pay`)).status, 409, 'không trả hai lần');
   r = await admin.post(`/api/admin/bids/${bidId}/vn-arrived`);
   assert.equal(r.data.journey.stage, 'ready', 'nhận tại kho -> sẵn sàng lấy');
   notes = (await cust.get('/api/notifications')).data.notifications;

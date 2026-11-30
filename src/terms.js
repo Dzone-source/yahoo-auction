@@ -46,7 +46,8 @@ export const DEFAULT_TERMS_HTML = `<h2>1. Giới thiệu dịch vụ</h2>
 <li><b>Tiền hàng</b> = giá thắng (¥) × tỷ giá tại thời điểm tạo đơn.</li>
 <li><b>Phí ship nội địa Nhật</b> từ người bán tới kho của chúng tôi theo mức người bán công bố; nếu người bán báo sau thì tính theo thực tế.</li>
 <li><b>Phí đặt hộ</b> theo hạng thành viên của khách (hiển thị trong khung đặt giá và trang Tài khoản).</li>
-<li>Phí vận chuyển quốc tế, thuế và chi phí phát sinh khác (nếu có) được ghi rõ trên hóa đơn.</li>
+<li><b>Phí vận chuyển quốc tế Nhật – Việt</b> <u>không</u> nằm trong tiền thanh toán đơn hàng: hàng được cân khi về kho Việt Nam và tính theo <a href="/shipping">Bảng giá vận chuyển</a>. Khách thanh toán phí này trước khi nhận hàng; mã đơn hàng và địa chỉ kho nhận hàng được cung cấp sau khi thanh toán.</li>
+<li>Thuế và chi phí phát sinh khác (nếu có) được ghi rõ trên hóa đơn.</li>
 </ul>
 
 <h2>7. Chính sách hoàn tiền</h2>

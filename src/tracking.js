@@ -3,6 +3,7 @@
 // - Máy chủ tự tra cứu trang theo dõi công khai của hãng (Japan Post, Yamato, Sagawa): định kỳ và khi khách mở
 //   tab Hành trình. Thấy "đã giao" -> chuyển sang "Đang vận chuyển về kho Việt Nam" và báo khách.
 // - Admin đánh dấu "Đã về kho Việt Nam" (khách nhận tại kho -> "Sẵn sàng lấy tại kho").
+import { intlOf, maskDelivery, pickupRevealed } from './intlship.js';
 import express from 'express';
 import { query, one, getRawSetting, setSetting } from './db.js';
 import { HttpError, requireUser, requireAdmin } from './auth.js';
@@ -234,7 +235,9 @@ export function journeyRouter() {
     res.json({
       orders: rows.map((b) => ({
         id: b.id, auctionId: b.auction_id, title: b.title, titleVi: b.title_vi, image: b.image_url, status: b.status,
-        journey: journeyOf(b), deliveryMethod: b.delivery_method, deliveryStatus: b.delivery_status, deliveryAddress: b.delivery_address,
+        journey: journeyOf(b), deliveryMethod: b.delivery_method, deliveryStatus: b.delivery_status,
+        deliveryAddress: maskDelivery({ method: b.delivery_method, address: b.delivery_address }, b)?.address ?? null,
+        code: pickupRevealed(b) ? `DG${String(b.id).padStart(6, '0')}` : null, intl: intlOf(b),
         deliveryTracking: b.delivery_tracking, events: events.get(b.id) || [],
       })),
     });
@@ -309,7 +312,11 @@ export function journeyAdminRouter() {
     if (upd.affectedRows) {
       await addEvent(b.id, 'vn_arrived', 'Đã về kho Việt Nam');
       let msg;
-      if (b.delivery_method === 'pickup') {
+      if (!pickupRevealed(b)) {
+        msg = b.intl_fee_vnd !== null
+          ? `"${shortName(b)}" đã về kho Việt Nam. Vui lòng thanh toán phí vận chuyển Nhật–Việt (${Number(b.intl_fee_vnd).toLocaleString('vi-VN')} ₫) ở trang Đơn đấu giá để nhận mã đơn hàng và địa chỉ kho.`
+          : `"${shortName(b)}" đã về kho Việt Nam. Chúng tôi đang cân hàng và sẽ báo phí vận chuyển Nhật–Việt; thanh toán xong bạn sẽ nhận mã đơn hàng và địa chỉ kho.`;
+      } else if (b.delivery_method === 'pickup') {
         await query("UPDATE bid_requests SET delivery_status = 'ready', delivery_updated_at = UTC_TIMESTAMP() WHERE id = ?", [b.id]);
         await addEvent(b.id, 'ready', 'Sẵn sàng lấy tại kho', b.delivery_address);
         msg = `"${shortName(b)}" đã về kho Việt Nam. Mời bạn tới lấy tại ${b.delivery_address}.`;

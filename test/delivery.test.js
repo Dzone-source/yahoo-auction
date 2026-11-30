@@ -69,6 +69,7 @@ test('khách chỉ chọn giao hàng khi đơn đã thanh toán; giao tận nơi
   const paid = await addBid('completed');
   const opts = (await cust.get('/api/delivery/options')).data;
   assert.deepEqual(opts.warehouses.map((w) => w.name), ['Kho Hà Nội'], 'chỉ kho đang hoạt động');
+  assert.equal(opts.warehouses[0].address, null, 'địa chỉ kho ẩn tới khi trả phí vận chuyển');
   assert.equal(opts.lastAddress.name, 'Khách');
 
   assert.equal((await cust.put(`/api/delivery/${won}`, { method: 'pickup', warehouseId: wh.id })).status, 400, 'chưa thanh toán');
@@ -80,7 +81,8 @@ test('khách chỉ chọn giao hàng khi đơn đã thanh toán; giao tận nơi
   // Đổi sang nhận tại kho khi còn "requested"
   r = await cust.put(`/api/delivery/${paid}`, { method: 'pickup', warehouseId: wh.id });
   assert.equal(r.data.delivery.method, 'pickup');
-  assert.match(r.data.delivery.address, /Kho Hà Nội – 12 Láng Hạ/);
+  assert.match(r.data.delivery.address, /^Kho Hà Nội \(địa chỉ hiện sau khi thanh toán phí vận chuyển\)$/);
+  assert.equal(r.data.delivery.locked, true);
   // Kho không hoạt động -> lỗi
   const off = (await admin.get('/api/admin/warehouses')).data.warehouses.find((w) => !w.active);
   assert.equal((await cust.put(`/api/delivery/${paid}`, { method: 'pickup', warehouseId: off.id })).status, 400);
@@ -94,7 +96,14 @@ test('khách chỉ chọn giao hàng khi đơn đã thanh toán; giao tận nơi
 });
 
 test('admin cập nhật trạng thái giao -> khách nhận thông báo, không đổi được nữa; không xóa kho đang có đơn', async () => {
-  const list = (await admin.get('/api/admin/bids?status=to_deliver')).data.bids;
+  let list = (await admin.get('/api/admin/bids?status=to_deliver')).data.bids;
+  // Chưa thu phí vận chuyển Nhật–Việt -> không chuyển sẵn sàng / đã gửi được
+  assert.equal((await admin.patch(`/api/admin/bids/${list[0].id}/delivery`, { status: 'ready' })).status, 400);
+  for (const b of list) {
+    await admin.put(`/api/admin/bids/${b.id}/intl-fee`, { weightKg: 1.2 });
+    assert.equal((await admin.post(`/api/admin/bids/${b.id}/intl-paid`)).status, 200);
+  }
+  list = (await admin.get('/api/admin/bids?status=to_deliver')).data.bids;
   assert.equal(list.length, 2);
   const pickup = list.find((b) => b.delivery?.method === 'pickup');
   const ship = list.find((b) => b.delivery?.method === 'ship');
@@ -121,4 +130,27 @@ test('nút Zalo: mặc định 0796969444, admin đổi/ẩn được, số sai 
   await admin.put('/api/admin/settings', { zaloPhone: '' });
   assert.equal((await client().get('/api/config')).data.zaloPhone, '');
   await admin.put('/api/admin/settings', { zaloPhone: '0796969444' });
+});
+
+test('bảng giá vận chuyển Nhật–Việt: công khai, admin sửa mức giá; tắt "trả trước" thì hiện mã đơn ngay', async () => {
+  const { suggestFee } = await import('../src/intlship.js');
+  const tiers = [{ minKg: 1, maxKg: 9, priceVnd: 175000 }, { minKg: 10, maxKg: 15, priceVnd: 170000 }, { minKg: 16, maxKg: null, priceVnd: 165000 }];
+  assert.equal(suggestFee(0.4, tiers).feeVnd, 175000, 'dưới 1kg tính 1kg');
+  assert.equal(suggestFee(12, tiers).feeVnd, 2040000);
+  assert.equal(suggestFee(20, tiers).feeVnd, 3300000);
+  const pub = (await client().get('/api/shipping-rates')).data;
+  assert.match(pub.html, /175\.000 ₫\/kg/);
+  assert.equal(pub.prepayRequired, true);
+  assert.equal((await admin.put('/api/admin/shipping-rates', { tiers: [{ minKg: 1, maxKg: null, priceVnd: -5 }] })).status, 400);
+  assert.equal((await admin.put('/api/admin/shipping-rates', { tiers: [...tiers.slice(0, 2), { minKg: 16, maxKg: null, priceVnd: 160000 }] })).status, 200);
+  assert.equal((await client().get('/api/shipping-rates')).data.tiers[2].priceVnd, 160000);
+  // Đơn mới chưa trả phí: khách không thấy mã đơn; tắt "trả trước" -> thấy ngay
+  const id = await addBid('completed');
+  let mine = (await cust.get('/api/bids?live=0')).data.bids.find((x) => x.id === id);
+  assert.equal(mine.code, null);
+  assert.equal(mine.intl.revealed, false);
+  await admin.put('/api/admin/shipping-rates', { prepayRequired: false });
+  mine = (await cust.get('/api/bids?live=0')).data.bids.find((x) => x.id === id);
+  assert.equal(mine.code, `DG${String(id).padStart(6, '0')}`);
+  await admin.put('/api/admin/shipping-rates', { prepayRequired: true });
 });

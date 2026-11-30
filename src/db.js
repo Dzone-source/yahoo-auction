@@ -24,6 +24,8 @@ const DEFAULT_SETTINGS = {
   topup_min_vnd: '10000',
   ship_dest_pref: '27',
   zalo_phone: '0796969444',
+  intl_prepay_required: '1',
+  intl_rate_tiers: JSON.stringify([{ minKg: 1, maxKg: 9, priceVnd: 175000 }, { minKg: 10, maxKg: 15, priceVnd: 170000 }, { minKg: 16, maxKg: null, priceVnd: 165000 }]),
   smtp_host: '',
   smtp_port: '587',
   smtp_secure: '0',
@@ -279,6 +281,11 @@ async function migrate(p) {
     auto_finished_at: 'DATETIME NULL',
     auto_screenshot: 'VARCHAR(255) NULL',
   };
+  if (!(await column('bid_requests', 'intl_fee_vnd'))) {
+    await p.query(`ALTER TABLE bid_requests
+      ADD COLUMN intl_weight_kg DECIMAL(7,2) NULL, ADD COLUMN intl_fee_vnd BIGINT NULL,
+      ADD COLUMN intl_note VARCHAR(255) NULL, ADD COLUMN intl_paid_at DATETIME NULL`);
+  }
   if (!(await column('bid_requests', 'jp_tracking'))) {
     await p.query(`ALTER TABLE bid_requests
       ADD COLUMN jp_carrier VARCHAR(20) NULL, ADD COLUMN jp_tracking VARCHAR(60) NULL, ADD COLUMN jp_tracking_url VARCHAR(500) NULL,
@@ -413,6 +420,11 @@ export async function one(sql, params = []) {
 // ---- Cài đặt (có bộ nhớ đệm ngắn để không truy vấn ở mỗi request) ----------------
 
 let settingsCache = null;
+let lastSettings = null;
+/** Cài đặt đã tải gần nhất (đồng bộ, có thể null khi chưa tải lần nào). */
+export function cachedSettings() {
+  return lastSettings;
+}
 const SETTINGS_TTL_MS = 15000;
 
 export async function getSettings() {
@@ -442,6 +454,9 @@ export async function getSettings() {
     topupMinVnd: Number(map.topup_min_vnd ?? DEFAULT_SETTINGS.topup_min_vnd),
     shipDestPref: /^\d{2}$/.test(map.ship_dest_pref || '') ? map.ship_dest_pref : '27',
     zaloPhone: map.zalo_phone ?? DEFAULT_SETTINGS.zalo_phone,
+    intlPrepayRequired: (map.intl_prepay_required ?? DEFAULT_SETTINGS.intl_prepay_required) !== '0',
+    intlRateTiersRaw: map.intl_rate_tiers || DEFAULT_SETTINGS.intl_rate_tiers,
+    shippingRatesHtml: map.shipping_rates_html || '',
     smtp: {
       host: map.smtp_host || '',
       port: Number(map.smtp_port) || 587,
@@ -458,6 +473,7 @@ export async function getSettings() {
     autoBidDryRun: map.auto_bid_dry_run !== '0',
   };
   settingsCache = { value, expires: Date.now() + SETTINGS_TTL_MS };
+  lastSettings = value;
   return value;
 }
 

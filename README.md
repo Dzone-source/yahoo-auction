@@ -362,6 +362,19 @@ Kết quả của mỗi lần tự đặt giá:
 
 Mỗi lần chỉ đặt một đơn, đơn sắp kết thúc được đặt trước. Ảnh chụp được giữ 30 ngày.
 
+#### Vận chuyển Nhật – Việt (cân khi hàng về kho Việt Nam)
+
+- Menu **🚚 Bảng giá ship Nhật–Việt** (`/shipping`): bảng giá cước bay theo cân, các mặt hàng phụ thu, lưu ý và ô
+  ước tính cước theo cân nặng. Nội dung và mức giá theo cân sửa ở **Cài đặt → Vận chuyển Nhật–Việt** trong `/admin`.
+- Phí này **không nằm trong tiền thanh toán đơn hàng** (ghi rõ dưới "Giá dự kiến", trong hóa đơn và điều khoản).
+- Hàng về kho Việt Nam: ở **Đơn đặt giá**, nhập **cân nặng** → phí tự tính theo mức giá (sửa được, thêm phụ thu/ghi
+  chú) → **Gửi phí cho khách**. Khách được báo và **thanh toán bằng số dư** ở trang Đơn đấu giá (hoặc bạn bấm **Đã
+  thu phí trực tiếp** nếu khách trả tiền mặt/chuyển khoản riêng).
+- Bật **"Khách phải thanh toán phí vận chuyển trước khi nhận hàng"** (mặc định): **mã đơn hàng, phiếu nhận hàng (QR)
+  và địa chỉ kho chỉ hiện sau khi khách trả phí**; trước đó không chuyển được sang "Sẵn sàng lấy / Đã gửi / Đã giao".
+- **Giá dự kiến** khi đặt giá và nâng giá = tiền hàng + ship nội địa Nhật + phí đặt hộ. Tiền cọc chỉ được trừ khi khách
+  thanh toán hóa đơn cuối cùng.
+
 #### Giỏ hàng
 
 - Nút **🛒 Thêm vào giỏ hàng** ở trang sản phẩm (và nút 🛒 nhỏ trên ảnh mỗi sản phẩm ở trang tìm kiếm) để khách lưu

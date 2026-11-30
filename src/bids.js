@@ -7,6 +7,7 @@
 //   - Thắng và khách đã thanh toán (completed): quản trị viên chọn trừ cọc vào tiền thanh toán (captured)
 //     hoặc hoàn cọc về số dư.
 //   - Thắng nhưng khách không thanh toán (forfeited): khách mất cọc, không hoàn.
+import { intlOf, maskDelivery, pickupRevealed } from './intlship.js';
 import QRCode from 'qrcode';
 import { journeyOf, addEvent } from './tracking.js';
 import { deliveryOf } from './delivery.js';
@@ -105,7 +106,8 @@ export function publicBid(r, live = null) {
   const jpy = r.final_price_jpy ?? r.max_bid_jpy;
   return {
     id: r.id,
-    code: orderCode(r.id),
+    // Khách: mã đơn hàng (dùng để nhận hàng) chỉ hiện sau khi trả phí vận chuyển Nhật–Việt (nếu bật).
+    code: r.user_email || pickupRevealed(r) ? orderCode(r.id) : null,
     auctionId: r.auction_id,
     title: r.title,
     titleVi: r.title_vi,
@@ -129,7 +131,8 @@ export function publicBid(r, live = null) {
     shipFeeJpy: r.ship_fee_jpy,
     shipStatus: r.ship_status,
     outbidPriceJpy: r.outbid_price_jpy ?? null,
-    delivery: deliveryOf(r),
+    delivery: r.user_email ? deliveryOf(r) : maskDelivery(deliveryOf(r), r),
+    intl: intlOf(r),
     journey: journeyOf(r),
     estimate: estimate(jpy, r.rate_vnd, r.fee_percent, r.fee_fixed_vnd, r.ship_fee_jpy),
     live,
@@ -325,11 +328,12 @@ export function bidsRouter() {
     const b = await one('SELECT * FROM bid_requests WHERE id = ? AND user_id = ?', [Number(req.params.id), req.user.id]);
     if (!b) throw new HttpError(404, 'Không tìm thấy đơn.');
     if (!['won', 'completed'].includes(b.status)) throw new HttpError(400, 'Phiếu nhận hàng chỉ có cho đơn đã thắng.');
+    if (!pickupRevealed(b)) throw new HttpError(403, 'Vui lòng thanh toán phí vận chuyển Nhật–Việt để nhận mã đơn hàng và phiếu nhận hàng.', 'intl_unpaid');
     const code = orderCode(b.id);
     const qrSvg = await QRCode.toString(code, { type: 'svg', margin: 1, errorCorrectionLevel: 'M', color: { dark: '#000000', light: '#ffffff' } });
     res.json({
       code, qrSvg, title: b.title, titleVi: b.title_vi, status: b.status, customer: { name: req.user.name, email: req.user.email },
-      journey: journeyOf(b), delivery: deliveryOf(b),
+      journey: journeyOf(b), delivery: maskDelivery(deliveryOf(b), b),
     });
   }));
 

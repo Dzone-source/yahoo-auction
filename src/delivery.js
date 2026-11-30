@@ -1,5 +1,7 @@
 // Giao hàng sau khi khách thanh toán: giao tới địa chỉ khách nhập hoặc khách tự lấy tại kho.
 // Kho hàng do admin quản lý. Admin cập nhật trạng thái giao (đang chuẩn bị, đã gửi + mã vận đơn, sẵn sàng lấy, đã giao).
+import { maskDelivery, pickupRevealed } from './intlship.js';
+import { cachedSettings } from './db.js';
 import { addEvent } from './tracking.js';
 import express from 'express';
 import { query, one } from './db.js';
@@ -61,8 +63,10 @@ export function deliveryRouter() {
        WHERE user_id = ? AND delivery_method = 'ship' ORDER BY delivery_updated_at DESC LIMIT 1`,
       [req.user.id],
     );
+    // Địa chỉ, điện thoại, bản đồ kho chỉ hiện cho khách sau khi thanh toán phí vận chuyển (nếu bật).
+    const hide = (cachedSettings()?.intlPrepayRequired ?? true);
     res.json({
-      warehouses: warehouses.map(publicWarehouse),
+      warehouses: warehouses.map(publicWarehouse).map((w) => (hide ? { ...w, address: null, phone: null, mapUrl: null } : w)),
       lastAddress: last ? { name: last.delivery_name, phone: last.delivery_phone, address: last.delivery_address } : { name: req.user.name, phone: '', address: '' },
     });
   }));
@@ -105,7 +109,7 @@ export function deliveryRouter() {
       [...cols.map((c) => fields[c]), note, bid.id],
     );
     const updated = await one('SELECT * FROM bid_requests WHERE id = ?', [bid.id]);
-    res.json({ delivery: deliveryOf(updated) });
+    res.json({ delivery: maskDelivery(deliveryOf(updated), updated) });
   }));
 
   return r;
@@ -169,6 +173,9 @@ export function deliveryAdminRouter() {
     if (!DELIVERY_STATUSES.includes(status)) throw new HttpError(400, 'Trạng thái giao hàng không hợp lệ.');
     if (status === 'shipped' && bid.delivery_method !== 'ship') throw new HttpError(400, 'Đơn nhận tại kho: dùng "Sẵn sàng lấy tại kho".');
     if (status === 'ready' && bid.delivery_method !== 'pickup') throw new HttpError(400, 'Đơn giao tận nơi: dùng "Đã gửi hàng".');
+    if (['ready', 'shipped', 'delivered'].includes(status) && !pickupRevealed(bid)) {
+      throw new HttpError(400, 'Khách chưa thanh toán phí vận chuyển Nhật–Việt. Nhập phí (mục Hành trình) và chờ khách thanh toán, hoặc bấm "Đã thu phí" nếu khách trả trực tiếp.');
+    }
     const tracking = req.body?.tracking !== undefined ? text(req.body.tracking, 120) || null : bid.delivery_tracking;
     await query('UPDATE bid_requests SET delivery_status = ?, delivery_tracking = ?, delivery_updated_at = UTC_TIMESTAMP() WHERE id = ?', [status, tracking, id]);
     if (status !== bid.delivery_status && status !== 'requested') {

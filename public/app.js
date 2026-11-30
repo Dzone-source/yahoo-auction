@@ -228,6 +228,7 @@ function route() {
   if (pathname === '/account') return renderAccount();
   if (pathname === '/terms') return renderTerms();
   if (pathname === '/cart') return renderCart();
+  if (pathname === '/shipping') return renderShipping();
   if (pathname === '/orders') return renderOrders();
   if (serverConfig.requireLogin && !currentUser) {
     return navigate(`/login?next=${encodeURIComponent(pathname + search)}`, { replace: true });
@@ -252,6 +253,7 @@ const catnav = document.getElementById('catnav');
 function renderCatnav(activeId) {
   setChildren(catnav,
     h('a', { href: '/', 'data-link': true, class: location.pathname === '/' ? 'active' : null }, 'Trang chủ'),
+    h('a', { href: '/shipping', 'data-link': true, class: `catnav-ship${location.pathname === '/shipping' ? ' active' : ''}` }, '🚚 Bảng giá ship Nhật–Việt'),
     CATEGORIES.map(([id, name]) =>
       h('a', { href: `/search?category=${id}`, 'data-link': true, class: String(activeId) === String(id) ? 'active' : null }, name)));
 }
@@ -980,6 +982,23 @@ function bidStepper(min, { placeholder, label = 'Giá tối đa (¥)', onChange 
 }
 
 // Khung "Đặt giá qua Đấu Giá Nhật" trên trang sản phẩm.
+// Khung ước tính tiền (dùng chung cho đặt giá và nâng giá): tiền hàng + ship nội địa + phí đặt hộ = giá dự kiến.
+// Tiền cọc không trừ ở đây: chỉ trừ vào hóa đơn khi khách thanh toán cuối cùng.
+function bidEstimate(st, ship) {
+  const el = h('div', { class: 'bid-est' });
+  const update = (v) => {
+    const e = estimateLocal(v, st, shipKnown(ship) ? ship.feeJpy : 0);
+    setChildren(el,
+      estRow(`Tiền hàng (${yen(v)} × ${Number(st.rateVnd).toLocaleString('vi-VN')})`, fmtVnd(e.goodsVnd)),
+      estRow(`Phí ship nội địa (${shipText(ship)})`, shipKnown(ship) ? fmtVnd(e.shipVnd) : 'chưa tính'),
+      estRow(`Phí đặt hộ${st.tier ? ` – hạng ${st.tier.label}` : ''} (${feeText(st)})`, fmtVnd(e.feeVnd)),
+      estRow(shipKnown(ship) ? 'Giá dự kiến' : 'Giá dự kiến (chưa gồm ship)', fmtVnd(e.totalVnd), true),
+      h('div', { class: 'est-foot' }, 'Chưa gồm phí vận chuyển Nhật–Việt (cân khi hàng về kho). ',
+        h('a', { href: '/shipping', 'data-link': true }, 'Bảng giá ship')));
+  };
+  return { el, update };
+}
+
 // opts.onDone(kind, bid): gọi sau khi đặt giá / nâng giá / hủy đơn thành công (popup đặt giá nhanh dùng để tự đóng).
 async function renderBidBox(box, item, opts = {}) {
   const again = () => renderBidBox(box, item, opts);
@@ -1030,8 +1049,12 @@ async function renderBidBox(box, item, opts = {}) {
 
   if (open) {
     const raiseMin = Math.max(minRaise(open.maxBidJpy), minBid);
-    const raise = bidStepper(raiseMin, { placeholder: `Từ ${yen(raiseMin)}`, label: 'Giá tối đa mới (¥)' });
+    // Ước tính theo tỷ giá và phí đã chốt khi tạo đơn.
+    const raiseEst = bidEstimate({ rateVnd: open.rateVnd, feePercent: open.feePercent, feeFixedVnd: open.feeFixedVnd, tier: st.tier }, item.shipping);
+    const raise = bidStepper(raiseMin, { placeholder: `Từ ${yen(raiseMin)}`, label: 'Giá tối đa mới (¥)',
+      onChange: () => raiseEst.update(Number(raiseIn.value) >= raiseMin ? Number(raiseIn.value) : raiseMin) });
     const raiseIn = raise.input;
+    raiseEst.update(raiseMin);
     const err = h('div', { class: 'form-error', hidden: true });
     const raiseForm = h('form', { class: 'bid-raise', onsubmit: async (e) => {
       e.preventDefault();
@@ -1045,7 +1068,7 @@ async function renderBidBox(box, item, opts = {}) {
         err.textContent = ex.message;
         err.hidden = false;
       }
-    } }, raise.el, h('button', { class: 'btn btn-primary btn-block', type: 'submit' }, 'Nâng giá'));
+    } }, raise.el, raiseEst.el, h('button', { class: 'btn btn-primary btn-block', type: 'submit' }, 'Nâng giá'));
     setChildren(box, head,
       h('div', { class: 'bid-current' },
         h('div', {}, `Đơn #${open.id} `, statusBadge(open.status)),
@@ -1085,19 +1108,9 @@ async function renderBidBox(box, item, opts = {}) {
   const stepper = bidStepper(minBid, { placeholder: `Từ ${yen(minBid)}`, onChange: () => update() });
   const input = stepper.input;
   const noteIn = h('input', { type: 'text', maxlength: 500, placeholder: 'Ghi chú cho chúng tôi (không bắt buộc)', 'aria-label': 'Ghi chú' });
-  const est = h('div', { class: 'bid-est' });
-  const update = () => {
-    const v = Number(input.value) >= minBid ? Number(input.value) : minBid;
-    const ship = item.shipping;
-    const e = estimateLocal(v, st, shipKnown(ship) ? ship.feeJpy : 0);
-    setChildren(est,
-      estRow(`Tiền hàng (${yen(v)} × ${st.rateVnd.toLocaleString('vi-VN')})`, fmtVnd(e.goodsVnd)),
-      estRow(`Phí ship nội địa (${shipText(ship)})`, shipKnown(ship) ? fmtVnd(e.shipVnd) : 'chưa tính'),
-      estRow(`Phí đặt hộ${st.tier ? ` – hạng ${st.tier.label}` : ''} (${feeText(st)})`, fmtVnd(e.feeVnd)),
-      // Tiền cọc được trừ vào hóa đơn khi thanh toán -> trừ luôn trong giá dự kiến (không âm).
-      st.depositVnd ? estRow('Trừ tiền cọc', `−${fmtVnd(Math.min(st.depositVnd, e.totalVnd))}`) : null,
-      estRow(shipKnown(ship) ? 'Giá dự kiến' : 'Giá dự kiến (chưa gồm ship)', fmtVnd(Math.max(0, e.totalVnd - (st.depositVnd || 0))), true));
-  };
+  const estBox = bidEstimate(st, item.shipping);
+  const est = estBox.el;
+  const update = () => estBox.update(Number(input.value) >= minBid ? Number(input.value) : minBid);
   update();
   const err = h('div', { class: 'form-error', hidden: true });
   const submit = h('button', { class: 'btn btn-bid btn-lg btn-block', type: 'submit', disabled: !enough }, 'Đặt giá');
@@ -1161,10 +1174,77 @@ function codeItem(label, value, { mono = true, muted = false } = {}) {
       h('b', { class: `ci-value${mono ? ' mono' : ''}${muted ? ' muted' : ''}` }, value),
       muted ? null : h('button', { class: 'ci-copy', type: 'button', title: 'Sao chép', onclick: (e) => copyText(value, e.currentTarget) }, '⧉')));
 }
+// Phí vận chuyển Nhật–Việt của đơn (cân khi hàng về kho Việt Nam).
+async function payIntl(bidId, fee) {
+  if (!confirm(`Thanh toán phí vận chuyển Nhật–Việt ${fmtVnd(fee)} bằng số dư ví?`)) return false;
+  try {
+    const r = await api(`/api/intl/${bidId}/pay`, { method: 'POST', json: {} });
+    setBalance(r.balanceVnd);
+    toast('Đã thanh toán phí vận chuyển. Mã đơn hàng và địa chỉ kho đã được mở.');
+    return true;
+  } catch (ex) {
+    toast(ex.message, true);
+    if (ex.code === 'insufficient_balance') navigate('/account#wallet');
+    return false;
+  }
+}
+function intlBox(b, onPaid = () => renderOrders()) {
+  const t = b.intl;
+  if (t.paid) {
+    return h('div', { class: 'intl-box paid' }, '✅ Đã thanh toán phí vận chuyển Nhật–Việt',
+      t.feeVnd !== null ? [': ', h('b', {}, fmtVnd(t.feeVnd)), t.weightKg ? ` (${t.weightKg} kg)` : ''] : '');
+  }
+  if (t.feeVnd === null) {
+    return h('div', { class: 'intl-box' }, '✈️ Phí vận chuyển Nhật–Việt: ', h('b', {}, 'chưa tính'),
+      h('div', { class: 'small muted' }, 'Hàng được cân khi về kho Việt Nam, tính theo ', h('a', { href: '/shipping', 'data-link': true }, 'bảng giá'),
+        t.prepayRequired ? '. Thanh toán phí này để nhận mã đơn hàng và địa chỉ kho.' : '.'));
+  }
+  return h('div', { class: 'intl-box due' },
+    h('div', {}, '✈️ Phí vận chuyển Nhật–Việt', t.weightKg ? ` (${t.weightKg} kg)` : '', ': ', h('b', { class: 'price' }, fmtVnd(t.feeVnd))),
+    t.note ? h('div', { class: 'small muted' }, t.note) : null,
+    t.prepayRequired ? h('div', { class: 'small' }, '🔒 Thanh toán để nhận mã đơn hàng, phiếu nhận hàng và địa chỉ kho.') : null,
+    h('button', { class: 'btn btn-sm btn-bid', type: 'button', onclick: async () => { if (await payIntl(b.id, t.feeVnd)) onPaid(); } }, `Thanh toán ${fmtVnd(t.feeVnd)} bằng số dư`));
+}
+
+// Trang "Bảng giá vận chuyển Nhật–Việt" + máy tính ước tính theo cân.
+async function renderShipping() {
+  document.title = 'Bảng giá vận chuyển Nhật–Việt – Đấu Giá Nhật';
+  renderCatnav(null);
+  setChildren(app, h('div', { class: 'terms-page' }, h('div', { class: 'skeleton', style: 'height:300px' })));
+  let d;
+  try {
+    d = await api('/api/shipping-rates');
+  } catch (ex) {
+    return renderError(ex.message);
+  }
+  const kg = h('input', { class: 'dl-input', type: 'number', min: 0, step: 0.1, inputmode: 'decimal', placeholder: 'Cân nặng (kg)', style: 'max-width:160px' });
+  const out = h('div', { class: 'ship-calc-out' });
+  const calc = () => {
+    const w = Number(kg.value);
+    if (!(w > 0)) return setChildren(out, h('span', { class: 'muted' }, 'Nhập cân nặng để ước tính cước bay (chưa gồm phụ thu).'));
+    const charged = Math.max(1, w);
+    const tiers = [...d.tiers].sort((a, b) => a.minKg - b.minKg);
+    let tier = tiers[0];
+    for (const t of tiers) if (charged >= t.minKg) tier = t;
+    const fee = Math.round((charged * tier.priceVnd) / 1000) * 1000;
+    setChildren(out, `${charged} kg × ${fmtVnd(tier.priceVnd)}/kg ≈ `, h('b', { class: 'price' }, fmtVnd(fee)),
+      w < 1 ? h('span', { class: 'small muted' }, ' (hàng dưới 1kg tính 1kg)') : null);
+  };
+  kg.addEventListener('input', calc);
+  calc();
+  setChildren(app, h('article', { class: 'terms-page panel shipping-page' },
+    h('div', { class: 'notice ship-explain' },
+      h('b', {}, 'Lưu ý: '), 'Phí vận chuyển Nhật–Việt ', h('b', {}, 'không nằm trong tiền thanh toán đơn hàng'),
+      '. Hàng được cân khi về kho Việt Nam, tính theo bảng giá dưới đây; bạn thanh toán phí này ',
+      d.prepayRequired ? h('b', {}, 'trước khi nhận hàng — thanh toán xong mới hiện mã đơn hàng và địa chỉ kho.') : 'khi nhận hàng.'),
+    h('div', { class: 'ship-calc' }, h('b', {}, '🧮 Ước tính cước bay: '), kg, out),
+    h('div', { class: 'terms-body rates-body', html: d.html })));
+}
+
 function codeStrip(b) {
   const j = b.journey || {};
   return h('div', { class: 'code-strip' },
-    codeItem('Mã đơn hàng', b.code),
+    b.code ? codeItem('Mã đơn hàng', b.code) : codeItem('Mã đơn hàng', '🔒 Hiện sau khi thanh toán phí vận chuyển Nhật–Việt', { mono: false, muted: true }),
     j.tracking ? codeItem(`Mã vận đơn${j.carrier ? ` · ${j.carrier.name.replace(/\s*\(.*\)/, '')}` : ''}`, j.tracking) : codeItem('Mã vận đơn', 'Chưa có – chờ người bán gửi', { mono: false, muted: true }),
     b.delivery?.tracking ? codeItem('Mã giao hàng tại VN', b.delivery.tracking) : null);
 }
@@ -1325,7 +1405,8 @@ function journeyCard(o) {
     { key: 'to_vn', idx: 3, title: at >= 4 ? 'Đã tới kho Nhật · vận chuyển về Việt Nam' : 'Đã tới kho Nhật · đang vận chuyển về kho Việt Nam', when: j.jpArrivedAt,
       cur: h('div', { class: 'small' }, '✈️ Hàng đang trên đường về kho Việt Nam. Chúng tôi sẽ báo ngay khi hàng tới.') },
     { key: 'at_vn', idx: 4, title: 'Đã về kho Việt Nam', when: j.vnArrivedAt,
-      cur: !o.deliveryMethod
+      cur: o.intl && !o.intl.paid && o.intl.prepayRequired ? intlBox({ id: o.id, intl: o.intl })
+        : !o.deliveryMethod
         ? h('div', {}, h('div', { class: 'small' }, 'Hãy chọn cách nhận hàng.'),
             h('button', { class: 'btn btn-sm btn-primary', type: 'button', onclick: () => deliveryDialog({ id: o.id, title: o.title, titleVi: o.titleVi, delivery: null }) }, '🚚 Tùy chọn giao hàng'))
         : h('div', { class: 'small' }, pickup ? `Chuẩn bị để bạn tới lấy tại ${o.deliveryAddress}.` : `Chuẩn bị giao tới ${o.deliveryAddress}.`) },
@@ -1341,7 +1422,7 @@ function journeyCard(o) {
   return h('article', { class: 'order-card journey-card' },
     h('a', { class: 'order-img', href: `/item/${o.auctionId}`, 'data-link': true }, o.image ? img(o.image) : null),
     h('div', { class: 'order-body' },
-      h('div', { class: 'order-top' }, h('b', { class: 'order-code' }, `DG${String(o.id).padStart(6, '0')}`), h('span', { class: `badge jn-badge st-${j.stage}` }, headline)),
+      h('div', { class: 'order-top' }, h('b', { class: 'order-code' }, o.code || `#${o.id}`), h('span', { class: `badge jn-badge st-${j.stage}` }, headline)),
       h('a', { class: 'order-title', href: `/item/${o.auctionId}`, 'data-link': true, title: o.title }, o.titleVi || o.title),
       h('ol', { class: 'jn-steps' }, steps.map((st) => {
         const state = stepState(st.idx);
@@ -1418,7 +1499,7 @@ async function renderOrders() {
       h('a', { class: 'order-img', href: `/item/${b.auctionId}`, 'data-link': true }, b.image ? img(b.image) : null),
       h('div', { class: 'order-body' },
         h('div', { class: 'order-top' },
-          h('span', { class: 'small muted' }, h('b', { class: 'order-code' }, b.code), ` · ${new Date(b.createdAt).toLocaleString('vi-VN', { dateStyle: 'short', timeStyle: 'short' })}`),
+          h('span', { class: 'small muted' }, h('b', { class: 'order-code' }, b.code || `#${b.id}`), ` · ${new Date(b.createdAt).toLocaleString('vi-VN', { dateStyle: 'short', timeStyle: 'short' })}`),
           statusBadge(b.status)),
         h('a', { class: 'order-title', href: `/item/${b.auctionId}`, 'data-link': true, title: b.title }, b.titleVi || b.title),
         h('div', { class: 'order-facts' },
@@ -1431,6 +1512,7 @@ async function renderOrders() {
           null),
         outbid ? h('div', { class: 'warn-text' }, 'Đang bị vượt giá. Nâng giá nếu muốn tiếp tục đấu.') : null,
         ['won', 'completed'].includes(b.status) ? codeStrip(b) : null,
+        b.intl ? intlBox(b) : null,
         b.invoice ? invoiceBox(b) : null,
         b.delivery ? deliveryBox(b.delivery) : b.status === 'completed' ? h('div', { class: 'order-note delivery-todo' }, '🚚 Đơn đã thanh toán. Hãy chọn cách nhận hàng.') : null,
         b.adminNote ? h('div', { class: 'order-note' }, 'Ghi chú từ chúng tôi: ', b.adminNote) : null,
@@ -1458,7 +1540,7 @@ async function renderOrders() {
               toast(ex.message, true);
             }
           } }, 'Hủy đơn') : null,
-          ['won', 'completed'].includes(b.status)
+          ['won', 'completed'].includes(b.status) && b.code
             ? h('button', { class: 'btn btn-sm', type: 'button', onclick: () => slipDialog(b.id) }, '🧾 Phiếu nhận hàng')
             : null,
           b.status === 'completed'
@@ -1482,6 +1564,8 @@ async function renderOrders() {
       inv.depositAppliedVnd ? row('Trừ tiền cọc', `−${fmtVnd(inv.depositAppliedVnd)}`) : null,
       inv.depositRefundVnd ? row('Cọc dư hoàn về ví khi thanh toán', `+${fmtVnd(inv.depositRefundVnd)}`) : null,
       row(inv.paid ? 'Đã thanh toán' : 'Còn phải trả', fmtVnd(inv.dueVnd), 'strong due'),
+      h('div', { class: 'small muted', style: 'margin-top:4px' }, 'Chưa gồm phí vận chuyển Nhật–Việt (cân và thanh toán khi hàng về kho Việt Nam). ',
+        h('a', { href: '/shipping', 'data-link': true }, 'Bảng giá ship')),
       b.status === 'won'
         ? h('div', { class: 'order-actions', style: 'margin-top:8px' },
             canPay

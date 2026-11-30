@@ -471,6 +471,113 @@ function adminJourneyBox(b) {
         : act('🇻🇳 Đã về kho Việt Nam', 'vn-arrived', { primary: !!j.jpArrivedAt, confirm: 'Đánh dấu hàng đã về kho Việt Nam? Khách nhận tại kho sẽ được báo tới lấy.' })));
 }
 
+// ---- Phí vận chuyển Nhật–Việt (cân khi hàng về kho VN) ------------------------------------
+let rateTiersCache = null;
+async function loadRateTiers() {
+  if (!rateTiersCache) rateTiersCache = (await api('/api/admin/shipping-rates')).tiers;
+  return rateTiersCache;
+}
+function suggestIntlFee(w, tiers) {
+  const charged = Math.max(1, Number(w) || 0);
+  const sorted = [...tiers].sort((a, b) => a.minKg - b.minKg);
+  let tier = sorted[0];
+  for (const t of sorted) if (charged >= t.minKg) tier = t;
+  return Math.round((charged * tier.priceVnd) / 1000) * 1000;
+}
+function adminIntlBox(b) {
+  const t = b.intl || {};
+  if (t.paid) {
+    return h('div', { class: 'order-note', style: 'border-left:3px solid var(--ok)' },
+      '✅ Đã thu phí vận chuyển Nhật–Việt: ', h('b', {}, fmtVnd(t.feeVnd || 0)), t.weightKg ? ` (${t.weightKg} kg)` : '', ` · ${fmtDate(t.paidAt)}`);
+  }
+  const w = h('input', { class: 'input', type: 'number', min: 0, step: 0.01, placeholder: 'Cân (kg)', value: t.weightKg ?? '', style: 'width:100px' });
+  const fee = h('input', { class: 'input', type: 'number', min: 0, step: 1000, placeholder: 'Phí (₫)', value: t.feeVnd ?? '', style: 'width:130px' });
+  const note = h('input', { class: 'input', placeholder: 'Ghi chú (vd: phụ thu iPhone 500k)', value: t.note || '', maxlength: 255, style: 'min-width:200px;flex:1' });
+  const hint = h('span', { class: 'small muted' });
+  w.addEventListener('input', async () => {
+    const tiers = await loadRateTiers();
+    if (Number(w.value) > 0) {
+      fee.value = suggestIntlFee(w.value, tiers);
+      hint.textContent = `= ${Math.max(1, Number(w.value))} kg theo bảng giá (cộng phụ thu vào ô phí nếu có)`;
+    }
+  });
+  return h('div', { class: 'order-note intl-admin' },
+    h('div', {}, h('b', {}, '✈️ Phí vận chuyển Nhật–Việt: '),
+      t.feeVnd !== null && t.feeVnd !== undefined ? [h('b', { style: 'color:var(--price)' }, fmtVnd(t.feeVnd)), ' – đã báo khách, chờ thanh toán'] : 'chưa nhập',
+      t.prepayRequired ? h('span', { class: 'small muted' }, ' · khách trả xong mới thấy mã đơn & địa chỉ kho') : null),
+    h('div', { class: 'row', style: 'gap:6px;margin-top:6px;flex-wrap:wrap;align-items:center' }, w, fee, note,
+      h('button', { class: 'btn btn-sm btn-primary', type: 'button', onclick: async () => {
+        try {
+          const r = await api(`/api/admin/bids/${b.id}/intl-fee`, { method: 'PUT', json: { weightKg: w.value, feeVnd: fee.value === '' ? '' : Number(fee.value), note: note.value } });
+          toast(`Đã báo khách phí vận chuyển ${fmtVnd(r.feeVnd)}.`);
+          renderBids();
+        } catch (ex) {
+          toast(ex.message, true);
+        }
+      } }, t.feeVnd !== null && t.feeVnd !== undefined ? 'Cập nhật phí' : 'Gửi phí cho khách'),
+      t.feeVnd !== null && t.feeVnd !== undefined ? h('button', { class: 'btn btn-sm', type: 'button', onclick: async () => {
+        if (!confirm('Khách đã trả phí vận chuyển trực tiếp (tiền mặt / chuyển khoản)? Mã đơn và địa chỉ kho sẽ được mở cho khách.')) return;
+        try {
+          await api(`/api/admin/bids/${b.id}/intl-paid`, { method: 'POST', json: {} });
+          toast('Đã ghi nhận thu phí.');
+          renderBids();
+        } catch (ex) {
+          toast(ex.message, true);
+        }
+      } }, 'Đã thu phí trực tiếp') : null),
+    hint);
+}
+
+async function shippingRatesPanel() {
+  const d = await api('/api/admin/shipping-rates');
+  rateTiersCache = d.tiers;
+  const tbody = h('tbody');
+  const addRow = (t = { minKg: '', maxKg: '', priceVnd: '' }) => {
+    const tr = h('tr', {},
+      h('td', {}, h('input', { class: 'input', type: 'number', min: 0, step: 0.1, name: 'minKg', value: t.minKg, style: 'width:90px' })),
+      h('td', {}, h('input', { class: 'input', type: 'number', min: 0, step: 0.1, name: 'maxKg', value: t.maxKg ?? '', placeholder: 'trở lên', style: 'width:90px' })),
+      h('td', {}, h('input', { class: 'input', type: 'number', min: 1000, step: 1000, name: 'priceVnd', value: t.priceVnd, style: 'width:130px' })),
+      h('td', {}, h('button', { class: 'btn btn-sm', type: 'button', onclick: () => tr.remove() }, 'Xóa')));
+    tbody.append(tr);
+  };
+  d.tiers.forEach(addRow);
+  const prepay = h('input', { type: 'checkbox', checked: d.prepayRequired });
+  const ta = h('textarea', { class: 'input', rows: 14, style: 'height:auto;padding:8px 10px;width:100%;resize:vertical;font-family:ui-monospace,monospace;font-size:12px' });
+  ta.value = d.html;
+  const preview = h('iframe', { class: 'mail-preview', sandbox: '', title: 'Xem trước bảng giá' });
+  const paint = () => {
+    preview.srcdoc = `<meta charset="utf-8"><style>body{font:14px/1.6 system-ui,sans-serif;padding:12px;color:#222}table{border-collapse:collapse;width:100%}td,th{border:1px solid #bbb;padding:6px 8px;text-align:left}th{background:#fff3b0}</style>${ta.value}`;
+  };
+  ta.addEventListener('input', paint);
+  paint();
+  const save = async () => {
+    const tiers = [...tbody.querySelectorAll('tr')].map((tr) => ({
+      minKg: Number(tr.querySelector('[name=minKg]').value), maxKg: tr.querySelector('[name=maxKg]').value === '' ? null : Number(tr.querySelector('[name=maxKg]').value),
+      priceVnd: Number(tr.querySelector('[name=priceVnd]').value),
+    }));
+    try {
+      await api('/api/admin/shipping-rates', { method: 'PUT', json: { tiers, html: ta.value, prepayRequired: prepay.checked } });
+      rateTiersCache = null;
+      toast('Đã lưu bảng giá vận chuyển.');
+    } catch (ex) {
+      toast(ex.message, true);
+    }
+  };
+  return h('section', { class: 'panel', id: 'shipping-rates' }, h('h2', {}, 'Vận chuyển Nhật–Việt'),
+    h('label', { class: 'switch' }, prepay, h('div', {}, h('div', {}, h('strong', {}, 'Khách phải thanh toán phí vận chuyển trước khi nhận hàng')),
+      h('div', { class: 'desc' }, 'Bật: mã đơn hàng, phiếu nhận hàng và địa chỉ kho chỉ hiện cho khách sau khi trả phí vận chuyển Nhật–Việt.'))),
+    h('h3', {}, 'Mức giá theo cân (dùng để tự tính phí khi nhập cân nặng)'),
+    h('div', { class: 'table-wrap' }, h('table', { class: 'data' },
+      h('thead', {}, h('tr', {}, ['Từ (kg)', 'Đến (kg)', 'Giá (₫/kg)', ''].map((x) => h('th', {}, x)))), tbody)),
+    h('button', { class: 'btn btn-sm', type: 'button', style: 'margin-top:6px', onclick: () => addRow() }, '+ Thêm mức'),
+    h('h3', {}, 'Bảng giá hiển thị cho khách (trang "Bảng giá ship Nhật–Việt")'),
+    h('p', { class: 'muted small' }, 'Nội dung HTML (bảng, tiêu đề, danh sách…). ', h('a', { href: '/shipping', target: '_blank' }, 'Xem trang khách thấy ↗')),
+    h('div', { class: 'grid-2' }, h('div', {}, ta), preview),
+    h('div', { class: 'actions', style: 'margin-top:10px' },
+      h('button', { class: 'btn btn-primary', type: 'button', onclick: save }, 'Lưu'),
+      h('button', { class: 'btn', type: 'button', onclick: () => { if (confirm('Thay nội dung bằng bảng giá mẫu?')) { ta.value = d.defaultHtml; paint(); } } }, 'Khôi phục bảng giá mẫu')));
+}
+
 // ---- Giao hàng ----------------------------------------------------------------------------
 const DELIVERY_STEPS = {
   ship: [['requested', 'Khách đã chọn'], ['processing', 'Đang chuẩn bị'], ['shipped', 'Đã gửi hàng'], ['delivered', 'Đã giao']],
@@ -581,6 +688,7 @@ async function renderSettings() {
       sw('requireLogin', 'Yêu cầu đăng nhập để xem', 'Bật để khách phải đăng nhập mới tìm kiếm và xem sản phẩm được.'),
       sw('bidsEnabled', 'Nhận đặt giá hộ', 'Tắt để tạm ngừng nhận đơn đặt giá mới (đơn cũ vẫn xử lý bình thường).')),
     contactSettingsPanel(settings),
+    await shippingRatesPanel(),
     tierSettingsPanel(settings),
     await termsSettingsPanel(),
     bankSettingsPanel(settings),
@@ -828,6 +936,7 @@ async function renderBids() {
         b.adminNote ? h('div', { class: 'order-note' }, 'Ghi chú của bạn: ', b.adminNote) : null,
         autoLine(b),
         ['won', 'completed'].includes(b.status) ? adminJourneyBox(b) : null,
+        ['won', 'completed'].includes(b.status) ? adminIntlBox(b) : null,
         b.status === 'completed' ? adminDeliveryBox(b) : null,
         h('div', { class: 'order-actions' }, bidActions(b))));
   });

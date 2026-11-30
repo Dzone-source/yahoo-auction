@@ -1,4 +1,5 @@
 import { userTier, tierConfig } from './tiers.js';
+import { shippingRatesRouter, intlCustomerRouter, intlAdminRouter } from './intlship.js';
 import { cartRouter, cartCount } from './cart.js';
 import { pushRouter } from './push.js';
 import { journeyRouter, journeyAdminRouter, startTrackingPoller } from './tracking.js';
@@ -18,7 +19,7 @@ import { authRouter, loadUser, csrfGuard, ensureAdminFromEnv, publicUser, HttpEr
 import { emailAdminRouter } from './mailer.js';
 import { adminRouter } from './admin.js';
 import { getItemCached, getShippingCached, liveInfo, PRICE_SYNC_MS } from './items.js';
-import { bidsRouter, adminBidsRouter } from './bids.js';
+import { bidsRouter, adminBidsRouter, changeBalance } from './bids.js';
 import { autoBidAdminRouter, startAutoBidWorker } from './autobid.js';
 import { topupsRouter, adminTopupsRouter } from './topups.js';
 import { notificationsRouter, startOutbidMonitor } from './notify.js';
@@ -75,6 +76,9 @@ export function createApp() {
   app.use('/api/notifications', notificationsRouter());
   app.use('/api/push', pushRouter());
   app.use('/api/cart', cartRouter());
+  app.use('/api/shipping-rates', shippingRatesRouter());
+  app.use('/api/intl', intlCustomerRouter(changeBalance));
+  app.use('/api/admin', intlAdminRouter());
   app.use('/api/admin', emailAdminRouter());
   app.use('/api/admin', termsAdminRouter());
   app.use('/api/admin', deliveryAdminRouter());
@@ -321,7 +325,7 @@ export function createApp() {
     res.setHeader('Cache-Control', 'no-cache');
     res.type('html').send(versionedHtml(name));
   };
-  app.get(['/', '/search', '/item/:id', '/login', '/register', '/account', '/orders', '/terms', '/cart'], sendPage('index.html'));
+  app.get(['/', '/search', '/item/:id', '/login', '/register', '/account', '/orders', '/terms', '/cart', '/shipping'], sendPage('index.html'));
   app.get(['/admin', '/admin/*'], sendPage('admin.html'));
 
   app.use('/api', (_req, res) => res.status(404).json({ error: 'Không tìm thấy API.' }));
