@@ -4,7 +4,7 @@
 //   tab Hành trình. Thấy "đã giao" -> chuyển sang "Đang vận chuyển về kho Việt Nam" và báo khách.
 // - Admin đánh dấu "Đã về kho Việt Nam" (khách nhận tại kho -> "Sẵn sàng lấy tại kho").
 import express from 'express';
-import { query, one } from './db.js';
+import { query, one, getRawSetting, setSetting } from './db.js';
 import { HttpError, requireUser, requireAdmin } from './auth.js';
 import { createNotification } from './notify.js';
 
@@ -138,30 +138,76 @@ export async function markJpArrived(bid, { auto = false } = {}) {
   await notify(bid, `Đơn #${bid.id} đã tới kho Nhật`, `"${shortName(bid)}" đã tới kho của chúng tôi tại Nhật và đang được vận chuyển về kho Việt Nam.`);
 }
 
-// Tra cứu định kỳ các đơn đang trên đường tới kho Nhật (từng đơn một, nghỉ giữa các lần).
+// Kiểm tra hằng ngày lúc 12:00 giờ Việt Nam (đổi bằng TRACKING_DAILY_AT=HH:MM): tra cứu mọi mã vận đơn chưa tới
+// kho Nhật (bỏ qua bộ đệm 30 phút); hãng báo đã giao -> tự đánh dấu "Đã tới kho Nhật".
+const VN_OFFSET_MS = 7 * 3600 * 1000; // Việt Nam UTC+7, không đổi giờ mùa hè
 let polling = false;
-export async function pollTracking() {
-  if (polling) return 0;
+export async function pollTracking({ force = false } = {}) {
+  if (polling) return { checked: 0, arrived: 0 };
   polling = true;
   try {
     const rows = await query(
       `SELECT * FROM bid_requests WHERE jp_tracking IS NOT NULL AND jp_arrived_at IS NULL AND jp_carrier IN ('japanpost','yamato','sagawa')
-       AND status IN ('won','completed') ORDER BY jp_checked_at IS NOT NULL, jp_checked_at LIMIT 100`,
+       AND status IN ('won','completed') ORDER BY jp_checked_at IS NOT NULL, jp_checked_at LIMIT 500`,
     );
-    let n = 0;
+    let arrived = 0;
     for (const b of rows) {
-      if (await refreshTracking(b)) n++;
-      await new Promise((r) => setTimeout(r, 2000));
+      await refreshTracking(b, { force });
+      const after = await one('SELECT jp_arrived_at FROM bid_requests WHERE id = ?', [b.id]);
+      if (after?.jp_arrived_at) arrived++;
+      await new Promise((r) => setTimeout(r, 2000)); // nghỉ giữa các lần tra cứu
     }
-    return n;
+    return { checked: rows.length, arrived };
   } finally {
     polling = false;
   }
 }
-export function startTrackingPoller({ intervalMs = Number(process.env.TRACKING_CHECK_MS) || 2 * 3600 * 1000 } = {}) {
-  const run = () => pollTracking().catch((err) => console.error('tracking:', err.message));
-  setTimeout(run, 60 * 1000).unref?.();
-  setInterval(run, intervalMs).unref?.();
+
+export function dailyAt() {
+  const m = String(process.env.TRACKING_DAILY_AT || '12:00').match(/^(\d{1,2}):(\d{2})$/);
+  const hh = m ? Math.min(23, Number(m[1])) : 12;
+  const mm = m ? Math.min(59, Number(m[2])) : 0;
+  return { hh, mm, label: `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}` };
+}
+const vnDate = (ms) => new Date(ms + VN_OFFSET_MS).toISOString().slice(0, 10);
+/** Thời điểm (ms) của lần chạy hằng ngày kế tiếp sau `now`. */
+export function nextDailyRun(now = Date.now()) {
+  const { hh, mm } = dailyAt();
+  const vn = new Date(now + VN_OFFSET_MS);
+  let t = Date.UTC(vn.getUTCFullYear(), vn.getUTCMonth(), vn.getUTCDate(), hh, mm) - VN_OFFSET_MS;
+  if (t <= now) t += 24 * 3600 * 1000;
+  return t;
+}
+
+export async function runDailyTrackingCheck() {
+  const started = Date.now();
+  const r = await pollTracking({ force: true });
+  await setSetting('tracking_daily_last', JSON.stringify({ at: new Date(started).toISOString(), day: vnDate(started), ...r }));
+  console.log(`tracking: kiểm tra hằng ngày ${r.checked} vận đơn, ${r.arrived} đơn đã tới kho Nhật`);
+  return r;
+}
+
+export function startTrackingPoller() {
+  const schedule = () => {
+    const wait = nextDailyRun() - Date.now();
+    setTimeout(async () => {
+      await runDailyTrackingCheck().catch((err) => console.error('tracking:', err.message));
+      schedule();
+    }, wait).unref?.();
+  };
+  schedule();
+  // Máy chủ khởi động lại sau giờ chạy mà hôm nay chưa chạy -> chạy bù.
+  setTimeout(async () => {
+    try {
+      const last = JSON.parse((await getRawSetting('tracking_daily_last')) || '{}');
+      const { hh, mm } = dailyAt();
+      const vn = new Date(Date.now() + VN_OFFSET_MS);
+      const pastToday = vn.getUTCHours() * 60 + vn.getUTCMinutes() >= hh * 60 + mm;
+      if (pastToday && last.day !== vnDate(Date.now())) await runDailyTrackingCheck();
+    } catch (err) {
+      console.error('tracking:', err.message);
+    }
+  }, 60 * 1000).unref?.();
 }
 
 async function eventsOf(bidIds) {
@@ -209,6 +255,17 @@ export function journeyAdminRouter() {
   const reply = async (res, id) => res.json({ journey: journeyOf(await one('SELECT * FROM bid_requests WHERE id = ?', [Number(id)])) });
 
   r.get('/carriers', (_req, res) => res.json({ carriers: Object.entries(CARRIERS).map(([code, c]) => ({ code, name: c.name })) }));
+
+  // Lịch kiểm tra hằng ngày + kết quả lần gần nhất; chạy ngay khi admin bấm.
+  r.get('/tracking/daily', wrap(async (_req, res) => {
+    const last = JSON.parse((await getRawSetting('tracking_daily_last')) || 'null');
+    const pending = Number((await one("SELECT COUNT(*) AS n FROM bid_requests WHERE jp_tracking IS NOT NULL AND jp_arrived_at IS NULL AND status IN ('won','completed')")).n);
+    res.json({ at: dailyAt().label, timezone: 'Asia/Ho_Chi_Minh', nextRun: new Date(nextDailyRun()).toISOString(), last, pending });
+  }));
+  r.post('/tracking/daily/run', wrap(async (_req, res) => {
+    if (polling) throw new HttpError(409, 'Đang kiểm tra, vui lòng đợi.');
+    res.json(await runDailyTrackingCheck());
+  }));
 
   // Nhập/sửa đơn vị vận chuyển + mã vận đơn (người bán -> kho Nhật).
   r.put('/bids/:id/tracking', wrap(async (req, res) => {

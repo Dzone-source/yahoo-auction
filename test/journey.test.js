@@ -112,3 +112,30 @@ test('hãng báo đã giao -> tự chuyển "đang về Việt Nam" + báo khác
   // Khách khác không xem được
   assert.equal((await client().get('/api/journey')).status, 401);
 });
+
+nodeTest('lịch kiểm tra hằng ngày: 12:00 giờ Việt Nam', async () => {
+  const { nextDailyRun } = await import('../src/tracking.js');
+  // 04:59 UTC = 11:59 VN -> chạy lúc 05:00 UTC cùng ngày
+  assert.equal(new Date(nextDailyRun(Date.UTC(2026, 11, 3, 4, 59))).toISOString(), '2026-12-03T05:00:00.000Z');
+  // 05:00 UTC đúng giờ -> lần kế tiếp là ngày mai
+  assert.equal(new Date(nextDailyRun(Date.UTC(2026, 11, 3, 5, 0))).toISOString(), '2026-12-04T05:00:00.000Z');
+  // 20:00 UTC = 03:00 VN hôm sau -> 12:00 VN hôm đó
+  assert.equal(new Date(nextDailyRun(Date.UTC(2026, 11, 3, 20, 0))).toISOString(), '2026-12-04T05:00:00.000Z');
+});
+
+test('admin chạy kiểm tra hằng ngày ngay: tự đánh dấu đơn đã tới kho Nhật', async () => {
+  const custId = (await query('SELECT user_id FROM bid_requests WHERE id = ?', [bidId]))[0].user_id;
+  const id2 = (await query(`INSERT INTO bid_requests (user_id, auction_id, title, max_bid_jpy, final_price_jpy, rate_vnd, deposit_vnd, status, jp_carrier, jp_tracking, jp_checked_at, created_at, updated_at)
+    VALUES (?, 'x2', 'ゲーム', 1000, 1000, 170, 200000, 'completed', 'yamato', '111122223333', UTC_TIMESTAMP(), UTC_TIMESTAMP(), UTC_TIMESTAMP())`, [custId])).insertId;
+  carrierPage = '<p>12/03 11:20 配達完了</p>';
+  let d = (await admin.get('/api/admin/tracking/daily')).data;
+  assert.equal(d.at, '12:00');
+  assert.equal(d.pending, 1);
+  const r = await admin.post('/api/admin/tracking/daily/run');
+  assert.deepEqual(r.data, { checked: 1, arrived: 1 }, 'bỏ qua bộ đệm 30 phút khi chạy hằng ngày');
+  const row = (await query('SELECT jp_arrived_at FROM bid_requests WHERE id = ?', [id2]))[0];
+  assert.ok(row.jp_arrived_at);
+  d = (await admin.get('/api/admin/tracking/daily')).data;
+  assert.equal(d.pending, 0);
+  assert.equal(d.last.arrived, 1);
+});

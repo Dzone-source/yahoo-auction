@@ -810,10 +810,34 @@ async function renderBids() {
   if (anyBusy) bidsRefreshTimer = setTimeout(() => { if (currentTab() === 'bids') renderBids().catch(() => {}); }, 4000);
   const totalPages = Math.max(1, Math.ceil(data.total / data.pageSize));
 
+  let daily = null;
+  try {
+    daily = await api('/api/admin/tracking/daily');
+  } catch {
+    /* bỏ qua */
+  }
+  const dailyLine = daily
+    ? h('div', { class: 'order-note small', style: 'margin-bottom:10px;display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center' },
+        h('span', {}, `🧭 Tự kiểm tra vận đơn Nhật mỗi ngày lúc ${daily.at} (giờ VN); hãng báo đã giao → tự đánh dấu "Đã tới kho Nhật".`),
+        h('span', { class: 'muted' }, `Đang theo dõi ${daily.pending} mã`,
+          daily.last ? ` · lần gần nhất ${fmtDate(daily.last.at)}: kiểm tra ${daily.last.checked}, ${daily.last.arrived} đơn tới kho Nhật` : ' · chưa chạy lần nào'),
+        h('button', { class: 'btn btn-sm', type: 'button', onclick: async (e) => {
+          e.currentTarget.disabled = true;
+          toast('Đang kiểm tra các vận đơn… (khoảng 2 giây mỗi mã)');
+          try {
+            const r = await api('/api/admin/tracking/daily/run', { method: 'POST', json: {} });
+            toast(`Đã kiểm tra ${r.checked} vận đơn, ${r.arrived} đơn đã tới kho Nhật.`);
+            renderBids();
+          } catch (ex) {
+            toast(ex.message, true);
+          }
+        } }, '↻ Kiểm tra tất cả ngay'))
+    : null;
   show('bids',
     h('div', { class: 'row', style: 'justify-content:space-between;margin-bottom:12px' },
       h('h1', { style: 'margin:0' }, 'Đơn đặt giá'),
       h('button', { class: 'btn btn-sm', type: 'button', onclick: renderBids }, '↻ Làm mới')),
+    dailyLine,
     seg,
     autoInfo.autoBidEnabled
       ? h('div', { class: `auto-banner${autoInfo.autoBidDryRun ? ' dry' : ''}` },

@@ -1260,7 +1260,7 @@ async function drawJourney(list) {
     return setChildren(list, h('div', { class: 'form-error' }, err.message));
   }
   setChildren(list,
-    h('p', { class: 'muted small' }, 'Hành trình được cập nhật tự động từ hãng vận chuyển tại Nhật; khi hàng tới kho Việt Nam chúng tôi sẽ báo cho bạn.'),
+    h('p', { class: 'muted small' }, 'Vị trí hàng được tự kiểm tra với hãng vận chuyển tại Nhật mỗi ngày lúc 12:00 (và mỗi khi bạn mở trang này). Khi hàng tới kho Nhật và về kho Việt Nam, chúng tôi sẽ báo cho bạn.'),
     data.orders.length ? data.orders.map(journeyCard) : h('div', { class: 'error-box' }, h('h2', {}, 'Chưa có đơn nào đang giao'), h('p', { class: 'muted' }, 'Đơn đã thắng đấu giá sẽ hiện ở đây.')));
 }
 

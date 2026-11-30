@@ -369,9 +369,11 @@ Mỗi lần chỉ đặt một đơn, đơn sắp kết thúc được đặt tr
   tiết.
 - Admin (mục **Đơn đặt giá**, đơn đã thắng): chọn **đơn vị vận chuyển** (Japan Post, Yamato, Sagawa hoặc hãng khác kèm
   link tra cứu) và nhập **mã vận đơn** người bán gửi.
-- Máy chủ **tự tra cứu** trang theo dõi công khai của hãng (mỗi 2 giờ và khi khách mở tab Hành trình, tối đa 30
-  phút/lần mỗi mã). Khi hãng báo **đã giao** → đơn tự chuyển "Đang vận chuyển về kho Việt Nam" và khách được báo.
-  Nút **Đã tới kho Nhật** để đánh dấu tay nếu cần. Tắt tự tra cứu bằng `TRACKING_CHECK=0`.
+- Máy chủ **tự kiểm tra mỗi ngày lúc 12:00 (giờ Việt Nam)** mọi mã vận đơn chưa tới kho Nhật bằng trang theo dõi
+  công khai của hãng; hãng báo **đã giao** → tự đánh dấu **"Đã tới kho Nhật"**, đơn chuyển "Đang vận chuyển về kho
+  Việt Nam" và khách được báo. Máy chủ khởi động lại sau 12:00 mà hôm đó chưa kiểm tra thì tự chạy bù. Ngoài ra còn
+  kiểm tra khi khách mở tab Hành trình (tối đa 30 phút/lần mỗi mã) và nút **↻ Kiểm tra tất cả ngay** ở mục Đơn đặt giá.
+  Đổi giờ bằng `TRACKING_DAILY_AT=HH:MM` trong `.env`; tắt tự kiểm tra bằng `TRACKING_CHECK=0`.
 - Hàng tới Việt Nam: bấm **🇻🇳 Đã về kho Việt Nam**. Khách chọn nhận tại kho được báo "Mời bạn tới lấy" (đơn chuyển
   "Sẵn sàng lấy tại kho"); khách chưa chọn được nhắc chọn cách nhận hàng.
 
