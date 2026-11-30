@@ -1142,3 +1142,19 @@ textarea.dl-input { resize: vertical; }
 .cart-price .price { font-size: 18px; }
 .cart-item.ended { opacity: .7; }
 .hbtn.hb-cart .hb-icon { font-size: 18px; }
+
+/* ---- Popup đặt giá nhanh (giỏ hàng) ---- */
+.quickbid-dialog { width: min(480px, calc(100vw - 16px)); max-height: calc(100vh - 24px); overflow-y: auto; padding: 16px; position: relative; }
+.qb-close { position: absolute; top: 6px; right: 10px; border: 0; background: none; font-size: 26px; line-height: 1; color: var(--muted); cursor: pointer; z-index: 1; }
+.qb-head { display: flex; gap: 12px; align-items: flex-start; padding-right: 22px; margin-bottom: 12px; }
+.qb-img { width: 76px; height: 76px; object-fit: cover; border-radius: 8px; flex-shrink: 0; background: var(--surface-2); }
+.qb-info { display: grid; gap: 3px; min-width: 0; }
+.qb-title { font-weight: 700; font-size: 14px; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.qb-info .price { font-size: 18px; }
+.qb-more { display: inline-block; margin-top: 8px; }
+.quickbid-dialog .bid-box { padding: 0; border: 0; }
+.cart-order { margin: 4px 0; padding: 6px 10px; border-radius: 8px; background: var(--surface-2); font-size: 13px; }
+.cart-order.outbid { background: color-mix(in srgb, var(--price) 10%, var(--surface)); }
+@media (max-width: 640px) {
+  .quickbid-dialog { width: 100vw; max-width: 100vw; margin: auto 0 0; border-radius: 16px 16px 0 0; max-height: 92vh; padding: 14px 12px calc(14px + env(safe-area-inset-bottom)); }
+}
