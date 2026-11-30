@@ -28,7 +28,8 @@ const settings = {
 };
 let serverConfig = { jpyToVnd: 170, translateProviders: [], allowRegistration: true, requireLogin: false };
 let currentUser = null;
-// Chỉ dịch Nhật -> Việt: đã bỏ tùy chọn dịch từ khóa sang tiếng Nhật (từ khóa tìm đúng như khách gõ).
+qviInput.checked = settings.qvi;
+qviInput.addEventListener('change', () => store.set('qvi', (settings.qvi = qviInput.checked)));
 
 // Tỷ giá do quản trị viên đặt trên máy chủ.
 const rate = () => serverConfig.jpyToVnd;
@@ -470,7 +471,7 @@ async function renderSearch(params) {
       notice,
       data.items.length
         ? grid
-        : h('div', { class: 'error-box' }, h('h2', {}, 'Không có sản phẩm nào'), h('p', { class: 'muted' }, 'Thử từ khóa khác (tiếng Nhật hoặc tiếng Anh cho kết quả tốt nhất) hoặc bỏ bớt bộ lọc.')),
+        : h('div', { class: 'error-box' }, h('h2', {}, 'Không có sản phẩm nào'), h('p', { class: 'muted' }, 'Thử từ khóa khác, bỏ bớt bộ lọc, hoặc bật “Dịch từ khóa sang tiếng Nhật”.')),
       pager(page, totalPages, (p) => setParam('page', p)))),
   backdrop);
 }

@@ -9,7 +9,7 @@ sản phẩm và tự động dịch tiêu đề, mô tả, danh mục sang ti�
 
 - **Tìm kiếm** theo từ khóa hoặc danh mục, kèm sắp xếp (đề xuất, sắp kết thúc, mới đăng, giá…), lọc tình trạng
   (mới/cũ), hình thức (đấu giá/mua ngay), khoảng giá, phân trang.
-- **Dịch một chiều Nhật → Việt**: nút nổi "Dịch trang" dịch nội dung sản phẩm sang tiếng Việt; từ khóa tìm kiếm được gửi đúng như khách gõ.
+- **Dịch từ khóa**: gõ tiếng Việt/tiếng Anh, bật "Dịch từ khóa sang tiếng Nhật": trình duyệt của khách dịch bằng Google Dịch rồi mới gửi từ khóa tiếng Nhật lên web để tìm.
 - **Dán link hoặc mã sản phẩm Yahoo** vào ô tìm kiếm để mở thẳng trang sản phẩm.
 - **Trang sản phẩm**: thư viện ảnh khổ lớn (ảnh thu nhỏ, xem toàn màn hình, phím ←/→, vuốt trên điện thoại),
   ảnh trong phần mô tả, giá ¥ kèm quy đổi ₫, đếm ngược thời gian, thông tin người bán, vận chuyển.
@@ -243,7 +243,7 @@ gọi Google:
   duyệt của khách (mặc định bật). Bản dịch được lưu tạm trên trình duyệt nên mở lại trang không phải dịch lại.
 - Nếu Google từ chối (khách mạng yếu hoặc gửi quá nhiều), nút chuyển màu cam **"Dịch lỗi – thử lại"**; trang vẫn
   hiện bản gốc.
-- Website chỉ dịch một chiều **Nhật → Việt**; từ khóa tìm kiếm được gửi đúng như khách gõ.
+- Ô **"Dịch từ khóa sang tiếng Nhật"** cạnh ô tìm kiếm: trình duyệt của khách dịch từ khóa bằng Google Dịch rồi mới gửi lên web; trang kết quả có ô để sửa lại từ khóa tiếng Nhật.
 
 **Không bắt buộc:** máy chủ vẫn dùng dịch vụ dịch riêng cho hai việc nhỏ: dự phòng khi trình duyệt không dịch được từ
 khóa, và lưu tên tiếng Việt của sản phẩm trong đơn đặt giá. Muốn hai việc này luôn chạy được thì cấu hình **Google
