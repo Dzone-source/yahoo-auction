@@ -3,6 +3,7 @@
 // Luồng: admin bấm "Duyệt & tự đặt giá" -> đơn vào hàng đợi (auto_status = queued) -> bộ xử lý chạy lần lượt từng đơn
 // (sắp kết thúc trước) bằng tài khoản Yahoo đã lưu -> thành công: đơn chuyển "Đã đặt giá"; lỗi: đơn giữ "Chờ đặt giá"
 // kèm lý do và ảnh chụp để admin xử lý tay.
+import { minNextBid } from './increment.js';
 import express from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -115,7 +116,7 @@ async function processJob(job) {
   }
   if (item.status && item.status !== 'open') return finishJob(job, 'failed', 'Phiên đấu giá đã kết thúc.');
   if (new Date(item.endTime).getTime() - Date.now() < 60 * 1000) return finishJob(job, 'failed', 'Phiên còn dưới 1 phút, không kịp đặt giá.');
-  const minBid = item.bids > 0 ? item.price + 1 : item.price;
+  const minBid = minNextBid(item);
   if (bid.max_bid_jpy < minBid) {
     return finishJob(job, 'failed', `Giá hiện tại ${item.price.toLocaleString('ja-JP')} ¥ đã vượt giá tối đa của khách (${bid.max_bid_jpy.toLocaleString('ja-JP')} ¥).`);
   }

@@ -532,7 +532,7 @@ main.wrap { padding-top: 16px; padding-bottom: 40px; min-height: 60vh; outline: 
 .est-row.strong { font-weight: 700; font-size: 13px; border-top: 1px dashed var(--border-strong); margin-top: 2px; padding-top: 4px; }
 .bid-balance { font-size: 13px; margin-bottom: 8px; }
 .bid-current { display: grid; gap: 4px; font-size: 13px; background: var(--info-soft); border-radius: 6px; padding: 10px; }
-.bid-raise { display: flex; gap: 6px; }
+.bid-raise { display: grid; gap: 8px; }
 .bid-raise input { flex: 1; min-width: 0; height: 38px; border: 1px solid var(--border-strong); border-radius: 6px; padding: 0 10px; background: var(--surface); font-weight: 700; }
 .bid-links { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; }
 
@@ -849,3 +849,31 @@ body.has-mobile-bar .fab-tr { bottom: calc(84px + env(safe-area-inset-bottom)); 
 .logo-img { display: block; height: 52px; width: auto; }
 @media (max-width: 760px) { .logo-img { height: 38px; } }
 @media (max-width: 380px) { .logo-img { height: 32px; } }
+
+/* ---- Ô nhập giá theo bước giá Yahoo ---- */
+.bid-stepper { display: grid; gap: 6px; }
+.bs-row { display: flex; align-items: stretch; height: 44px; border: 1px solid var(--border-strong); border-radius: 8px; overflow: hidden; background: var(--surface); }
+.bs-row:focus-within { border-color: var(--bid); box-shadow: 0 0 0 3px rgba(241, 90, 36, .15); }
+.bs-btn {
+  width: 46px; flex-shrink: 0; border: 0; background: var(--surface-2); color: var(--text);
+  font-size: 22px; font-weight: 700; cursor: pointer; line-height: 1;
+}
+.bs-btn:hover { background: var(--bid); color: #fff; }
+.bs-row .bs-input, .bid-raise .bs-row .bs-input {
+  flex: 1; min-width: 0; height: auto; border: 0; border-left: 1px solid var(--border); border-right: 1px solid var(--border);
+  border-radius: 0; padding: 0 10px; text-align: center; font-size: 18px; font-weight: 800; background: var(--surface); color: var(--text);
+  font-variant-numeric: tabular-nums; -moz-appearance: textfield; outline: none;
+}
+.bs-input::-webkit-outer-spin-button, .bs-input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.bs-quick { display: flex; flex-wrap: wrap; gap: 6px; }
+.bs-quick button {
+  padding: 4px 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface);
+  color: var(--text); font: inherit; font-size: 12px; cursor: pointer;
+}
+.bs-quick button:hover { border-color: var(--bid); color: var(--bid); }
+.bs-hint { font-size: 12px; color: var(--muted); }
+.est-row > span:last-child { white-space: nowrap; }
+@media (max-width: 640px) {
+  .bs-quick { gap: 4px; flex-wrap: nowrap; }
+  .bs-quick button { flex: 1 1 0; padding: 4px 2px; font-size: 11px; white-space: nowrap; }
+}

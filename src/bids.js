@@ -7,6 +7,7 @@
 //   - Thắng và khách đã thanh toán (completed): quản trị viên chọn trừ cọc vào tiền thanh toán (captured)
 //     hoặc hoàn cọc về số dư.
 //   - Thắng nhưng khách không thanh toán (forfeited): khách mất cọc, không hoàn.
+import { bidIncrement, minNextBid, minRaise } from './increment.js';
 import { userTier } from './tiers.js';
 import express from 'express';
 import { query, one, withTransaction, getSettings } from './db.js';
@@ -208,9 +209,9 @@ async function checkAuction(auctionId, maxBid) {
   if (!Number.isFinite(endMs) || endMs - Date.now() < MIN_MINUTES_BEFORE_END * 60 * 1000) {
     throw new HttpError(400, `Phiên đấu giá còn dưới ${MIN_MINUTES_BEFORE_END} phút, không kịp đặt giá hộ.`);
   }
-  const minBid = item.bids > 0 ? item.price + 1 : item.price;
+  const minBid = minNextBid(item);
   if (maxBid < minBid) {
-    throw new HttpError(400, `Giá tối đa phải từ ${minBid.toLocaleString('ja-JP')} ¥ trở lên (giá hiện tại ${item.price.toLocaleString('ja-JP')} ¥).`);
+    throw new HttpError(400, `Giá tối đa phải từ ${minBid.toLocaleString('ja-JP')} ¥ trở lên (giá hiện tại ${item.price.toLocaleString('ja-JP')} ¥${item.bids > 0 ? ` + bước giá ${bidIncrement(item.price).toLocaleString('ja-JP')} ¥` : ''}).`);
   }
   return item;
 }
@@ -305,7 +306,9 @@ export function bidsRouter() {
     const bid = await one('SELECT * FROM bid_requests WHERE id = ? AND user_id = ?', [id, req.user.id]);
     if (!bid) throw new HttpError(404, 'Không tìm thấy đơn.');
     if (!OPEN_STATUSES.includes(bid.status)) throw new HttpError(400, 'Đơn này không còn sửa được.');
-    if (maxBid <= bid.max_bid_jpy) throw new HttpError(400, 'Giá mới phải cao hơn giá tối đa hiện tại của đơn.');
+    if (maxBid < minRaise(bid.max_bid_jpy)) {
+      throw new HttpError(400, `Giá mới phải từ ${minRaise(bid.max_bid_jpy).toLocaleString('ja-JP')} ¥ trở lên (giá tối đa hiện tại ${Number(bid.max_bid_jpy).toLocaleString('ja-JP')} ¥ + bước giá ${bidIncrement(bid.max_bid_jpy).toLocaleString('ja-JP')} ¥).`);
+    }
     await checkAuction(bid.auction_id, maxBid);
     const result = await withTransaction(async (c) => {
       const cur = await c.one('SELECT status FROM bid_requests WHERE id = ? FOR UPDATE', [id]);
