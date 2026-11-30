@@ -79,7 +79,7 @@ function timeLeft(endTime) {
   if (d > 0) text = `${d} ngày ${hh} giờ`;
   else if (hh > 0) text = `${hh} giờ ${mm} phút`;
   else text = `${mm} phút ${String(ss).padStart(2, '0')} giây`;
-  return { text, ended: false, soon: ms < 3600 * 1000 };
+  return { text, ended: false, soon: ms < 3600 * 1000, urgent: ms < 10 * 60 * 1000, d, hh, mm, ss };
 }
 
 // Dạng ngắn cho thẻ sản phẩm: không hiện giây.
@@ -293,7 +293,8 @@ async function loadCategories() {
 }
 
 function renderRateBadge() {
-  setChildren(document.getElementById('rate-badge'), 'Tỷ giá: 1 ¥ = ', h('b', {}, `${rate().toLocaleString('vi-VN')} ₫`));
+  const el = document.getElementById('rate-badge');
+  if (el) setChildren(el, 'Tỷ giá: 1 ¥ = ', h('b', {}, `${rate().toLocaleString('vi-VN')} ₫`));
 }
 
 const fmtCount = (n) => Number(n).toLocaleString('vi-VN');
@@ -644,10 +645,46 @@ async function renderItem(id) {
     countdowns.push(el);
     return el;
   };
+  // Khung thời gian: đồng hồ đếm ngược ngày/giờ/phút/giây + giờ kết thúc (giờ máy và giờ Nhật).
+  const seg = (label) => {
+    const num = h('span', { class: 'tb-num' }, '--');
+    const el = h('div', { class: 'tb-seg' }, num, h('span', { class: 'tb-unit' }, label));
+    return { el, num };
+  };
+  const segs = { d: seg('ngày'), hh: seg('giờ'), mm: seg('phút'), ss: seg('giây') };
+  const clock = h('div', { class: 'tb-clock', role: 'timer', 'aria-live': 'off' }, Object.values(segs).map((x) => x.el));
+  const endFmt = (tz) => new Date(item.endTime).toLocaleString('vi-VN', { ...(tz ? { timeZone: tz } : {}), weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  const endLocal = item.endTime ? endFmt() : '—';
+  const endJp = item.endTime ? endFmt('Asia/Tokyo') : '—';
+  const timeBox = h('div', { class: 'time-box' },
+    h('div', { class: 'tb-head' }, h('span', { 'aria-hidden': 'true' }, '⏱'), ' Thời gian còn lại'),
+    clock,
+    h('div', { class: 'tb-end' },
+      h('div', {}, h('span', {}, 'Kết thúc'), h('b', {}, endLocal)),
+      endJp !== endLocal ? h('div', {}, h('span', {}, 'Giờ Nhật'), h('b', {}, endJp)) : null));
+  const paintClock = () => {
+    const l = timeLeft(item.endTime);
+    const ended = closed || !l || l.ended;
+    timeBox.classList.toggle('ended', ended);
+    timeBox.classList.toggle('soon', !ended && l.soon);
+    timeBox.classList.toggle('urgent', !ended && l.urgent);
+    if (ended) {
+      setChildren(clock, h('div', { class: 'tb-over' }, 'Đã kết thúc'));
+      return false;
+    }
+    segs.d.el.hidden = l.d === 0;
+    segs.d.num.textContent = String(l.d);
+    segs.hh.num.textContent = String(l.hh).padStart(2, '0');
+    segs.mm.num.textContent = String(l.mm).padStart(2, '0');
+    segs.ss.num.textContent = String(l.ss).padStart(2, '0');
+    return true;
+  };
+  paintClock();
   if (!closed) {
     ticker = setInterval(() => {
       const l = timeLeft(item.endTime);
       if (!l) return;
+      if (!paintClock()) clearInterval(ticker);
       countdowns.forEach((el) => {
         el.textContent = l.text;
         el.classList.toggle('soon', l.soon);
@@ -785,10 +822,11 @@ async function renderItem(id) {
         isBuyNowOnly
           ? h('div', {}, h('div', { class: 'k' }, 'Số lượng'), h('div', { class: 'v' }, item.quantity))
           : h('div', {}, h('div', { class: 'k' }, 'Lượt đấu giá'), h('div', { class: 'v' }, item.bids, h('small', {}, ` (${item.bidders} người)`))),
-        h('div', {}, h('div', { class: 'k' }, 'Thời gian còn lại'), h('div', { class: 'v' }, makeCountdown()))),
+        h('div', {}, h('div', { class: 'k' }, 'Lượt theo dõi'), h('div', { class: 'v' }, fmtCount(item.watchCount || 0)))),
+      timeBox,
       h('div', { class: 'bb-actions' },
         bidBox,
-        h('p', { class: 'bb-note' }, 'Kết thúc: ', formatDate(item.endTime), '. ',
+        h('p', { class: 'bb-note' },
           h('a', { href: translatedPageLink(item.id), target: '_blank', rel: 'noopener' }, 'Trang gốc dịch bởi Google ↗')))),
     h('div', { class: 'panel seller-card' },
       h('h3', {}, 'Người bán'),
@@ -805,9 +843,11 @@ async function renderItem(id) {
       h('div', { class: 'small muted' }, shipKnown(item.shipping) ? 'Giá + ship' : mainLabel, ' · ', makeCountdown()),
       h('span', { class: 'price' }, yen(item.price + (shipKnown(item.shipping) ? item.shipping.feeJpy : 0))), ' ',
       h('span', { class: 'vnd' }, vnd(item.price + (shipKnown(item.shipping) ? item.shipping.feeJpy : 0)))),
-    serverConfig.bidsEnabled && !closed
-      ? h('button', { class: 'btn btn-bid', type: 'button', onclick: () => bidBox.scrollIntoView({ behavior: 'smooth', block: 'center' }) }, 'Đặt giá')
-      : h('a', { class: 'btn btn-bid', href: item.url, target: '_blank', rel: 'noopener' }, 'Xem trên Yahoo'));
+    !currentUser
+      ? h('a', { class: 'btn btn-bid', href: `/register?next=${encodeURIComponent(location.pathname)}`, 'data-link': true }, 'Đăng ký')
+      : serverConfig.bidsEnabled && !closed
+        ? h('button', { class: 'btn btn-bid', type: 'button', onclick: () => bidBox.scrollIntoView({ behavior: 'smooth', block: 'center' }) }, 'Đặt giá')
+        : h('a', { class: 'btn btn-bid', href: item.url, target: '_blank', rel: 'noopener' }, 'Xem trên Yahoo'));
   document.body.classList.add('has-mobile-bar');
 
   setChildren(app,
@@ -933,6 +973,13 @@ const estRow = (label, value, strong) => h('div', { class: `est-row${strong ? ' 
 // Khung "Đặt giá qua Đấu Giá Nhật" trên trang sản phẩm.
 async function renderBidBox(box, item) {
   const closed = item.status && item.status !== 'open';
+  const registerBtn = () => h('a', { class: 'btn btn-bid btn-lg btn-block', href: `/register?next=${encodeURIComponent(location.pathname)}`, 'data-link': true }, 'Đăng ký');
+  const loginLine = () => h('p', { class: 'bid-hint center' }, 'Đã có tài khoản? ',
+    h('a', { href: `/login?next=${encodeURIComponent(location.pathname)}`, 'data-link': true }, 'Đăng nhập'));
+  if (!currentUser && (!serverConfig.bidsEnabled || closed)) {
+    setChildren(box, registerBtn(), loginLine());
+    return;
+  }
   if (!serverConfig.bidsEnabled) {
     setChildren(box, h('a', { class: 'btn btn-bid btn-lg btn-block', href: item.url, target: '_blank', rel: 'noopener' }, closed ? 'Xem trên Yahoo ↗' : 'Đấu giá trên Yahoo ↗'));
     return;
@@ -945,7 +992,8 @@ async function renderBidBox(box, item) {
   if (!currentUser) {
     setChildren(box, head,
       h('p', { class: 'bid-hint' }, `Cần số dư tối thiểu ${fmtVnd(need)}. Mỗi đơn giữ cọc ${fmtVnd(serverConfig.bidDepositVnd)}, hoàn lại nếu không thắng.`),
-      tooLate ? lateNotice : h('a', { class: 'btn btn-bid btn-lg btn-block', href: `/login?next=${encodeURIComponent(location.pathname)}`, 'data-link': true }, 'Đăng nhập để đặt giá'));
+      tooLate ? lateNotice : null,
+      registerBtn(), loginLine());
     return;
   }
 

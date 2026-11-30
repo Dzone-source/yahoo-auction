@@ -858,3 +858,37 @@ body.has-mobile-bar .fab-tr { bottom: calc(84px + env(safe-area-inset-bottom)); 
   .cat-more { padding-left: 0; }
   .cat-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* ---- Khung thời gian + đồng hồ đếm ngược ---- */
+.time-box {
+  margin: 12px 16px; padding: 12px; border: 1.5px solid var(--border-strong, #d0d4da); border-radius: 12px;
+  background: linear-gradient(180deg, var(--surface-2), var(--surface)); text-align: center;
+}
+.tb-head { font-size: 12px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .4px; margin-bottom: 8px; }
+.tb-clock { display: flex; justify-content: center; gap: 6px; }
+.tb-seg {
+  flex: 1 1 0; max-width: 72px; display: flex; flex-direction: column; align-items: center; gap: 2px;
+  padding: 8px 4px 6px; border-radius: 9px; background: #1f2937; color: #fff;
+  box-shadow: inset 0 -2px 0 rgba(0, 0, 0, .25), 0 2px 6px rgba(0, 0, 0, .12);
+}
+.tb-seg[hidden] { display: none; }
+.tb-num { font-size: 24px; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; letter-spacing: .5px; }
+.tb-unit { font-size: 10px; opacity: .75; text-transform: uppercase; letter-spacing: .4px; }
+.tb-over { font-size: 18px; font-weight: 800; color: var(--muted); padding: 8px 0; }
+.tb-end { display: grid; gap: 4px; margin-top: 10px; padding-top: 8px; border-top: 1px dashed var(--border); font-size: 12px; }
+.tb-end > div { display: flex; justify-content: space-between; gap: 8px; }
+.tb-end span { color: var(--muted); }
+.tb-end b { font-variant-numeric: tabular-nums; }
+.time-box.soon { border-color: var(--price); background: linear-gradient(180deg, #fff1f1, var(--surface)); }
+.time-box.soon .tb-seg { background: var(--price); }
+.time-box.soon .tb-head { color: var(--price); }
+.time-box.urgent .tb-seg:last-child { animation: tb-pulse 1s ease-in-out infinite; }
+.time-box.ended { opacity: .85; }
+@keyframes tb-pulse { 50% { transform: scale(1.06); } }
+@media (prefers-color-scheme: dark) {
+  .time-box.soon { background: var(--surface-2); }
+}
+@media (max-width: 640px) {
+  .tb-num { font-size: 22px; }
+}
+.bid-hint.center { text-align: center; }
