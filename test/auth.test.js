@@ -248,3 +248,21 @@ test('số điện thoại: bắt buộc khi đăng ký, chuẩn hóa +84, sửa
   assert.equal(p.data.user.phone, '0987654321');
   assert.equal((await c.get('/api/auth/me')).data.user.phone, '0987654321');
 });
+
+test('ghi nhớ đăng nhập: có -> cookie 60 ngày; không -> cookie phiên (mất khi đóng trình duyệt)', async () => {
+  const c = client();
+  await c.post('/api/auth/register', { name: 'R', email: 'remember@mail.com', password: 'secret123', phone: '0912345678', acceptTerms: true });
+  await c.post('/api/auth/logout');
+  let r = await c.post('/api/auth/login', { email: 'remember@mail.com', password: 'secret123', remember: true });
+  assert.equal(r.status, 200);
+  assert.match(r.setCookie[0], new RegExp(`Max-Age=${60 * 24 * 60 * 60}`));
+  const { query } = await import('../src/db.js');
+  const [row] = await query('SELECT expires_at, created_at, remember FROM sessions WHERE user_id = ? ORDER BY created_at DESC LIMIT 1', [r.data.user.id]);
+  assert.equal(Number(row.remember), 1);
+  assert.equal(Number(row.expires_at) - Number(row.created_at), 60 * 24 * 60 * 60 * 1000);
+  const c2 = client();
+  r = await c2.post('/api/auth/login', { email: 'remember@mail.com', password: 'secret123', remember: false });
+  assert.equal(r.status, 200);
+  assert.doesNotMatch(r.setCookie[0], /Max-Age/);
+  assert.equal((await c2.get('/api/auth/me')).data.user.email, 'remember@mail.com');
+});

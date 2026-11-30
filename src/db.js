@@ -286,6 +286,10 @@ async function migrate(p) {
       ADD COLUMN intl_note VARCHAR(255) NULL, ADD COLUMN intl_paid_at DATETIME NULL`);
   }
   // Phụ phí thu thêm khi giao hàng (vd: hàng cồng kềnh, đóng gói lại) + lý do; intl_fee_vnd là tổng phải trả.
+  // Phiên đăng nhập: có "ghi nhớ đăng nhập" (60 ngày) hay không.
+  if (!(await column('sessions', 'remember'))) {
+    await p.query('ALTER TABLE sessions ADD COLUMN remember TINYINT(1) NOT NULL DEFAULT 1');
+  }
   // Số điện thoại khách (đối soát khi nhận hàng, in trên phiếu nhận hàng).
   if (!(await column('users', 'phone'))) {
     await p.query('ALTER TABLE users ADD COLUMN phone VARCHAR(20) NULL');

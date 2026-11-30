@@ -2474,7 +2474,7 @@ function renderLogin(params) {
     showFormError(err, '');
     submit.disabled = true;
     try {
-      const data = await api('/api/auth/login', { method: 'POST', json: { email: f.email.value, password: f.password.value } });
+      const data = await api('/api/auth/login', { method: 'POST', json: { email: f.email.value, password: f.password.value, remember: f.remember.checked } });
       currentUser = data.user;
       await loadConfig();
       goNext(params);
@@ -2487,6 +2487,9 @@ function renderLogin(params) {
   err,
   field('Email', { name: 'email', type: 'email', required: true, autocomplete: 'email', autofocus: true }),
   field('Mật khẩu', { name: 'password', type: 'password', required: true, autocomplete: 'current-password' }),
+  h('label', { class: 'check remember-check' },
+    h('input', { type: 'checkbox', name: 'remember', checked: true }),
+    h('span', {}, 'Ghi nhớ đăng nhập (tối đa 60 ngày)', h('small', { class: 'muted' }, ' – bỏ chọn nếu dùng máy tính chung'))),
   submit);
   const nextQ = params.get('next') ? `?next=${encodeURIComponent(params.get('next'))}` : '';
   if (params.get('verify') === 'invalid') showFormError(err, 'Link kích hoạt không hợp lệ hoặc đã hết hạn (24 giờ). Đăng nhập để gửi lại email kích hoạt.');

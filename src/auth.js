@@ -9,8 +9,12 @@ import { sendVerificationEmail, consumeVerificationToken, smtpConfigured } from 
 
 const scrypt = promisify(crypto.scrypt);
 const COOKIE = 'dgn_session';
-const SESSION_DAYS = 30;
-const SESSION_MS = SESSION_DAYS * 24 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+// "Ghi nhớ đăng nhập": phiên giữ tối đa 60 ngày kể từ lúc đăng nhập (đóng trình duyệt vẫn còn).
+// Không ghi nhớ: cookie mất khi đóng trình duyệt, phiên hết hạn sau 1 ngày không hoạt động.
+export const REMEMBER_DAYS = 60;
+const REMEMBER_MS = REMEMBER_DAYS * DAY_MS;
+const SHORT_MS = DAY_MS;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 export const MIN_PASSWORD = 8;
 
@@ -153,21 +157,23 @@ function parseCookies(header) {
   return out;
 }
 
+// maxAgeMs = null -> cookie phiên (mất khi đóng trình duyệt).
 function setSessionCookie(req, res, token, maxAgeMs) {
-  const parts = [`${COOKIE}=${token}`, 'Path=/', 'HttpOnly', 'SameSite=Lax', `Max-Age=${Math.floor(maxAgeMs / 1000)}`];
+  const parts = [`${COOKIE}=${token}`, 'Path=/', 'HttpOnly', 'SameSite=Lax'];
+  if (maxAgeMs !== null) parts.push(`Max-Age=${Math.max(0, Math.floor(maxAgeMs / 1000))}`);
   if (req.secure) parts.push('Secure');
   res.append('Set-Cookie', parts.join('; '));
 }
 
-export async function startSession(req, res, userId) {
+export async function startSession(req, res, userId, { remember = true } = {}) {
   const token = crypto.randomBytes(32).toString('base64url');
   const now = Date.now();
   await query('DELETE FROM sessions WHERE expires_at < ?', [now]);
-  await query('INSERT INTO sessions (token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)', [
-    sha256(token), userId, now + SESSION_MS, now,
+  await query('INSERT INTO sessions (token_hash, user_id, expires_at, created_at, remember) VALUES (?, ?, ?, ?, ?)', [
+    sha256(token), userId, now + (remember ? REMEMBER_MS : SHORT_MS), now, remember ? 1 : 0,
   ]);
   await query('UPDATE users SET last_login_at = UTC_TIMESTAMP() WHERE id = ?', [userId]);
-  setSessionCookie(req, res, token, SESSION_MS);
+  setSessionCookie(req, res, token, remember ? REMEMBER_MS : null);
 }
 
 export async function endSession(req, res) {
@@ -192,7 +198,7 @@ export async function loadUser(req, res, next) {
   try {
     const now = Date.now();
     const row = await one(
-      `SELECT u.*, s.token_hash, s.expires_at FROM sessions s JOIN users u ON u.id = s.user_id
+      `SELECT u.*, s.token_hash, s.expires_at, s.created_at AS session_created_at, s.remember FROM sessions s JOIN users u ON u.id = s.user_id
        WHERE s.token_hash = ? AND s.expires_at > ?`,
       [sha256(token), now],
     );
@@ -201,10 +207,10 @@ export async function loadUser(req, res, next) {
       setSessionCookie(req, res, '', 0);
       return next();
     }
-    // Gia hạn phiên khi còn dưới một nửa thời hạn.
-    if (Number(row.expires_at) - now < SESSION_MS / 2) {
-      await query('UPDATE sessions SET expires_at = ? WHERE token_hash = ?', [now + SESSION_MS, row.token_hash]);
-      setSessionCookie(req, res, token, SESSION_MS);
+    // Phiên không ghi nhớ: gia hạn trượt 1 ngày (cookie phiên). Phiên ghi nhớ: hết hạn cố định 60 ngày sau đăng nhập.
+    if (!Number(row.remember) && Number(row.expires_at) - now < SHORT_MS / 2) {
+      const until = Math.min(now + SHORT_MS, Number(row.session_created_at) + REMEMBER_MS);
+      await query('UPDATE sessions SET expires_at = ? WHERE token_hash = ?', [until, row.token_hash]);
     }
     req.sessionHash = row.token_hash;
     req.user = row;
@@ -330,7 +336,7 @@ export function authRouter() {
         throw new HttpError(403, 'Email chưa được xác minh. Vui lòng mở email kích hoạt (kiểm tra cả thư rác) hoặc gửi lại email.', 'unverified');
       }
       if (user.status !== 'active') throw new HttpError(403, 'Tài khoản đã bị khóa. Vui lòng liên hệ quản trị viên.');
-      await startSession(req, res, user.id);
+      await startSession(req, res, user.id, { remember: req.body?.remember === true });
       res.json({ user: publicUser(user) });
     } catch (err) {
       next(err);
