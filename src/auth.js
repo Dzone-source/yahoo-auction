@@ -1,4 +1,5 @@
 // Đăng ký, đăng nhập, phiên làm việc (cookie) và phân quyền.
+import { acceptTerms } from './terms.js';
 import { userTier } from './tiers.js';
 import crypto from 'node:crypto';
 import { promisify } from 'node:util';
@@ -73,6 +74,7 @@ export function publicUser(u) {
     status: u.status,
     balanceVnd: Number(u.balance_vnd ?? 0),
     tierOverride: u.tier_override ?? null,
+    termsVersion: u.terms_version ?? null,
     createdAt: iso(u.created_at),
     lastLoginAt: iso(u.last_login_at),
   };
@@ -274,11 +276,15 @@ export function authRouter() {
   r.post('/register', limiter, async (req, res, next) => {
     try {
       if (!(await getSettings()).allowRegistration) throw new HttpError(403, 'Hiện không mở đăng ký tài khoản mới.');
-      const { name, email, password } = req.body || {};
+      const { name, email, password, acceptTerms: agreed } = req.body || {};
       const st = await getSettings();
+      if (agreed !== true) {
+        throw new HttpError(400, 'Vui lòng đọc và đồng ý Điều khoản sử dụng & Chính sách hoàn tiền để đăng ký.', 'terms_required');
+      }
       // Bắt buộc xác minh email: tạo tài khoản "chưa xác minh", gửi email kích hoạt, chưa đăng nhập.
       if (st.emailVerifyRequired && smtpConfigured(st)) {
         const user = await createUser({ name, email, password, status: 'unverified' });
+        await acceptTerms(user.id);
         let emailSent = true;
         try {
           await sendVerificationEmail(user, req);
@@ -288,7 +294,9 @@ export function authRouter() {
         }
         return res.status(201).json({ needsVerification: true, email: user.email, emailSent });
       }
-      const user = await createUser({ name, email, password });
+      const created = await createUser({ name, email, password });
+      await acceptTerms(created.id);
+      const user = await one('SELECT * FROM users WHERE id = ?', [created.id]);
       await startSession(req, res, user.id);
       res.status(201).json({ user: publicUser(user) });
     } catch (err) {

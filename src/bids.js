@@ -7,6 +7,7 @@
 //   - Thắng và khách đã thanh toán (completed): quản trị viên chọn trừ cọc vào tiền thanh toán (captured)
 //     hoặc hoàn cọc về số dư.
 //   - Thắng nhưng khách không thanh toán (forfeited): khách mất cọc, không hoàn.
+import { requireTermsAccepted } from './terms.js';
 import { bidIncrement, minNextBid, minRaise } from './increment.js';
 import { userTier } from './tiers.js';
 import express from 'express';
@@ -247,6 +248,7 @@ export function bidsRouter() {
   r.post('/', wrap(async (req, res) => {
     const s = await getSettings();
     if (!s.bidsEnabled) throw new HttpError(403, 'Hiện tạm ngừng nhận đặt giá hộ.');
+    await requireTermsAccepted(req.user);
     const auctionId = parseAuctionId(req.body?.auctionId);
     if (!auctionId) throw new HttpError(400, 'Mã sản phẩm không hợp lệ.');
     const maxBid = parseJpy(req.body?.maxBidJpy);

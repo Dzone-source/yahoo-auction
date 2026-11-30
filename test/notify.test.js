@@ -75,7 +75,7 @@ test('bị vượt giá -> tạo thông báo một lần; nâng giá rồi bị 
   const admin = client();
   await admin.post('/api/auth/login', { email: 'admin@example.com', password: 'admin-pass-123' });
   const cust = client();
-  const reg = await cust.post('/api/auth/register', { name: 'K', email: 'k@example.com', password: 'secret123' });
+  const reg = await cust.post('/api/auth/register', { name: 'K', email: 'k@example.com', password: 'secret123', acceptTerms: true });
   await admin.post(`/api/admin/users/${reg.data.user.id}/wallet`, { amountVnd: 1000000 });
 
   price = 16000;
@@ -107,7 +107,7 @@ test('bị vượt giá -> tạo thông báo một lần; nâng giá rồi bị 
   assert.equal((await cust.get('/api/notifications?unread=1')).data.unread, 1);
   // Người khác không đọc được thông báo của khách
   const other = client();
-  await other.post('/api/auth/register', { name: 'O', email: 'o@example.com', password: 'secret123' });
+  await other.post('/api/auth/register', { name: 'O', email: 'o@example.com', password: 'secret123', acceptTerms: true });
   assert.equal((await other.get('/api/notifications')).data.notifications.length, 0);
   assert.equal((await client().get('/api/notifications')).status, 401);
   assert.equal((await cust.post('/api/notifications/read-all')).status, 200);

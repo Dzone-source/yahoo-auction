@@ -232,6 +232,7 @@ function route() {
   if (pathname === '/login') return renderLogin(new URLSearchParams(search));
   if (pathname === '/register') return renderRegister(new URLSearchParams(search));
   if (pathname === '/account') return renderAccount();
+  if (pathname === '/terms') return renderTerms();
   if (pathname === '/orders') return renderOrders();
   if (serverConfig.requireLogin && !currentUser) {
     return navigate(`/login?next=${encodeURIComponent(pathname + search)}`, { replace: true });
@@ -1068,7 +1069,17 @@ async function renderBidBox(box, item) {
     if (!confirm(`Xác nhận đặt giá tối đa ${yen(v)}?\n\nTài khoản sẽ bị giữ ${fmtVnd(st.depositVnd)} tiền cọc:\n• Không thắng: hoàn lại cọc.\n• Thắng nhưng không thanh toán: mất cọc.`)) return;
     submit.disabled = true;
     try {
-      const r = await api('/api/bids', { method: 'POST', json: { auctionId: item.id, maxBidJpy: v, note: noteIn.value } });
+      const send = () => api('/api/bids', { method: 'POST', json: { auctionId: item.id, maxBidJpy: v, note: noteIn.value } });
+      let r;
+      try {
+        r = await send();
+      } catch (ex) {
+        if (ex.code !== 'terms') throw ex;
+        const ok = await termsDialog({ title: 'Điều khoản đã được cập nhật', note: 'Vui lòng đọc và đồng ý phiên bản mới để tiếp tục đặt giá.' });
+        if (!ok) throw new Error('Bạn cần đồng ý điều khoản để đặt giá.');
+        await acceptTermsNow();
+        r = await send();
+      }
       setBalance(r.balanceVnd);
       toast(`Đã gửi đơn #${r.bid.id}. Chúng tôi sẽ đặt giá trên Yahoo sớm nhất.`);
       askNotificationPermission();
@@ -1694,6 +1705,90 @@ function renderLogin(params) {
     serverConfig.allowRegistration ? ['Chưa có tài khoản? ', h('a', { href: `/register${nextQ}`, 'data-link': true }, 'Đăng ký')] : null));
 }
 
+// ---- Điều khoản sử dụng & Chính sách hoàn tiền ------------------------------------------
+let termsCache = null;
+async function loadTerms() {
+  if (!termsCache || termsCache.version !== serverConfig.termsVersion) termsCache = await api('/api/terms');
+  return termsCache;
+}
+const termsBody = (t) => h('div', { class: 'terms-body', html: t.html });
+
+async function renderTerms() {
+  document.title = 'Điều khoản sử dụng & Chính sách hoàn tiền – Đấu Giá Nhật';
+  renderCatnav(null);
+  setChildren(app, h('div', { class: 'terms-page' }, h('div', { class: 'skeleton', style: 'height:320px' })));
+  let t;
+  try {
+    t = await loadTerms();
+  } catch (err) {
+    return renderError(err.message);
+  }
+  const accepted = currentUser && Number(currentUser.termsVersion || 0) >= t.version;
+  setChildren(app, h('article', { class: 'terms-page panel' },
+    h('h1', {}, 'Điều khoản sử dụng & Chính sách hoàn tiền'),
+    h('p', { class: 'muted small' }, `Phiên bản ${t.version}`, t.updatedAt ? ` · cập nhật ${new Date(t.updatedAt).toLocaleDateString('vi-VN')}` : ''),
+    termsBody(t),
+    currentUser
+      ? accepted
+        ? h('div', { class: 'form-ok' }, '✓ Bạn đã đồng ý phiên bản này.')
+        : h('button', { class: 'btn btn-primary', type: 'button', onclick: async () => {
+            await acceptTermsNow();
+            renderTerms();
+          } }, 'Tôi đã đọc và đồng ý')
+      : null));
+}
+
+async function acceptTermsNow() {
+  const r = await api('/api/terms/accept', { method: 'POST', json: {} });
+  if (currentUser) currentUser = { ...currentUser, termsVersion: r.version };
+  return r.version;
+}
+
+// Hộp thoại đọc điều khoản; resolve(true) khi khách bấm đồng ý.
+async function termsDialog({ title = 'Điều khoản sử dụng & Chính sách hoàn tiền', note = null, agreeLabel = 'Tôi đã đọc và đồng ý' } = {}) {
+  let t;
+  try {
+    t = await loadTerms();
+  } catch (err) {
+    toast(err.message, true);
+    return false;
+  }
+  return new Promise((resolve) => {
+    const scroller = h('div', { class: 'terms-scroll' }, termsBody(t));
+    const agree = h('button', { class: 'btn btn-primary', type: 'button', disabled: true, onclick: () => {
+      dlg.close();
+      resolve(true);
+    } }, agreeLabel);
+    const hint = h('span', { class: 'muted small' }, 'Kéo xuống cuối để đồng ý');
+    // Bật nút đồng ý khi đã đọc tới cuối (hoặc nội dung ngắn không cần cuộn).
+    const check = () => {
+      if (scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 24) {
+        agree.disabled = false;
+        hint.hidden = true;
+      }
+    };
+    scroller.addEventListener('scroll', check);
+    const dlg = h('dialog', { class: 'dialog terms-dialog' },
+      h('h2', {}, title),
+      note ? h('p', { class: 'notice' }, note) : null,
+      scroller,
+      h('div', { class: 'dialog-actions' },
+        hint,
+        h('button', { class: 'btn', type: 'button', onclick: () => {
+          dlg.close();
+          resolve(false);
+        } }, 'Đóng'),
+        agree));
+    dlg.addEventListener('close', () => {
+      dlg.remove();
+      resolve(false);
+    });
+    document.body.append(dlg);
+    dlg.showModal();
+    requestAnimationFrame(check);
+  });
+}
+
 function renderRegister(params) {
   document.title = 'Đăng ký – Đấu Giá Nhật';
   if (currentUser) return goNext(params);
@@ -1711,7 +1806,11 @@ function renderRegister(params) {
     if (f.password.value !== f.password2.value) return showFormError(err, 'Mật khẩu nhập lại không khớp.');
     submit.disabled = true;
     try {
-      const data = await api('/api/auth/register', { method: 'POST', json: { name: f.name.value, email: f.email.value, password: f.password.value } });
+      if (!f.acceptTerms.checked) {
+        submit.disabled = false;
+        return showFormError(err, 'Vui lòng đọc và đồng ý Điều khoản sử dụng & Chính sách hoàn tiền.');
+      }
+      const data = await api('/api/auth/register', { method: 'POST', json: { name: f.name.value, email: f.email.value, password: f.password.value, acceptTerms: true } });
       if (data.needsVerification) return renderCheckEmail(data.email, data.emailSent);
       currentUser = data.user;
       await loadConfig();
@@ -1726,6 +1825,14 @@ function renderRegister(params) {
   field('Email', { name: 'email', type: 'email', required: true, autocomplete: 'email' }),
   field('Mật khẩu (ít nhất 8 ký tự)', { name: 'password', type: 'password', required: true, minlength: 8, autocomplete: 'new-password' }),
   field('Nhập lại mật khẩu', { name: 'password2', type: 'password', required: true, minlength: 8, autocomplete: 'new-password' }),
+  h('label', { class: 'check terms-check' },
+    h('input', { type: 'checkbox', name: 'acceptTerms', required: true }),
+    h('span', {}, 'Tôi đã đọc và đồng ý ',
+      h('a', { href: '/terms', onclick: async (e) => {
+        e.preventDefault();
+        if (await termsDialog()) f.acceptTerms.checked = true;
+      } }, 'Điều khoản sử dụng & Chính sách hoàn tiền'),
+      ' (gồm quy định tiền cọc và hoàn tiền).')),
   submit);
   setChildren(app, authCard('Tạo tài khoản', null, f,
     ['Đã có tài khoản? ', h('a', { href: `/login${nextQ}`, 'data-link': true }, 'Đăng nhập')]));
@@ -1814,6 +1921,7 @@ function renderAccount() {
     tierPanel(),
     h('section', { class: 'panel' }, h('h2', {}, 'Thông tin'), profile),
     h('section', { class: 'panel' }, h('h2', {}, 'Đổi mật khẩu'), pw),
+    h('p', { class: 'small center' }, h('a', { href: '/terms', 'data-link': true }, '📄 Điều khoản sử dụng & Chính sách hoàn tiền')),
     h('div', { style: 'margin-top:12px;display:flex;gap:8px;justify-content:center' },
       h('button', { class: 'btn', type: 'button', onclick: logout }, 'Đăng xuất'))));
   if (location.hash === '#tier') document.getElementById('tier')?.scrollIntoView({ block: 'start' });

@@ -118,7 +118,7 @@ test('bật xác minh: đăng ký -> nhận email -> chưa đăng nhập đượ
     verifyBody: '<p>Chào {{name}}</p><p><a href="{{link}}">Kích hoạt</a></p>',
   });
   const c = client();
-  let r = await c.post('/api/auth/register', { name: 'Khách <A>', email: 'khach@example.com', password: 'secret123' });
+  let r = await c.post('/api/auth/register', { name: 'Khách <A>', email: 'khach@example.com', password: 'secret123', acceptTerms: true });
   assert.equal(r.status, 201);
   assert.deepEqual(r.data, { needsVerification: true, email: 'khach@example.com', emailSent: true });
   assert.equal((await c.get('/api/auth/me')).data.user, null, 'chưa đăng nhập');
@@ -149,7 +149,7 @@ test('bật xác minh: đăng ký -> nhận email -> chưa đăng nhập đượ
 
 test('gửi lại email: link cũ hết hiệu lực; admin kích hoạt tay được', async () => {
   const c = client();
-  await c.post('/api/auth/register', { name: 'B', email: 'b@example.com', password: 'secret123' });
+  await c.post('/api/auth/register', { name: 'B', email: 'b@example.com', password: 'secret123', acceptTerms: true });
   const oldLink = linkIn(inbox.at(-1));
   // Gửi lại ngay -> chặn 1 phút
   assert.equal((await c.post('/api/auth/resend-verification', { email: 'b@example.com' })).status, 429);
@@ -170,7 +170,7 @@ test('gửi lại email: link cũ hết hiệu lực; admin kích hoạt tay đ�
 test('tắt xác minh: đăng ký là đăng nhập ngay như trước', async () => {
   await admin.put('/api/admin/email', { emailVerifyRequired: false });
   const c = client();
-  const r = await c.post('/api/auth/register', { name: 'C', email: 'c@example.com', password: 'secret123' });
+  const r = await c.post('/api/auth/register', { name: 'C', email: 'c@example.com', password: 'secret123', acceptTerms: true });
   assert.equal(r.status, 201);
   assert.equal(r.data.user.status, 'active');
   assert.equal((await c.get('/api/auth/me')).data.user.email, 'c@example.com');

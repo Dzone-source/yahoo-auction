@@ -141,7 +141,7 @@ test('POST /api/translate kiểm tra đầu vào', async () => {
 });
 
 test('trang giao diện được phục vụ cho các đường dẫn SPA', async () => {
-  for (const p of ['/', '/search?q=a', '/item/u1253589055']) {
+  for (const p of ['/', '/search?q=a', '/item/u1253589055', '/terms']) {
     const r = await realFetch(base + p);
     assert.equal(r.status, 200);
     assert.match(await r.text(), /<main id="app"/);

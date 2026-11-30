@@ -232,6 +232,9 @@ async function migrate(p) {
     auto_finished_at: 'DATETIME NULL',
     auto_screenshot: 'VARCHAR(255) NULL',
   };
+  if (!(await column('users', 'terms_version'))) {
+    await p.query('ALTER TABLE users ADD COLUMN terms_version INT UNSIGNED NULL, ADD COLUMN terms_accepted_at DATETIME NULL');
+  }
   if (!(await column('users', 'tier_override'))) {
     await p.query('ALTER TABLE users ADD COLUMN tier_override VARCHAR(16) NULL');
   }

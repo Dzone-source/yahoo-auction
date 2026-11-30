@@ -82,7 +82,7 @@ test('chuẩn bị: admin cài phí, khách đăng ký', async () => {
   assert.equal(r.data.settings.bidMinBalanceVnd, 200000);
   assert.equal(r.data.settings.bidFeePercent, 5);
   cust = client();
-  const reg = await cust.post('/api/auth/register', { name: 'Khách A', email: 'a@example.com', password: 'secret123' });
+  const reg = await cust.post('/api/auth/register', { name: 'Khách A', email: 'a@example.com', password: 'secret123', acceptTerms: true });
   custId = reg.data.user.id;
   assert.equal(reg.data.user.balanceVnd, 0);
 });

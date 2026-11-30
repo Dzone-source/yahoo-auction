@@ -1,4 +1,5 @@
 import { userTier, tierConfig } from './tiers.js';
+import { termsRouter, termsAdminRouter, currentTermsVersion } from './terms.js';
 import express from 'express';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -69,6 +70,8 @@ export function createApp() {
   app.use('/api/topups', topupsRouter());
   app.use('/api/notifications', notificationsRouter());
   app.use('/api/admin', emailAdminRouter());
+  app.use('/api/admin', termsAdminRouter());
+  app.use('/api/terms', termsRouter());
   app.get('/verify-email', verifyEmailHandler);
   app.use('/api/admin', adminTopupsRouter());
 
@@ -88,6 +91,7 @@ export function createApp() {
         bidFeePercent: tier ? tier.feePercent : s.bidFeePercent,
         bidFeeFixedVnd: tier ? tier.feeFixedVnd : s.bidFeeFixedVnd,
         tiers: tierConfig(s),
+        termsVersion: await currentTermsVersion(),
         shipDestPref: s.shipDestPref,
         translateProviders: providerOrder().map((p) => p.name),
         user: req.user ? { ...publicUser(req.user), tier } : null,
@@ -292,7 +296,7 @@ export function createApp() {
     res.setHeader('Cache-Control', 'no-cache');
     res.type('html').send(versionedHtml(name));
   };
-  app.get(['/', '/search', '/item/:id', '/login', '/register', '/account', '/orders'], sendPage('index.html'));
+  app.get(['/', '/search', '/item/:id', '/login', '/register', '/account', '/orders', '/terms'], sendPage('index.html'));
   app.get(['/admin', '/admin/*'], sendPage('admin.html'));
 
   app.use('/api', (_req, res) => res.status(404).json({ error: 'Không tìm thấy API.' }));

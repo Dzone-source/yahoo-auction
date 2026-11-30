@@ -165,7 +165,7 @@ test('chuẩn bị: admin, khách có số dư', async () => {
   admin = client();
   assert.equal((await admin.post('/api/auth/login', { email: 'admin@example.com', password: 'admin-pass-123' })).status, 200);
   cust = client();
-  const reg = await cust.post('/api/auth/register', { name: 'Khách', email: 'k@example.com', password: 'secret123' });
+  const reg = await cust.post('/api/auth/register', { name: 'Khách', email: 'k@example.com', password: 'secret123', acceptTerms: true });
   await admin.post(`/api/admin/users/${reg.data.user.id}/wallet`, { amountVnd: 5000000 });
 });
 

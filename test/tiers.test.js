@@ -113,7 +113,7 @@ dbTest('admin cấu hình phí theo hạng (kiểm tra hợp lệ)', async () =>
 
 dbTest('khách mới là BRONZE; lên SILVER khi đơn hoàn tất đạt mốc; phí đơn mới theo hạng', async () => {
   cust = client();
-  custId = (await cust.post('/api/auth/register', { name: 'K', email: 'k@example.com', password: 'secret123' })).data.user.id;
+  custId = (await cust.post('/api/auth/register', { name: 'K', email: 'k@example.com', password: 'secret123', acceptTerms: true })).data.user.id;
   let cfg = (await cust.get('/api/config')).data;
   assert.equal(cfg.user.tier.key, 'bronze');
   assert.equal(cfg.bidFeePercent, 8);
@@ -156,4 +156,26 @@ dbTest('admin gán hạng tay, danh sách người dùng hiện hạng', async (
   // Về tự động
   await admin.patch(`/api/admin/users/${custId}`, { tierOverride: null });
   assert.equal((await cust.get('/api/auth/me')).data.user.tier.key, 'silver');
+});
+
+dbTest('điều khoản: admin tăng phiên bản -> khách phải đồng ý lại mới đặt giá được', async () => {
+  const noTerms = await client().post('/api/auth/register', { name: 'X', email: 'x@example.com', password: 'secret123' });
+  assert.equal(noTerms.status, 400);
+  assert.equal(noTerms.data.code, 'terms_required');
+  const t = (await admin.get('/api/admin/terms')).data;
+  assert.equal(t.version, 1);
+  assert.equal((await admin.put('/api/admin/terms', { html: '<p>ngắn</p>' })).status, 400);
+  const r = await admin.put('/api/admin/terms', { html: `${t.html}<script>alert(1)</script><p>Mục mới về {{deposit}}</p>`, requireReaccept: true });
+  assert.equal(r.status, 200);
+  assert.equal(r.data.version, 2);
+  const pub = (await client().get('/api/terms')).data;
+  assert.ok(!pub.html.includes('<script'), 'đã lọc script');
+  assert.match(pub.html, /Mục mới về 200\.000 ₫/);
+  // Khách đồng ý v1 -> bị chặn đặt giá
+  const b = await cust.post('/api/bids', { auctionId: 'u1253589055', maxBidJpy: 30000 });
+  assert.equal(b.status, 428);
+  assert.equal(b.data.code, 'terms');
+  assert.equal((await cust.post('/api/terms/accept')).data.version, 2);
+  assert.equal((await cust.get('/api/auth/me')).data.user.termsVersion, 2);
+  assert.notEqual((await cust.post('/api/bids', { auctionId: 'u1253589055', maxBidJpy: 30000 })).status, 428);
 });

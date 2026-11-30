@@ -390,6 +390,44 @@ function tierSettingsPanel(settings) {
     form);
 }
 
+// ---- Điều khoản sử dụng & hoàn tiền ------------------------------------------------------
+async function termsSettingsPanel() {
+  const t = await api('/api/admin/terms');
+  const ta = h('textarea', { class: 'input', rows: 16, style: 'height:auto;padding:8px 10px;width:100%;resize:vertical;font-family:ui-monospace,monospace;font-size:12px' });
+  ta.value = t.html;
+  const preview = h('iframe', { class: 'mail-preview', sandbox: '', title: 'Xem trước điều khoản' });
+  const paint = () => {
+    preview.srcdoc = `<meta charset="utf-8"><style>body{font:14px/1.7 system-ui,sans-serif;padding:12px;color:#222}h2{font-size:16px}</style>${ta.value}`;
+  };
+  ta.addEventListener('input', paint);
+  paint();
+  const reaccept = h('input', { type: 'checkbox' });
+  const save = async () => {
+    try {
+      const r = await api('/api/admin/terms', { method: 'PUT', json: { html: ta.value, requireReaccept: reaccept.checked } });
+      toast(reaccept.checked ? `Đã lưu phiên bản ${r.version}. Khách phải đồng ý lại trước khi đặt giá.` : 'Đã lưu điều khoản.');
+      renderSettings();
+    } catch (ex) {
+      toast(ex.message, true);
+    }
+  };
+  return h('section', { class: 'panel', id: 'terms' }, h('h2', {}, 'Điều khoản sử dụng & Chính sách hoàn tiền'),
+    h('p', { class: 'muted small' },
+      `Phiên bản hiện tại: ${t.version}${t.updatedAt ? ` · cập nhật ${fmtDate(t.updatedAt)}` : ' · đang dùng mẫu mặc định'} · ${fmtNum(t.acceptedCount)} tài khoản đã đồng ý phiên bản này. `,
+      'Khách phải tick đồng ý khi đăng ký. Nội dung HTML (h2, p, ul/li, b, a…); biến: {{deposit}}, {{minBalance}}, {{topupMin}}, {{bank}}, {{site}} tự lấy theo cài đặt. ',
+      h('a', { href: '/terms', target: '_blank' }, 'Xem trang khách thấy ↗')),
+    h('p', { class: 'notice small' }, 'Đây là bản mẫu soạn theo quy trình của website. Hãy đọc kỹ và chỉnh cho đúng chính sách thực tế của bạn (thời hạn thanh toán, thời gian rút tiền, khiếu nại…); nên nhờ người có chuyên môn pháp lý xem lại.'),
+    h('div', { class: 'grid-2' }, h('div', {}, ta), preview),
+    h('label', { class: 'check', style: 'margin:10px 0' }, reaccept, ' Thay đổi quan trọng: tăng phiên bản, bắt mọi khách đồng ý lại trước khi đặt giá'),
+    h('div', { class: 'actions' },
+      h('button', { class: 'btn btn-primary', type: 'button', onclick: save }, 'Lưu điều khoản'),
+      h('button', { class: 'btn', type: 'button', onclick: () => {
+        if (!confirm('Thay nội dung đang soạn bằng bản mẫu mặc định? (Chưa lưu cho tới khi bấm Lưu.)')) return;
+        ta.value = t.defaultHtml;
+        paint();
+      } }, 'Khôi phục bản mẫu')));
+}
+
 // ---- Cài đặt -----------------------------------------------------------------------
 async function renderSettings() {
   const { settings } = await api('/api/admin/settings');
@@ -413,6 +451,7 @@ async function renderSettings() {
       sw('requireLogin', 'Yêu cầu đăng nhập để xem', 'Bật để khách phải đăng nhập mới tìm kiếm và xem sản phẩm được.'),
       sw('bidsEnabled', 'Nhận đặt giá hộ', 'Tắt để tạm ngừng nhận đơn đặt giá mới (đơn cũ vẫn xử lý bình thường).')),
     tierSettingsPanel(settings),
+    await termsSettingsPanel(),
     bankSettingsPanel(settings),
     bidSettingsPanel(settings),
   );
