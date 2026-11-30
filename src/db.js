@@ -191,6 +191,15 @@ const SCHEMA = [
      sort       INT NOT NULL DEFAULT 0,
      created_at DATETIME NOT NULL
    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+  `CREATE TABLE IF NOT EXISTS order_events (
+     id         INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+     bid_id     INT UNSIGNED NOT NULL,
+     kind       VARCHAR(20) NOT NULL,
+     title      VARCHAR(200) NOT NULL,
+     detail     VARCHAR(500) NULL,
+     created_at DATETIME NOT NULL,
+     KEY idx_events_bid (bid_id)
+   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
   `CREATE TABLE IF NOT EXISTS notifications (
      id         INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
      user_id    INT UNSIGNED NOT NULL,
@@ -244,6 +253,12 @@ async function migrate(p) {
     auto_finished_at: 'DATETIME NULL',
     auto_screenshot: 'VARCHAR(255) NULL',
   };
+  if (!(await column('bid_requests', 'jp_tracking'))) {
+    await p.query(`ALTER TABLE bid_requests
+      ADD COLUMN jp_carrier VARCHAR(20) NULL, ADD COLUMN jp_tracking VARCHAR(60) NULL, ADD COLUMN jp_tracking_url VARCHAR(500) NULL,
+      ADD COLUMN jp_last_status VARCHAR(300) NULL, ADD COLUMN jp_checked_at DATETIME NULL,
+      ADD COLUMN jp_arrived_at DATETIME NULL, ADD COLUMN vn_arrived_at DATETIME NULL`);
+  }
   if (!(await column('bid_requests', 'delivery_method'))) {
     await p.query(`ALTER TABLE bid_requests
       ADD COLUMN delivery_method VARCHAR(10) NULL, ADD COLUMN delivery_status VARCHAR(16) NULL,

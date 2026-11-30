@@ -1,0 +1,114 @@
+// Hành trình đơn hàng: mã vận đơn Nhật, tự tra cứu, tới kho Nhật -> về Việt Nam -> kho Việt Nam.
+import { test as nodeTest, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { TEST_DB, skipNoDb, resetDb, closeDb } from './db-helper.js';
+import { parseTrackingText } from '../src/tracking.js';
+
+const test = (name, fn) => nodeTest(name, { skip: skipNoDb }, fn);
+
+nodeTest('đọc trang tra cứu: đang vận chuyển / đã giao / không tìm thấy', () => {
+  let r = parseTrackingText('お問い合わせ番号 1234 2026/12/01 09:12 引受 東京中央郵便局 2026/12/01 18:40 到着 大阪支店 輸送中');
+  assert.equal(r.found, true);
+  assert.equal(r.delivered, false);
+  assert.equal(r.statusVi, 'Đang vận chuyển');
+  r = parseTrackingText('12/02 10:15 配達中 12/02 14:03 配達完了 大阪府');
+  assert.equal(r.delivered, true);
+  assert.equal(r.statusVi, 'Đã giao');
+  assert.equal(r.when, '12/02 14:03');
+  r = parseTrackingText('お問い合わせ番号が見つかりません。');
+  assert.equal(r.found, false);
+});
+
+process.env.ADMIN_EMAIL = 'admin@example.com';
+process.env.ADMIN_PASSWORD = 'admin-pass-123';
+process.env.AUTH_RATE_LIMIT = '1000';
+const realFetch = globalThis.fetch;
+let carrierPage = '<p>2026/12/01 09:12 引受 東京</p>';
+let carrierCalls = 0;
+globalThis.fetch = async (input, init = {}) => {
+  const url = String(input);
+  if (url.startsWith('http://127.0.0.1')) return realFetch(input, init);
+  if (url.startsWith('https://jizen.kuronekoyamato.co.jp/')) {
+    carrierCalls++;
+    return new Response(`<html><body>${carrierPage}</body></html>`, { headers: { 'content-type': 'text/html' } });
+  }
+  throw new Error(`unexpected fetch ${url}`);
+};
+
+let server;
+let base;
+let query;
+before(async () => {
+  if (!TEST_DB) return;
+  const { createApp } = await import('../src/server.js');
+  const { ensureAdminFromEnv } = await import('../src/auth.js');
+  ({ query } = await import('../src/db.js'));
+  await resetDb();
+  await ensureAdminFromEnv();
+  server = createApp().listen(0, '127.0.0.1');
+  await new Promise((r) => server.once('listening', r));
+  base = `http://127.0.0.1:${server.address().port}`;
+});
+after(async () => {
+  server?.close();
+  globalThis.fetch = realFetch;
+  await closeDb();
+});
+function client() {
+  let cookie = '';
+  const call = async (method, p, body) => {
+    const res = await realFetch(base + p, {
+      method,
+      headers: { ...(body !== undefined ? { 'content-type': 'application/json' } : {}), ...(cookie ? { cookie } : {}) },
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+    for (const c of res.headers.getSetCookie?.() || []) cookie = c.split(';')[0];
+    return { status: res.status, data: await res.json().catch(() => null) };
+  };
+  return { get: (p) => call('GET', p), post: (p, b = {}) => call('POST', p, b), put: (p, b) => call('PUT', p, b) };
+}
+
+let admin;
+let cust;
+let bidId;
+test('admin nhập mã vận đơn -> tự tra cứu; khách xem hành trình', async () => {
+  admin = client();
+  await admin.post('/api/auth/login', { email: 'admin@example.com', password: 'admin-pass-123' });
+  cust = client();
+  const custId = (await cust.post('/api/auth/register', { name: 'K', email: 'k@example.com', password: 'secret123', acceptTerms: true })).data.user.id;
+  bidId = (await query(`INSERT INTO bid_requests (user_id, auction_id, title, max_bid_jpy, final_price_jpy, rate_vnd, deposit_vnd, status, delivery_method, delivery_address, created_at, updated_at)
+    VALUES (?, 'x1', 'カメラ', 1000, 1000, 170, 200000, 'completed', 'pickup', 'Kho Hà Nội – 12 Láng Hạ', UTC_TIMESTAMP(), UTC_TIMESTAMP())`, [custId])).insertId;
+
+  let j = (await cust.get('/api/journey')).data.orders[0];
+  assert.equal(j.journey.stage, 'paid');
+  assert.equal((await admin.put(`/api/admin/bids/${bidId}/tracking`, { carrier: 'yamato', tracking: 'abc' })).status, 400);
+  const r = await admin.put(`/api/admin/bids/${bidId}/tracking`, { carrier: 'yamato', tracking: '4321-5678-9012' });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.equal(r.data.journey.stage, 'to_jp');
+  assert.equal(r.data.journey.tracking, '432156789012');
+  assert.match(r.data.journey.trackingUrl, /kuronekoyamato.*432156789012/);
+  assert.match(r.data.journey.lastStatus, /Đã nhận gửi/);
+  j = (await cust.get('/api/journey')).data.orders[0];
+  assert.ok(j.events.some((e) => e.kind === 'shipped_jp'));
+  // Khách mở lại ngay -> không tra cứu lại (đệm 30 phút)
+  const calls = carrierCalls;
+  await cust.get('/api/journey');
+  assert.equal(carrierCalls, calls);
+});
+
+test('hãng báo đã giao -> tự chuyển "đang về Việt Nam" + báo khách; admin đánh dấu về kho VN -> sẵn sàng lấy', async () => {
+  carrierPage = '<p>12/02 10:15 配達中</p><p>12/02 14:03 配達完了</p>';
+  let r = await admin.post(`/api/admin/bids/${bidId}/tracking/check`);
+  assert.equal(r.data.journey.stage, 'to_vn');
+  assert.ok(r.data.journey.jpArrivedAt);
+  let notes = (await cust.get('/api/notifications')).data.notifications;
+  assert.ok(notes.some((n) => n.title.includes('đã tới kho Nhật')));
+  r = await admin.post(`/api/admin/bids/${bidId}/vn-arrived`);
+  assert.equal(r.data.journey.stage, 'ready', 'nhận tại kho -> sẵn sàng lấy');
+  notes = (await cust.get('/api/notifications')).data.notifications;
+  assert.ok(notes.some((n) => n.message.includes('Mời bạn tới lấy tại Kho Hà Nội')));
+  const j = (await cust.get('/api/journey')).data.orders[0];
+  assert.deepEqual(j.events.map((e) => e.kind), ['shipped_jp', 'jp_update', 'jp_update', 'jp_arrived', 'to_vn', 'vn_arrived', 'ready']);
+  // Khách khác không xem được
+  assert.equal((await client().get('/api/journey')).status, 401);
+});

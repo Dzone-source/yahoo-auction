@@ -428,6 +428,42 @@ async function termsSettingsPanel() {
       } }, 'Khôi phục bản mẫu')));
 }
 
+// ---- Hành trình: mã vận đơn Nhật, tới kho Nhật, về kho Việt Nam ---------------------------
+const JP_CARRIERS = [['japanpost', 'Japan Post (日本郵便)'], ['yamato', 'Yamato (ヤマト運輸)'], ['sagawa', 'Sagawa (佐川急便)'], ['other', 'Khác']];
+const JOURNEY_LABEL = { won: 'Chờ khách thanh toán', paid: 'Chờ người bán gửi', to_jp: 'Đang tới kho Nhật', to_vn: 'Đang về Việt Nam', at_vn: 'Đã về kho VN', shipping_vn: 'Đang giao cho khách', ready: 'Sẵn sàng lấy tại kho', done: 'Hoàn tất' };
+function adminJourneyBox(b) {
+  const j = b.journey || {};
+  const carrier = h('select', { class: 'input' }, JP_CARRIERS.map(([v, l]) => h('option', { value: v, selected: (j.carrier?.code || 'yamato') === v }, l)));
+  const no = h('input', { class: 'input', placeholder: 'Mã vận đơn người bán gửi', value: j.tracking || '', maxlength: 60, style: 'min-width:180px' });
+  const url = h('input', { class: 'input', placeholder: 'Link tra cứu (hãng khác)', value: '', maxlength: 500, hidden: carrier.value !== 'other' });
+  carrier.addEventListener('change', () => (url.hidden = carrier.value !== 'other'));
+  const act = (label, path, opts = {}) => h('button', { class: `btn btn-sm${opts.primary ? ' btn-primary' : ''}`, type: 'button', disabled: !!opts.disabled, onclick: async () => {
+    if (opts.confirm && !confirm(opts.confirm)) return;
+    try {
+      await api(`/api/admin/bids/${b.id}/${path}`, { method: opts.method || 'POST', json: opts.body ? opts.body() : {} });
+      toast(opts.done || 'Đã cập nhật hành trình, khách sẽ nhận thông báo.');
+      renderBids();
+    } catch (ex) {
+      toast(ex.message, true);
+    }
+  } }, label);
+  return h('div', { class: 'order-note journey-admin' },
+    h('div', {}, h('b', {}, '🧭 Hành trình: '), JOURNEY_LABEL[j.stage] || '—',
+      j.lastStatus ? h('span', { class: 'small' }, ` · 📍 ${j.lastStatus}`) : null,
+      j.checkedAt ? h('span', { class: 'small muted' }, ` (kiểm tra ${fmtDate(j.checkedAt)})`) : null,
+      j.trackingUrl ? [' ', h('a', { class: 'small', href: j.trackingUrl, target: '_blank' }, 'Tra cứu ↗')] : null),
+    h('div', { class: 'row', style: 'gap:6px;margin-top:6px;flex-wrap:wrap' }, carrier, no, url,
+      act(j.tracking ? 'Lưu mã' : 'Nhập mã vận đơn', 'tracking', { method: 'PUT', primary: !j.tracking, body: () => ({ carrier: carrier.value, tracking: no.value, url: url.value }), done: 'Đã lưu mã vận đơn và tra cứu.' }),
+      j.tracking && !j.jpArrivedAt ? act('↻ Kiểm tra ngay', 'tracking/check', { done: 'Đã tra cứu lại.' }) : null),
+    h('div', { class: 'row', style: 'gap:6px;margin-top:6px;flex-wrap:wrap' },
+      j.jpArrivedAt
+        ? h('span', { class: 'small' }, `✓ Tới kho Nhật ${fmtDate(j.jpArrivedAt)}`)
+        : act('Đã tới kho Nhật', 'jp-arrived', { confirm: 'Đánh dấu hàng đã tới kho Nhật? Khách sẽ thấy "đang vận chuyển về kho Việt Nam".' }),
+      j.vnArrivedAt
+        ? h('span', { class: 'small' }, `✓ Về kho Việt Nam ${fmtDate(j.vnArrivedAt)}`)
+        : act('🇻🇳 Đã về kho Việt Nam', 'vn-arrived', { primary: !!j.jpArrivedAt, confirm: 'Đánh dấu hàng đã về kho Việt Nam? Khách nhận tại kho sẽ được báo tới lấy.' })));
+}
+
 // ---- Giao hàng ----------------------------------------------------------------------------
 const DELIVERY_STEPS = {
   ship: [['requested', 'Khách đã chọn'], ['processing', 'Đang chuẩn bị'], ['shipped', 'Đã gửi hàng'], ['delivered', 'Đã giao']],
@@ -764,6 +800,7 @@ async function renderBids() {
         b.customerNote ? h('div', { class: 'order-note' }, 'Khách ghi chú: ', b.customerNote) : null,
         b.adminNote ? h('div', { class: 'order-note' }, 'Ghi chú của bạn: ', b.adminNote) : null,
         autoLine(b),
+        ['won', 'completed'].includes(b.status) ? adminJourneyBox(b) : null,
         b.status === 'completed' ? adminDeliveryBox(b) : null,
         h('div', { class: 'order-actions' }, bidActions(b))));
   });

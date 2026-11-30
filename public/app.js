@@ -1191,6 +1191,79 @@ async function deliveryDialog(b) {
   dlg.showModal();
 }
 
+// ---- Hành trình đơn hàng ------------------------------------------------------------------------
+const JOURNEY_ORDER = ['won', 'paid', 'to_jp', 'to_vn', 'at_vn', 'shipping_vn', 'ready', 'done'];
+const timeAgo = (isoStr) => {
+  if (!isoStr) return '';
+  const m = Math.round((Date.now() - new Date(isoStr).getTime()) / 60000);
+  return m < 1 ? 'vừa xong' : m < 60 ? `${m} phút trước` : m < 1440 ? `${Math.round(m / 60)} giờ trước` : new Date(isoStr).toLocaleString('vi-VN', { dateStyle: 'short', timeStyle: 'short' });
+};
+const fmtWhen = (isoStr) => (isoStr ? new Date(isoStr).toLocaleString('vi-VN', { dateStyle: 'short', timeStyle: 'short' }) : '');
+
+function journeyCard(o) {
+  const j = o.journey || { stage: o.status === 'completed' ? 'paid' : 'won' };
+  const at = JOURNEY_ORDER.indexOf(j.stage);
+  const pickup = o.deliveryMethod === 'pickup';
+  const evAt = (kind) => o.events.find((e) => e.kind === kind)?.at;
+  const steps = [
+    { key: 'won', idx: 0, title: 'Thắng đấu giá', when: evAt('won') },
+    { key: 'paid', idx: 1, title: 'Đã thanh toán', when: evAt('paid'),
+      cur: h('div', { class: 'small' }, 'Vui lòng thanh toán hóa đơn ở tab "Đã thắng" để chúng tôi thanh toán cho người bán.') },
+    { key: 'to_jp', idx: 2, title: 'Người bán gửi hàng tới kho Nhật', when: evAt('shipped_jp'),
+      cur: j.tracking ? h('div', { class: 'jn-track' },
+        h('div', {}, j.carrier?.name, ' · mã ', h('b', {}, j.tracking), ' ', j.trackingUrl ? h('a', { href: j.trackingUrl, target: '_blank', rel: 'noopener' }, 'Tra cứu ↗') : null),
+        j.lastStatus ? h('div', {}, '📍 ', h('b', {}, j.lastStatus)) : h('div', { class: 'muted' }, 'Đang chờ thông tin từ hãng vận chuyển…'),
+        j.checkedAt ? h('div', { class: 'small muted' }, `Tự kiểm tra ${timeAgo(j.checkedAt)}`) : null)
+        : h('div', { class: 'small muted' }, 'Đang chờ người bán gửi hàng tới kho Nhật.') },
+    { key: 'to_vn', idx: 3, title: at >= 4 ? 'Đã tới kho Nhật · vận chuyển về Việt Nam' : 'Đã tới kho Nhật · đang vận chuyển về kho Việt Nam', when: j.jpArrivedAt,
+      cur: h('div', { class: 'small' }, '✈️ Hàng đang trên đường về kho Việt Nam. Chúng tôi sẽ báo ngay khi hàng tới.') },
+    { key: 'at_vn', idx: 4, title: 'Đã về kho Việt Nam', when: j.vnArrivedAt,
+      cur: !o.deliveryMethod
+        ? h('div', {}, h('div', { class: 'small' }, 'Hãy chọn cách nhận hàng.'),
+            h('button', { class: 'btn btn-sm btn-primary', type: 'button', onclick: () => deliveryDialog({ id: o.id, title: o.title, titleVi: o.titleVi, delivery: null }) }, '🚚 Tùy chọn giao hàng'))
+        : h('div', { class: 'small' }, pickup ? `Chuẩn bị để bạn tới lấy tại ${o.deliveryAddress}.` : `Chuẩn bị giao tới ${o.deliveryAddress}.`) },
+    { key: 'final', idx: 5, title: pickup ? 'Nhận hàng tại kho' : o.deliveryMethod === 'ship' ? 'Giao hàng tới bạn' : 'Giao / nhận hàng', when: evAt('dl_delivered'),
+      cur: j.stage === 'ready' ? h('div', { class: 'small' }, '🏬 Hàng đã sẵn sàng. Mời bạn tới lấy tại ', h('b', {}, o.deliveryAddress), '.')
+        : j.stage === 'shipping_vn' ? h('div', { class: 'small' }, '🚚 Đang giao tới ', h('b', {}, o.deliveryAddress), o.deliveryTracking ? [' · mã vận đơn ', h('b', {}, o.deliveryTracking)] : null)
+        : null },
+  ];
+  // Vị trí hiện tại trên dòng thời gian (0..5); "done" = mọi bước hoàn tất.
+  const curIdx = { won: 1, paid: 2, to_jp: 2, to_vn: 3, at_vn: 4, shipping_vn: 5, ready: 5, done: 6 }[j.stage] ?? 1;
+  const stepState = (i) => (i < curIdx ? 'done' : i === curIdx ? 'current' : 'todo');
+  const headline = { won: 'Chờ thanh toán', paid: 'Chờ người bán gửi hàng', to_jp: 'Đang giao tới kho Nhật', to_vn: 'Đang vận chuyển về kho Việt Nam', at_vn: 'Đã về kho Việt Nam', shipping_vn: 'Đang giao tới bạn', ready: 'Sẵn sàng lấy tại kho', done: 'Hoàn tất' }[j.stage];
+  return h('article', { class: 'order-card journey-card' },
+    h('a', { class: 'order-img', href: `/item/${o.auctionId}`, 'data-link': true }, o.image ? img(o.image) : null),
+    h('div', { class: 'order-body' },
+      h('div', { class: 'order-top' }, h('span', { class: 'small muted' }, `#${o.id}`), h('span', { class: `badge jn-badge st-${j.stage}` }, headline)),
+      h('a', { class: 'order-title', href: `/item/${o.auctionId}`, 'data-link': true, title: o.title }, o.titleVi || o.title),
+      h('ol', { class: 'jn-steps' }, steps.map((st) => {
+        const state = stepState(st.idx);
+        return h('li', { class: `jn-step ${state}` },
+          h('span', { class: 'jn-dot', 'aria-hidden': 'true' }, state === 'done' ? '✓' : ''),
+          h('div', { class: 'jn-body' },
+            h('div', { class: 'jn-title' }, st.title, st.when && state !== 'todo' ? h('span', { class: 'jn-when' }, fmtWhen(st.when)) : null),
+            state === 'current' && st.cur ? st.cur : null,
+            st.key === 'to_jp' && state === 'done' && j.tracking ? h('div', { class: 'small muted' }, `${j.carrier?.name} · ${j.tracking}`) : null));
+      })),
+      o.events.length
+        ? h('details', { class: 'jn-log' }, h('summary', {}, `Lịch sử (${o.events.length})`),
+            h('ul', {}, o.events.slice().reverse().map((e) => h('li', {}, h('span', { class: 'jn-when' }, fmtWhen(e.at)), ' ', h('b', {}, e.title), e.detail ? [' – ', e.detail] : null))))
+        : null));
+}
+
+async function drawJourney(list) {
+  setChildren(list, h('div', { class: 'skeleton', style: 'height:160px' }));
+  let data;
+  try {
+    data = await api('/api/journey');
+  } catch (err) {
+    return setChildren(list, h('div', { class: 'form-error' }, err.message));
+  }
+  setChildren(list,
+    h('p', { class: 'muted small' }, 'Hành trình được cập nhật tự động từ hãng vận chuyển tại Nhật; khi hàng tới kho Việt Nam chúng tôi sẽ báo cho bạn.'),
+    data.orders.length ? data.orders.map(journeyCard) : h('div', { class: 'error-box' }, h('h2', {}, 'Chưa có đơn nào đang giao'), h('p', { class: 'muted' }, 'Đơn đã thắng đấu giá sẽ hiện ở đây.')));
+}
+
 // Trang "Đơn đấu giá của tôi".
 let ordersFilter = 'all';
 async function renderOrders() {
@@ -1211,7 +1284,9 @@ async function renderOrders() {
     open: ['Đang xử lý', (b) => OPEN_BID.includes(b.status)],
     won: ['Đã thắng', (b) => ['won', 'completed', 'forfeited'].includes(b.status)],
     closed: ['Đã kết thúc', (b) => ['lost', 'rejected', 'cancelled'].includes(b.status)],
+    journey: ['🧭 Hành trình', (b) => ['won', 'completed'].includes(b.status)],
   };
+  if (new URLSearchParams(location.search).get('tab') === 'journey') ordersFilter = 'journey';
   const list = h('div', { class: 'order-list' });
   const tabs = Object.entries(groups).map(([key, [label, fn]]) =>
     h('button', { type: 'button', 'aria-pressed': String(ordersFilter === key), onclick: () => {
@@ -1222,6 +1297,7 @@ async function renderOrders() {
   tabs.forEach((t, i) => (t.dataset.k = Object.keys(groups)[i]));
 
   function draw() {
+    if (ordersFilter === 'journey') return drawJourney(list);
     const items = data.bids.filter(groups[ordersFilter][1]);
     setChildren(list, items.length ? items.map(orderCard) : h('div', { class: 'error-box' },
       h('h2', {}, 'Chưa có đơn nào'), h('p', { class: 'muted' }, 'Mở một sản phẩm và bấm “Đặt giá” để tạo đơn.')));

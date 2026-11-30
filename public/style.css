@@ -965,3 +965,30 @@ textarea.dl-input { resize: vertical; }
 .wh-item { display: flex; gap: 10px; align-items: flex-start; padding: 10px; border: 1.5px solid var(--border); border-radius: 10px; cursor: pointer; }
 .wh-item:has(input:checked) { border-color: var(--bid); background: color-mix(in srgb, var(--bid) 6%, var(--surface)); }
 .wh-item input { margin-top: 4px; }
+
+/* ---- Hành trình đơn hàng ---- */
+.jn-steps { list-style: none; margin: 10px 0 4px; padding: 0; position: relative; }
+.jn-step { position: relative; display: flex; gap: 10px; padding: 0 0 12px; }
+.jn-step::before { content: ""; position: absolute; left: 10px; top: 22px; bottom: 0; width: 2px; background: var(--border); }
+.jn-step:last-child::before { display: none; }
+.jn-step.done::before { background: var(--ok); }
+.jn-dot {
+  position: relative; z-index: 1; flex-shrink: 0; width: 22px; height: 22px; border-radius: 50%;
+  display: grid; place-items: center; font-size: 12px; font-weight: 800; color: #fff;
+  background: var(--surface); border: 2px solid var(--border-strong);
+}
+.jn-step.done .jn-dot { background: var(--ok); border-color: var(--ok); }
+.jn-step.current .jn-dot { background: var(--bid); border-color: var(--bid); box-shadow: 0 0 0 4px color-mix(in srgb, var(--bid) 22%, transparent); animation: jn-pulse 1.6s ease-in-out infinite; }
+@keyframes jn-pulse { 50% { box-shadow: 0 0 0 7px color-mix(in srgb, var(--bid) 8%, transparent); } }
+.jn-body { min-width: 0; flex: 1; display: grid; gap: 3px; padding-top: 1px; }
+.jn-title { font-weight: 600; display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; }
+.jn-step.todo .jn-title { color: var(--faint); font-weight: 500; }
+.jn-step.current .jn-title { color: var(--bid); font-weight: 800; }
+.jn-when { font-size: 11px; color: var(--muted); font-weight: 400; font-variant-numeric: tabular-nums; }
+.jn-track { display: grid; gap: 2px; font-size: 13px; padding: 8px 10px; border-radius: 8px; background: var(--surface-2); border: 1px solid var(--border); }
+.jn-log { font-size: 12px; margin-top: 2px; }
+.jn-log summary { cursor: pointer; color: var(--link); }
+.jn-log ul { margin: 6px 0 0; padding-left: 16px; display: grid; gap: 3px; }
+.jn-badge.st-to_jp, .jn-badge.st-to_vn, .jn-badge.st-shipping_vn { background: #e8f1ff; color: #1a5fd0; border-color: transparent; }
+.jn-badge.st-at_vn, .jn-badge.st-ready, .jn-badge.st-done { background: var(--ok-soft); color: var(--ok); border-color: transparent; }
+.jn-badge.st-won { background: #fff3e0; color: #b45f00; border-color: transparent; }

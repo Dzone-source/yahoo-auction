@@ -7,6 +7,7 @@
 //   - Thắng và khách đã thanh toán (completed): quản trị viên chọn trừ cọc vào tiền thanh toán (captured)
 //     hoặc hoàn cọc về số dư.
 //   - Thắng nhưng khách không thanh toán (forfeited): khách mất cọc, không hoàn.
+import { journeyOf, addEvent } from './tracking.js';
 import { deliveryOf } from './delivery.js';
 import { requireTermsAccepted } from './terms.js';
 import { bidIncrement, minNextBid, minRaise } from './increment.js';
@@ -63,7 +64,13 @@ export function invoiceOf(r) {
 }
 
 /** Thanh toán đơn thắng bằng số dư ví (khách tự trả hoặc admin thu). */
-export async function payFromWallet(bidId, { userId = null, by }) {
+export async function payFromWallet(bidId, opts) {
+  const bid = await payFromWalletTx(bidId, opts);
+  await addEvent(bid.id, 'paid', 'Đã thanh toán', 'Trừ từ số dư ví');
+  return bid;
+}
+
+async function payFromWalletTx(bidId, { userId = null, by }) {
   return withTransaction(async (c) => {
     const bid = await c.one(`SELECT * FROM bid_requests WHERE id = ?${userId ? ' AND user_id = ?' : ''} FOR UPDATE`, userId ? [bidId, userId] : [bidId]);
     if (!bid) throw new HttpError(404, 'Không tìm thấy đơn.');
@@ -114,6 +121,7 @@ export function publicBid(r, live = null) {
     shipStatus: r.ship_status,
     outbidPriceJpy: r.outbid_price_jpy ?? null,
     delivery: deliveryOf(r),
+    journey: journeyOf(r),
     estimate: estimate(jpy, r.rate_vnd, r.fee_percent, r.fee_fixed_vnd, r.ship_fee_jpy),
     live,
     user: r.user_email ? { id: r.user_id, email: r.user_email, name: r.user_name } : undefined,
@@ -451,6 +459,8 @@ export function adminBidsRouter() {
       }
       return c.one('SELECT b.*, u.email AS user_email, u.name AS user_name FROM bid_requests b JOIN users u ON u.id = b.user_id WHERE b.id = ?', [id]);
     });
+    if (next === 'won') await addEvent(id, 'won', 'Thắng đấu giá', `Giá thắng ${Number(result.final_price_jpy).toLocaleString('ja-JP')} ¥`);
+    if (next === 'completed') await addEvent(id, 'paid', 'Đã thanh toán');
     res.json({ bid: publicBid(result) });
   }));
 

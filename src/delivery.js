@@ -1,5 +1,6 @@
 // Giao hàng sau khi khách thanh toán: giao tới địa chỉ khách nhập hoặc khách tự lấy tại kho.
 // Kho hàng do admin quản lý. Admin cập nhật trạng thái giao (đang chuẩn bị, đã gửi + mã vận đơn, sẵn sàng lấy, đã giao).
+import { addEvent } from './tracking.js';
 import express from 'express';
 import { query, one } from './db.js';
 import { HttpError, requireUser, requireAdmin } from './auth.js';
@@ -171,6 +172,7 @@ export function deliveryAdminRouter() {
     const tracking = req.body?.tracking !== undefined ? text(req.body.tracking, 120) || null : bid.delivery_tracking;
     await query('UPDATE bid_requests SET delivery_status = ?, delivery_tracking = ?, delivery_updated_at = UTC_TIMESTAMP() WHERE id = ?', [status, tracking, id]);
     if (status !== bid.delivery_status && status !== 'requested') {
+      await addEvent(id, `dl_${status}`, DELIVERY_LABEL[status], status === 'shipped' && tracking ? `Mã vận đơn: ${tracking}` : null).catch(() => {});
       const name = (bid.title_vi || bid.title || '').slice(0, 80);
       const msg = {
         processing: `Chúng tôi đang chuẩn bị hàng cho đơn #${id} "${name}".`,

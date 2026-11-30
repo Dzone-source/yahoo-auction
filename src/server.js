@@ -1,4 +1,5 @@
 import { userTier, tierConfig } from './tiers.js';
+import { journeyRouter, journeyAdminRouter, startTrackingPoller } from './tracking.js';
 import { deliveryRouter, deliveryAdminRouter } from './delivery.js';
 import { termsRouter, termsAdminRouter, currentTermsVersion } from './terms.js';
 import express from 'express';
@@ -73,6 +74,8 @@ export function createApp() {
   app.use('/api/admin', emailAdminRouter());
   app.use('/api/admin', termsAdminRouter());
   app.use('/api/admin', deliveryAdminRouter());
+  app.use('/api/admin', journeyAdminRouter());
+  app.use('/api/journey', journeyRouter());
   app.use('/api/delivery', deliveryRouter());
   app.use('/api/terms', termsRouter());
   app.get('/verify-email', verifyEmailHandler);
@@ -323,6 +326,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     await ensureAdminFromEnv();
     if (process.env.AUTO_BID_WORKER !== '0') await startAutoBidWorker();
     if (process.env.OUTBID_MONITOR !== '0') startOutbidMonitor();
+    if (process.env.TRACKING_CHECK !== '0') startTrackingPoller();
   } catch (err) {
     console.error(err.message);
     process.exit(1);
