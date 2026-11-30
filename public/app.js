@@ -1910,24 +1910,77 @@ const pageTr = (() => {
     }
   }
 
-  async function google(lines) {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  class TrError extends Error {
+    constructor(msg, retryable) {
+      super(msg);
+      this.retryable = retryable;
+    }
+  }
+
+  async function googleOnce(lines) {
     const url = 'https://translate.googleapis.com/translate_a/single?' +
       new URLSearchParams({ client: 'gtx', sl: 'ja', tl: 'vi', dt: 't', ie: 'UTF-8', oe: 'UTF-8' });
-    const res = await fetch(url, {
-      method: 'POST',
-      body: new URLSearchParams({ q: lines.join('\n') }),
-      credentials: 'omit',
-      referrerPolicy: 'no-referrer',
-      signal: AbortSignal.timeout(15000),
-    });
-    if (!res.ok) throw new Error(`Google HTTP ${res.status}`);
-    const data = await res.json();
-    if (!Array.isArray(data?.[0])) throw new Error('Phản hồi Google không hợp lệ');
+    let res;
+    try {
+      res = await fetch(url, {
+        method: 'POST',
+        body: new URLSearchParams({ q: lines.join('\n') }),
+        credentials: 'omit',
+        referrerPolicy: 'no-referrer',
+        signal: AbortSignal.timeout(15000),
+      });
+    } catch (err) {
+      throw new TrError(`Mạng/timeout: ${err.message}`, true); // mất mạng chốc lát, hết thời gian chờ
+    }
+    if (!res.ok) throw new TrError(`Google HTTP ${res.status}`, res.status === 429 || res.status >= 500);
+    const data = await res.json().catch(() => null);
+    if (!Array.isArray(data?.[0])) throw new TrError('Phản hồi Google không hợp lệ', true);
     return data[0].map((seg) => (Array.isArray(seg) ? seg[0] ?? '' : '')).join('').split('\n').map((x) => x.trim());
   }
 
+  // Thử lại khi lỗi tạm thời (mạng, 429, 5xx): chờ 1s rồi 3s (có ngẫu nhiên để không dồn yêu cầu).
+  // Google vừa từ chối liên tục -> tạm nghỉ Google 30 giây, dùng thẳng máy chủ dự phòng.
+  let googleRestUntil = 0;
+  async function google(lines) {
+    if (Date.now() < googleRestUntil) throw new TrError('Google đang tạm nghỉ', false);
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await googleOnce(lines);
+      } catch (err) {
+        if (!err.retryable || attempt >= 2) {
+          if (err.retryable) googleRestUntil = Date.now() + 30000;
+          throw err;
+        }
+        await sleep((attempt ? 3000 : 1000) + Math.random() * 500);
+      }
+    }
+  }
+
+  // Dự phòng: nhờ máy chủ dịch (dùng dịch vụ dịch quản trị viên cấu hình, ví dụ Google Cloud có key).
+  async function serverTranslate(lines) {
+    const r = await api('/api/translate', { method: 'POST', json: { texts: lines, from: 'ja', to: 'vi' } });
+    return r.texts;
+  }
+
+  // Dịch một nhóm dòng; Google gộp/tách dòng khác đi thì chia đôi nhóm (ít yêu cầu hơn dịch từng dòng).
+  async function translateGroup(batch) {
+    const out = await google(batch);
+    if (out.length === batch.length) {
+      batch.forEach((l, i) => cache.set(l, out[i] || l));
+      return;
+    }
+    if (batch.length === 1) {
+      cache.set(batch[0], out.join(' ') || batch[0]);
+      return;
+    }
+    const mid = Math.ceil(batch.length / 2);
+    await translateGroup(batch.slice(0, mid));
+    await translateGroup(batch.slice(mid));
+  }
+
+  // Trả về các dòng không dịch được (để thử lại sau), không ném lỗi cho cả trang.
   async function translateLines(lines) {
-    // Gom thành nhiều yêu cầu, mỗi yêu cầu tối đa MAX_BATCH ký tự.
     const batches = [];
     let cur = [];
     let len = 0;
@@ -1941,47 +1994,77 @@ const pageTr = (() => {
       len += l.length + 1;
     }
     if (cur.length) batches.push(cur);
+    const failedLines = [];
     const run = async (batch) => {
-      let out = await google(batch);
-      if (out.length !== batch.length) {
-        // Google gộp/tách dòng khác đi: dịch từng dòng.
-        out = [];
-        for (const l of batch) out.push((await google([l])).join(' '));
+      try {
+        await translateGroup(batch);
+        return;
+      } catch (err) {
+        console.warn('Dịch trang (Google):', err.message);
       }
-      batch.forEach((l, i) => cache.set(l, out[i] || l));
+      try {
+        const texts = await serverTranslate(batch);
+        batch.forEach((l, i) => {
+          if (texts?.[i] && texts[i] !== l) cache.set(l, texts[i]);
+          else failedLines.push(l);
+        });
+      } catch {
+        failedLines.push(...batch);
+      }
     };
-    // Tối đa 3 yêu cầu song song.
+    // Tối đa 2 yêu cầu song song để không dồn dập.
     let idx = 0;
-    await Promise.all(Array.from({ length: Math.min(3, batches.length) }, async () => {
+    await Promise.all(Array.from({ length: Math.min(2, batches.length) }, async () => {
       while (idx < batches.length) await run(batches[idx++]);
     }));
+    return failedLines;
   }
 
   const inflight = new Set();
+  const retryAt = new Map(); // dòng lỗi -> thời điểm được thử lại
+  const RETRY_DELAYS = [5000, 15000, 45000, 120000];
+  let retryRound = 0;
+  let retryTimer = null;
+
   async function pass() {
     if (!on) return;
     let nodes = pendingNodes();
     if (!nodes.length) return;
     apply(nodes); // phần đã có trong bộ nhớ đệm hiện ngay
-    if (failed) return;
     nodes = nodes.filter((n) => done.get(n)?.vi !== n.nodeValue);
-    const need = [...new Set(nodes.flatMap((n) => linesOf(n.nodeValue)))].filter((l) => !cache.has(l) && !inflight.has(l));
+    const now = Date.now();
+    const need = [...new Set(nodes.flatMap((n) => linesOf(n.nodeValue)))]
+      .filter((l) => !cache.has(l) && !inflight.has(l) && !((retryAt.get(l) || 0) > now));
     if (!need.length) return;
     need.forEach((l) => inflight.add(l));
     busy++;
     paint();
+    let bad = [];
     try {
-      await translateLines(need);
+      bad = await translateLines(need);
       saveCache();
-    } catch (err) {
-      failed = true;
-      console.warn('Dịch trang:', err.message);
     } finally {
       need.forEach((l) => inflight.delete(l));
       busy--;
-      paint();
-      if (on && !failed) schedule(); // áp bản dịch vào mọi chữ đang chờ
     }
+    if (bad.length) {
+      // Tự thử lại sau 5s, 15s, 45s, 2 phút; hết lượt mới báo lỗi trên nút.
+      const delay = RETRY_DELAYS[retryRound];
+      if (delay !== undefined) {
+        retryRound++;
+        bad.forEach((l) => retryAt.set(l, Date.now() + delay));
+        clearTimeout(retryTimer);
+        retryTimer = setTimeout(() => on && pass(), delay + 50);
+      } else {
+        failed = true;
+        bad.forEach((l) => retryAt.set(l, Infinity));
+      }
+    } else {
+      retryRound = 0;
+      failed = false;
+    }
+    paint();
+    if (on) schedule(); // áp bản dịch vào mọi chữ đang chờ
   }
 
   function schedule() {
@@ -1999,6 +2082,9 @@ const pageTr = (() => {
   fab.addEventListener('click', () => {
     if (on && failed) {
       failed = false; // thử lại
+      retryRound = 0;
+      googleRestUntil = 0;
+      retryAt.clear();
       paint();
       pass();
       return;
