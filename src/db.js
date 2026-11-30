@@ -285,6 +285,11 @@ async function migrate(p) {
       ADD COLUMN intl_weight_kg DECIMAL(7,2) NULL, ADD COLUMN intl_fee_vnd BIGINT NULL,
       ADD COLUMN intl_note VARCHAR(255) NULL, ADD COLUMN intl_paid_at DATETIME NULL`);
   }
+  // Phụ phí thu thêm khi giao hàng (vd: hàng cồng kềnh, đóng gói lại) + lý do; intl_fee_vnd là tổng phải trả.
+  if (!(await column('bid_requests', 'intl_surcharge_vnd'))) {
+    await p.query(`ALTER TABLE bid_requests
+      ADD COLUMN intl_surcharge_vnd BIGINT NULL, ADD COLUMN intl_surcharge_note VARCHAR(255) NULL`);
+  }
   if (!(await column('bid_requests', 'jp_tracking'))) {
     await p.query(`ALTER TABLE bid_requests
       ADD COLUMN jp_carrier VARCHAR(20) NULL, ADD COLUMN jp_tracking VARCHAR(60) NULL, ADD COLUMN jp_tracking_url VARCHAR(500) NULL,

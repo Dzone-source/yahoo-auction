@@ -81,7 +81,8 @@ test('khách chỉ chọn giao hàng khi đơn đã thanh toán; giao tận nơi
   // Đổi sang nhận tại kho khi còn "requested"
   r = await cust.put(`/api/delivery/${paid}`, { method: 'pickup', warehouseId: wh.id });
   assert.equal(r.data.delivery.method, 'pickup');
-  assert.match(r.data.delivery.address, /^Kho Hà Nội \(địa chỉ hiện sau khi thanh toán phí vận chuyển\)$/);
+  assert.equal(r.data.delivery.address, 'Kho Hà Nội', 'chỉ hiện tên kho');
+  assert.equal(r.data.delivery.locked, true);
   assert.equal(r.data.delivery.locked, true);
   // Kho không hoạt động -> lỗi
   const off = (await admin.get('/api/admin/warehouses')).data.warehouses.find((w) => !w.active);
@@ -156,4 +157,19 @@ test('admin nhập phí vận chuyển: bắt buộc nhập số tiền (không 
   const r = await admin.put(`/api/admin/bids/${id}/intl-fee`, { weightKg: 2, feeVnd: 350000 });
   assert.equal(r.status, 200);
   assert.equal(r.data.feeVnd, 350000);
+  // Phụ phí: bắt buộc ghi lý do; khách thấy tổng = cước + phụ phí, có tách dòng
+  assert.equal((await admin.put(`/api/admin/bids/${id}/intl-fee`, { weightKg: 2, feeVnd: 350000, surchargeVnd: 50000 })).status, 400);
+  const r2 = await admin.put(`/api/admin/bids/${id}/intl-fee`, { weightKg: 2, feeVnd: 350000, surchargeVnd: 50000, surchargeNote: 'Hàng cồng kềnh' });
+  assert.equal(r2.status, 200);
+  assert.equal(r2.data.feeVnd, 400000);
+  const mine = (await cust.get('/api/bids?live=0')).data.bids.find((x) => x.id === id);
+  assert.equal(mine.intl.feeVnd, 400000);
+  assert.equal(mine.intl.shipVnd, 350000);
+  assert.equal(mine.intl.surchargeVnd, 50000);
+  assert.equal(mine.intl.surchargeNote, 'Hàng cồng kềnh');
+  const note = (await cust.get('/api/notifications')).data.notifications[0];
+  assert.match(note.message, /phụ phí 50\.000 ₫ \(Hàng cồng kềnh\)/);
+  // Bỏ phụ phí -> chỉ còn cước
+  const r3 = await admin.put(`/api/admin/bids/${id}/intl-fee`, { weightKg: 2, feeVnd: 350000, surchargeVnd: '' });
+  assert.equal(r3.data.feeVnd, 350000);
 });

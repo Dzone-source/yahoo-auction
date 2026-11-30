@@ -476,19 +476,34 @@ function adminIntlBox(b) {
   const t = b.intl || {};
   if (t.paid) {
     return h('div', { class: 'order-note', style: 'border-left:3px solid var(--ok)' },
-      '✅ Đã thu phí vận chuyển Nhật–Việt: ', h('b', {}, fmtVnd(t.feeVnd || 0)), t.weightKg ? ` (${t.weightKg} kg)` : '', ` · ${fmtDate(t.paidAt)}`);
+      '✅ Đã thu phí vận chuyển Nhật–Việt: ', h('b', {}, fmtVnd(t.feeVnd || 0)), t.weightKg ? ` (${t.weightKg} kg)` : '',
+      t.surchargeVnd ? ` · gồm phụ phí ${fmtVnd(t.surchargeVnd)} (${t.surchargeNote || ''})` : '', ` · ${fmtDate(t.paidAt)}`);
   }
   const w = h('input', { class: 'input', type: 'number', min: 0, step: 0.01, placeholder: 'Cân (kg)', value: t.weightKg ?? '', style: 'width:100px' });
-  const fee = h('input', { class: 'input', type: 'number', min: 0, step: 1000, placeholder: 'Phí (₫)', value: t.feeVnd ?? '', style: 'width:130px' });
-  const note = h('input', { class: 'input', placeholder: 'Ghi chú (vd: phụ thu iPhone 500k)', value: t.note || '', maxlength: 255, style: 'min-width:200px;flex:1' });
+  const fee = h('input', { class: 'input', type: 'number', min: 0, step: 1000, placeholder: 'Cước (₫)', title: 'Cước vận chuyển', value: t.shipVnd ?? t.feeVnd ?? '', style: 'width:130px' });
+  const note = h('input', { class: 'input', placeholder: 'Ghi chú (không bắt buộc)', value: t.note || '', maxlength: 255, style: 'width:100%' });
+  const sc = h('input', { class: 'input', type: 'number', min: 0, step: 1000, placeholder: 'Phụ phí (₫)', title: 'Phụ phí thu thêm', value: t.surchargeVnd || '', style: 'width:130px' });
+  const scNote = h('input', { class: 'input', placeholder: 'Lý do thu phụ phí (vd: hàng cồng kềnh, đóng gói lại)', value: t.surchargeNote || '', maxlength: 255, style: 'width:100%' });
+  const total = h('span', { class: 'small' });
+  const paintTotal = () => {
+    const f = Number(fee.value) || 0;
+    const s = Number(sc.value) || 0;
+    total.textContent = fee.value === '' ? '' : `Tổng khách trả: ${fmtVnd(f + s)}${s ? ` (cước ${fmtVnd(f)} + phụ phí ${fmtVnd(s)})` : ''}`;
+    scNote.required = s > 0;
+  };
+  [fee, sc].forEach((x) => x.addEventListener('input', paintTotal));
+  const lb = (text, input, grow) => h('label', { class: 'mini-field', style: grow ? 'flex:1;min-width:200px' : '' }, h('span', {}, text), input);
+  paintTotal();
   return h('div', { class: 'order-note intl-admin' },
     h('div', {}, h('b', {}, '✈️ Phí vận chuyển Nhật–Việt: '),
       t.feeVnd !== null && t.feeVnd !== undefined ? [h('b', { style: 'color:var(--price)' }, fmtVnd(t.feeVnd)), ' – đã báo khách, chờ thanh toán'] : 'chưa nhập',
       t.prepayRequired ? h('span', { class: 'small muted' }, ' · khách trả xong mới thấy mã đơn & địa chỉ kho') : null),
-    h('div', { class: 'row', style: 'gap:6px;margin-top:6px;flex-wrap:wrap;align-items:center' }, w, fee, note,
+    h('div', { class: 'row', style: 'gap:6px;margin-top:6px;flex-wrap:wrap;align-items:flex-end' }, lb('Cân (kg)', w), lb('Cước vận chuyển (₫)', fee), lb('Ghi chú', note, true)),
+    h('div', { class: 'row', style: 'gap:6px;margin-top:6px;flex-wrap:wrap;align-items:flex-end' }, lb('Phụ phí thu thêm (₫)', sc), lb('Lý do thu phụ phí', scNote, true)),
+    h('div', { class: 'row', style: 'gap:6px;margin-top:6px;flex-wrap:wrap;align-items:center' }, total,
       h('button', { class: 'btn btn-sm btn-primary', type: 'button', onclick: async () => {
         try {
-          const r = await api(`/api/admin/bids/${b.id}/intl-fee`, { method: 'PUT', json: { weightKg: w.value, feeVnd: fee.value === '' ? '' : Number(fee.value), note: note.value } });
+          const r = await api(`/api/admin/bids/${b.id}/intl-fee`, { method: 'PUT', json: { weightKg: w.value, feeVnd: fee.value === '' ? '' : Number(fee.value), note: note.value, surchargeVnd: sc.value === '' ? 0 : Number(sc.value), surchargeNote: scNote.value } });
           toast(`Đã báo khách phí vận chuyển ${fmtVnd(r.feeVnd)}.`);
           renderBids();
         } catch (ex) {

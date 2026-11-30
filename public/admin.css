@@ -171,3 +171,4 @@ table.data .actions { display: flex; gap: 4px; justify-content: flex-end; }
   .top-actions .user-name { max-width: 96px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; }
   .logo-text { font-size: 14px; }
 }
+.mini-field { display: flex; flex-direction: column; gap: 2px; font-size: 11px; color: var(--muted, #667); }

@@ -253,9 +253,9 @@ const catnav = document.getElementById('catnav');
 function renderCatnav(activeId) {
   setChildren(catnav,
     h('a', { href: '/', 'data-link': true, class: location.pathname === '/' ? 'active' : null }, 'Trang chủ'),
-    h('a', { href: '/shipping', 'data-link': true, class: `catnav-ship${location.pathname === '/shipping' ? ' active' : ''}` }, '🚚 Bảng giá ship Nhật–Việt'),
     CATEGORIES.map(([id, name]) =>
-      h('a', { href: `/search?category=${id}`, 'data-link': true, class: String(activeId) === String(id) ? 'active' : null }, name)));
+      h('a', { href: `/search?category=${id}`, 'data-link': true, class: String(activeId) === String(id) ? 'active' : null }, name)),
+    h('a', { href: '/shipping', 'data-link': true, class: `catnav-ship${location.pathname === '/shipping' ? ' active' : ''}` }, '🚚 Bảng giá ship Nhật–Việt'));
 }
 
 function renderRateBadge() {
@@ -1191,7 +1191,8 @@ function intlBox(b, onPaid = () => renderOrders()) {
   const t = b.intl;
   if (t.paid) {
     return h('div', { class: 'intl-box paid' }, '✅ Đã thanh toán phí vận chuyển Nhật–Việt',
-      t.feeVnd !== null ? [': ', h('b', {}, fmtVnd(t.feeVnd)), t.weightKg ? ` (${t.weightKg} kg)` : ''] : '');
+      t.feeVnd !== null ? [': ', h('b', {}, fmtVnd(t.feeVnd)), t.weightKg ? ` (${t.weightKg} kg)` : '',
+        t.surchargeVnd ? h('div', { class: 'small muted' }, `Gồm phụ phí ${fmtVnd(t.surchargeVnd)}${t.surchargeNote ? ` – ${t.surchargeNote}` : ''}`) : null] : '');
   }
   if (t.feeVnd === null) {
     return h('div', { class: 'intl-box' }, '✈️ Phí vận chuyển Nhật–Việt: ', h('b', {}, 'chưa tính'),
@@ -1200,6 +1201,9 @@ function intlBox(b, onPaid = () => renderOrders()) {
   }
   return h('div', { class: 'intl-box due' },
     h('div', {}, '✈️ Phí vận chuyển Nhật–Việt', t.weightKg ? ` (${t.weightKg} kg)` : '', ': ', h('b', { class: 'price' }, fmtVnd(t.feeVnd))),
+    t.surchargeVnd ? h('div', { class: 'intl-break small' },
+      h('div', {}, 'Cước vận chuyển: ', h('b', {}, fmtVnd(t.shipVnd))),
+      h('div', {}, 'Phụ phí: ', h('b', {}, fmtVnd(t.surchargeVnd)), t.surchargeNote ? ` – ${t.surchargeNote}` : '')) : null,
     t.note ? h('div', { class: 'small muted' }, t.note) : null,
     t.prepayRequired ? h('div', { class: 'small' }, '🔒 Thanh toán để nhận mã đơn hàng, phiếu nhận hàng và địa chỉ kho.') : null,
     b.status !== 'completed'
@@ -1284,6 +1288,7 @@ function deliveryBox(d) {
       h('span', { class: 'badge' }, d.statusLabel)),
     h('div', {}, d.method === 'ship' ? `${d.name} · ${d.phone}` : [d.name, d.phone ? ` · ${d.phone}` : '']),
     h('div', { class: 'small' }, d.address),
+    d.locked ? h('div', { class: 'small db-locked' }, 'Vui lòng chờ xác nhận phí vận chuyển Nhật -> Việt') : null,
     d.tracking ? h('div', { class: 'small' }, 'Mã vận đơn: ', h('b', {}, d.tracking)) : null,
     d.note ? h('div', { class: 'small muted' }, 'Ghi chú: ', d.note) : null);
 }
