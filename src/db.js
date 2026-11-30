@@ -286,6 +286,10 @@ async function migrate(p) {
       ADD COLUMN intl_note VARCHAR(255) NULL, ADD COLUMN intl_paid_at DATETIME NULL`);
   }
   // Phụ phí thu thêm khi giao hàng (vd: hàng cồng kềnh, đóng gói lại) + lý do; intl_fee_vnd là tổng phải trả.
+  // Số điện thoại khách (đối soát khi nhận hàng, in trên phiếu nhận hàng).
+  if (!(await column('users', 'phone'))) {
+    await p.query('ALTER TABLE users ADD COLUMN phone VARCHAR(20) NULL');
+  }
   if (!(await column('bid_requests', 'intl_surcharge_vnd'))) {
     await p.query(`ALTER TABLE bid_requests
       ADD COLUMN intl_surcharge_vnd BIGINT NULL, ADD COLUMN intl_surcharge_note VARCHAR(255) NULL`);

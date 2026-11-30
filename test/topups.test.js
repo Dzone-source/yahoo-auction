@@ -102,7 +102,7 @@ test('chuẩn bị', async () => {
   admin = client();
   await admin.post('/api/auth/login', { email: 'admin@example.com', password: 'admin-pass-123' });
   cust = client();
-  const r = await cust.post('/api/auth/register', { name: 'Khách', email: 'k@example.com', password: 'secret123', acceptTerms: true });
+  const r = await cust.post('/api/auth/register', { name: 'Khách', email: 'k@example.com', password: 'secret123', phone: '0912345678', acceptTerms: true });
   custId = r.data.user.id;
 });
 

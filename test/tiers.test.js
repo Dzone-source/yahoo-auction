@@ -113,7 +113,7 @@ dbTest('admin cấu hình phí theo hạng (kiểm tra hợp lệ)', async () =>
 
 dbTest('khách mới là BRONZE; lên SILVER khi đơn hoàn tất đạt mốc; phí đơn mới theo hạng', async () => {
   cust = client();
-  custId = (await cust.post('/api/auth/register', { name: 'K', email: 'k@example.com', password: 'secret123', acceptTerms: true })).data.user.id;
+  custId = (await cust.post('/api/auth/register', { name: 'K', email: 'k@example.com', password: 'secret123', phone: '0912345678', acceptTerms: true })).data.user.id;
   let cfg = (await cust.get('/api/config')).data;
   assert.equal(cfg.user.tier.key, 'bronze');
   assert.equal(cfg.bidFeePercent, 8);
@@ -159,7 +159,7 @@ dbTest('admin gán hạng tay, danh sách người dùng hiện hạng', async (
 });
 
 dbTest('điều khoản: admin tăng phiên bản -> khách phải đồng ý lại mới đặt giá được', async () => {
-  const noTerms = await client().post('/api/auth/register', { name: 'X', email: 'x@example.com', password: 'secret123' });
+  const noTerms = await client().post('/api/auth/register', { name: 'X', email: 'x@example.com', password: 'secret123', phone: '0912345678' });
   assert.equal(noTerms.status, 400);
   assert.equal(noTerms.data.code, 'terms_required');
   const t = (await admin.get('/api/admin/terms')).data;

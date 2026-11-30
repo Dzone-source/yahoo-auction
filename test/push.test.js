@@ -91,7 +91,7 @@ test('khóa VAPID tự sinh, khóa bí mật được mã hóa; khách đăng k�
   assert.ok(priv.startsWith('enc:'), 'khóa bí mật không lưu dạng thô');
 
   cust = client();
-  custId = (await cust.post('/api/auth/register', { name: 'K', email: 'k@example.com', password: 'secret123', acceptTerms: true })).data.user.id;
+  custId = (await cust.post('/api/auth/register', { name: 'K', email: 'k@example.com', password: 'secret123', phone: '0912345678', acceptTerms: true })).data.user.id;
   assert.equal((await client().post('/api/push/subscribe', { subscription: { endpoint: `${pushBase}/p/1`, keys: phone.keys } })).status, 401);
   assert.equal((await cust.post('/api/push/subscribe', { subscription: { endpoint: 'http://x', keys: phone.keys } })).status, 400);
   assert.equal((await cust.post('/api/push/subscribe', { subscription: { endpoint: `${pushBase}/p/phone`, keys: phone.keys } })).status, 200);

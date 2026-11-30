@@ -1261,7 +1261,8 @@ async function slipDialog(bidId) {
         d?.tracking ? [h('div', { class: 'small muted', style: 'margin-top:8px' }, 'Mã giao hàng tại Việt Nam'), h('div', { class: 'slip-track' }, d.tracking)] : null)),
     h('div', { class: 'slip-info' },
       row('Sản phẩm', s.titleVi || s.title),
-      row('Khách hàng', [s.customer.name, d?.phone].filter(Boolean).join(' · ') || s.customer.email),
+      row('Khách hàng', s.customer.name || s.customer.email),
+      row('Số điện thoại', s.customer.phone || d?.phone || '—'),
       row('Email', s.customer.email),
       d ? row(d.method === 'pickup' ? 'Nhận tại' : 'Giao tới', d.address) : row('Nhận hàng', 'Chưa chọn cách nhận hàng'),
       row('Tình trạng', { won: 'Chờ thanh toán', paid: 'Chờ người bán gửi', to_jp: 'Đang tới kho Nhật', to_vn: 'Đang về Việt Nam', at_vn: 'Đã về kho Việt Nam', shipping_vn: 'Đang giao', ready: 'Sẵn sàng lấy tại kho', done: 'Đã nhận' }[j.stage] || '')));
@@ -1305,7 +1306,7 @@ async function deliveryDialog(b) {
   let method = d?.method || 'ship';
   const err = h('div', { class: 'form-error', hidden: true });
   const name = h('input', { class: 'dl-input', name: 'name', maxlength: 100, autocomplete: 'name', value: fill?.name || '', placeholder: 'Họ tên người nhận' });
-  const phone = h('input', { class: 'dl-input', name: 'phone', type: 'tel', inputmode: 'tel', maxlength: 20, autocomplete: 'tel', value: fill?.phone || '', placeholder: 'Số điện thoại' });
+  const phone = h('input', { class: 'dl-input', name: 'phone', type: 'tel', inputmode: 'tel', maxlength: 20, autocomplete: 'tel', value: fill?.phone || currentUser?.phone || '', placeholder: 'Số điện thoại' });
   const address = h('textarea', { class: 'dl-input', name: 'address', rows: 3, maxlength: 500, autocomplete: 'street-address', placeholder: 'Số nhà, đường, phường/xã, quận/huyện, tỉnh/thành phố' });
   address.value = fill?.address || '';
   const note = h('input', { class: 'dl-input', maxlength: 500, value: d?.note || '', placeholder: 'Ghi chú (không bắt buộc), ví dụ: giờ nhận hàng' });
@@ -2569,7 +2570,7 @@ function renderRegister(params) {
         submit.disabled = false;
         return showFormError(err, 'Vui lòng đọc và đồng ý Điều khoản sử dụng & Chính sách hoàn tiền.');
       }
-      const data = await api('/api/auth/register', { method: 'POST', json: { name: f.name.value, email: f.email.value, password: f.password.value, acceptTerms: true } });
+      const data = await api('/api/auth/register', { method: 'POST', json: { name: f.name.value, email: f.email.value, phone: f.phone.value, password: f.password.value, acceptTerms: true } });
       if (data.needsVerification) return renderCheckEmail(data.email, data.emailSent);
       currentUser = data.user;
       await loadConfig();
@@ -2582,6 +2583,7 @@ function renderRegister(params) {
   err,
   field('Tên hiển thị', { name: 'name', required: true, maxlength: 60, autocomplete: 'name', autofocus: true }),
   field('Email', { name: 'email', type: 'email', required: true, autocomplete: 'email' }),
+  field('Số điện thoại (đối soát khi nhận hàng)', { name: 'phone', type: 'tel', inputmode: 'tel', required: true, maxlength: 20, autocomplete: 'tel', placeholder: '0912345678' }),
   field('Mật khẩu (ít nhất 8 ký tự)', { name: 'password', type: 'password', required: true, minlength: 8, autocomplete: 'new-password' }),
   field('Nhập lại mật khẩu', { name: 'password2', type: 'password', required: true, minlength: 8, autocomplete: 'new-password' }),
   h('label', { class: 'check terms-check' },
@@ -2636,7 +2638,7 @@ function renderAccount() {
     showFormError(pErr, '');
     pOk.hidden = true;
     try {
-      const data = await api('/api/auth/profile', { method: 'POST', json: { name: profile.name.value } });
+      const data = await api('/api/auth/profile', { method: 'POST', json: { name: profile.name.value, phone: profile.phone.value } });
       currentUser = { ...currentUser, ...data.user };
       renderUserMenu();
       pOk.textContent = 'Đã lưu.';
@@ -2648,6 +2650,8 @@ function renderAccount() {
   pErr, pOk,
   field('Email', { value: currentUser.email, disabled: true }),
   field('Tên hiển thị', { name: 'name', value: currentUser.name, required: true, maxlength: 60 }),
+  field('Số điện thoại (đối soát khi nhận hàng)', { name: 'phone', type: 'tel', inputmode: 'tel', value: currentUser.phone || '', required: true, maxlength: 20, autocomplete: 'tel', placeholder: '0912345678' }),
+  !currentUser.phone ? h('div', { class: 'notice' }, '☎ Vui lòng bổ sung số điện thoại để kho đối soát khi bạn nhận hàng.') : null,
   h('button', { class: 'btn btn-primary', type: 'submit' }, 'Lưu'));
 
   const wErr = formError();

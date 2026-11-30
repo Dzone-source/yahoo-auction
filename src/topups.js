@@ -127,7 +127,7 @@ export function adminTopupsRouter() {
       params.push(like, like, like, q);
     }
     const rows = await query(
-      `SELECT t.*, u.email AS user_email, u.name AS user_name, u.balance_vnd AS user_balance
+      `SELECT t.*, u.email AS user_email, u.name AS user_name, u.phone AS user_phone, u.balance_vnd AS user_balance
        FROM topup_requests t JOIN users u ON u.id = t.user_id
        ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
        ORDER BY ${status === 'pending' ? 't.id ASC' : 't.id DESC'} LIMIT 200`,
@@ -151,7 +151,7 @@ export function adminTopupsRouter() {
         "UPDATE topup_requests SET status = 'approved', credited_vnd = ?, admin_note = ?, processed_at = UTC_TIMESTAMP(), processed_by = ? WHERE id = ?",
         [amount, adminNote, req.user.id, id],
       );
-      return c.one('SELECT t.*, u.email AS user_email, u.name AS user_name, u.balance_vnd AS user_balance FROM topup_requests t JOIN users u ON u.id = t.user_id WHERE t.id = ?', [id]);
+      return c.one('SELECT t.*, u.email AS user_email, u.name AS user_name, u.phone AS user_phone, u.balance_vnd AS user_balance FROM topup_requests t JOIN users u ON u.id = t.user_id WHERE t.id = ?', [id]);
     });
     const credited = Number(result.credited_vnd);
     await createNotification(result.user_id, {
@@ -184,7 +184,7 @@ export function adminTopupsRouter() {
   r.get('/invoices', wrap(async (req, res) => {
     const status = req.query.status === 'paid' ? 'completed' : req.query.status === 'forfeited' ? 'forfeited' : 'won';
     const rows = await query(
-      `SELECT b.*, u.email AS user_email, u.name AS user_name, u.balance_vnd AS user_balance
+      `SELECT b.*, u.email AS user_email, u.name AS user_name, u.phone AS user_phone, u.balance_vnd AS user_balance
        FROM bid_requests b JOIN users u ON u.id = b.user_id WHERE b.status = ?
        ORDER BY b.updated_at ${status === 'won' ? 'ASC' : 'DESC'} LIMIT 300`,
       [status],

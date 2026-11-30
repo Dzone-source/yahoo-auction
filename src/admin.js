@@ -7,6 +7,7 @@ import { query, one, getSettings, setSetting } from './db.js';
 import {
   HttpError,
   requireAdmin,
+  validatePhone,
   publicUser,
   createUser,
   setPassword,
@@ -144,9 +145,9 @@ export function adminRouter() {
     const params = [];
     const q = String(req.query.q || '').trim();
     if (q) {
-      where.push('(email LIKE ? OR name LIKE ?)');
+      where.push('(email LIKE ? OR name LIKE ? OR phone LIKE ?)');
       const like = `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
-      params.push(like, like);
+      params.push(like, like, like);
     }
     if (['user', 'admin'].includes(req.query.role)) {
       where.push('role = ?');
@@ -170,14 +171,14 @@ export function adminRouter() {
   }));
 
   r.post('/users', wrap(async (req, res) => {
-    const { name, email, password, role = 'user' } = req.body || {};
-    const user = await createUser({ name, email, password, role });
+    const { name, email, password, role = 'user', phone } = req.body || {};
+    const user = await createUser({ name, email, password, role, phone });
     res.status(201).json({ user: publicUser(user) });
   }));
 
   r.patch('/users/:id', wrap(async (req, res) => {
     const target = await findUser(req.params.id);
-    const { name, email, role, status, tierOverride } = req.body || {};
+    const { name, email, role, status, tierOverride, phone } = req.body || {};
     const isSelf = target.id === req.user.id;
     const sets = [];
     const params = [];
@@ -185,6 +186,10 @@ export function adminRouter() {
     if (name !== undefined) {
       sets.push('name = ?');
       params.push(validateName(name));
+    }
+    if (phone !== undefined) {
+      sets.push('phone = ?');
+      params.push(validatePhone(phone, { required: false }));
     }
     if (email !== undefined) {
       const e = validateEmail(email);

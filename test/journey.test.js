@@ -75,7 +75,7 @@ test('admin nhập mã vận đơn -> tự tra cứu; khách xem hành trình', 
   admin = client();
   await admin.post('/api/auth/login', { email: 'admin@example.com', password: 'admin-pass-123' });
   cust = client();
-  const custId = (await cust.post('/api/auth/register', { name: 'K', email: 'k@example.com', password: 'secret123', acceptTerms: true })).data.user.id;
+  const custId = (await cust.post('/api/auth/register', { name: 'K', email: 'k@example.com', password: 'secret123', phone: '0912345678', acceptTerms: true })).data.user.id;
   bidId = (await query(`INSERT INTO bid_requests (user_id, auction_id, title, max_bid_jpy, final_price_jpy, rate_vnd, deposit_vnd, status, delivery_method, delivery_address, created_at, updated_at)
     VALUES (?, 'x1', 'カメラ', 1000, 1000, 170, 200000, 'completed', 'pickup', 'Kho Hà Nội – 12 Láng Hạ', UTC_TIMESTAMP(), UTC_TIMESTAMP())`, [custId])).insertId;
 
@@ -169,7 +169,7 @@ test('mã đơn hàng + phiếu nhận hàng (QR); admin tìm theo mã đơn / m
   assert.equal(slip.data.journey.tracking, '432156789012');
   // Khách khác không xem được phiếu
   const other = client();
-  await other.post('/api/auth/register', { name: 'O', email: 'o@example.com', password: 'secret123', acceptTerms: true });
+  await other.post('/api/auth/register', { name: 'O', email: 'o@example.com', password: 'secret123', phone: '0912345678', acceptTerms: true });
   assert.equal((await other.get(`/api/bids/${bidId}/slip`)).status, 404);
   // Admin tìm theo mã đơn, "#id", mã vận đơn (có gạch nối)
   for (const q of [code, code.toLowerCase(), `#${bidId}`, '4321-5678-9012']) {

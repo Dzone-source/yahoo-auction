@@ -64,7 +64,7 @@ test('admin quản lý kho hàng', async () => {
 
 test('khách chỉ chọn giao hàng khi đơn đã thanh toán; giao tận nơi và nhận tại kho', async () => {
   cust = client();
-  custId = (await cust.post('/api/auth/register', { name: 'Khách', email: 'k@example.com', password: 'secret123', acceptTerms: true })).data.user.id;
+  custId = (await cust.post('/api/auth/register', { name: 'Khách', email: 'k@example.com', password: 'secret123', phone: '0912345678', acceptTerms: true })).data.user.id;
   const won = await addBid('won');
   const paid = await addBid('completed');
   const opts = (await cust.get('/api/delivery/options')).data;

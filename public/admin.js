@@ -232,7 +232,7 @@ async function renderUsers() {
   const rows = data.users.map((u) => {
     const self = u.id === me.id;
     return h('tr', {},
-      h('td', { class: 'wrap' }, h('div', {}, u.name, self ? h('span', { class: 'muted small' }, ' (bạn)') : null), h('div', { class: 'email' }, u.email)),
+      h('td', { class: 'wrap' }, h('div', {}, u.name, self ? h('span', { class: 'muted small' }, ' (bạn)') : null), h('div', { class: 'email' }, u.email), u.phone ? h('div', { class: 'small muted' }, '☎ ', u.phone) : null),
       h('td', { 'data-label': 'Hạng' }, tierBadge(u.tier),
         h('div', { class: 'email' }, u.tier ? `${u.tier.manual ? 'Chỉ định · ' : ''}chi ${fmtVnd(u.tier.spentVnd)} · phí ${feeOf(u.tier)}` : '')),
       h('td', { 'data-label': 'Vai trò' }, roleLabel(u.role)),
@@ -281,10 +281,11 @@ function createUserDialog() {
   openForm('Thêm người dùng', [
     field('Tên hiển thị', h('input', { name: 'name', required: true, maxlength: 60 })),
     field('Email', h('input', { name: 'email', type: 'email', required: true })),
+    field('Số điện thoại', h('input', { name: 'phone', type: 'tel', maxlength: 20, placeholder: '0912345678' })),
     field('Mật khẩu (ít nhất 8 ký tự)', h('input', { name: 'password', type: 'text', required: true, minlength: 8, autocomplete: 'new-password' })),
     field('Vai trò', roleSelect('user')),
   ], 'Tạo', async (f) => {
-    await api('/api/admin/users', { method: 'POST', json: { name: f.name.value, email: f.email.value, password: f.password.value, role: f.role.value } });
+    await api('/api/admin/users', { method: 'POST', json: { name: f.name.value, email: f.email.value, phone: f.phone.value, password: f.password.value, role: f.role.value } });
     toast('Đã tạo người dùng.');
     renderUsers();
   });
@@ -298,10 +299,11 @@ function editUser(u, tiers = []) {
   openForm(`Sửa: ${u.name}`, [
     field('Tên hiển thị', h('input', { name: 'name', required: true, maxlength: 60, value: u.name })),
     field('Email', h('input', { name: 'email', type: 'email', required: true, value: u.email })),
+    field('Số điện thoại', h('input', { name: 'phone', type: 'tel', maxlength: 20, value: u.phone || '', placeholder: '0912345678' })),
     field(self ? 'Vai trò (không thể tự đổi)' : 'Vai trò', roleSelect(u.role, self)),
     field(`Hạng thành viên (đã chi ${fmtVnd(u.tier?.spentVnd ?? 0)})`, tierSel),
   ], 'Lưu', async (f) => {
-    const body = { name: f.name.value, email: f.email.value, tierOverride: f.tier.value || null };
+    const body = { name: f.name.value, email: f.email.value, phone: f.phone.value, tierOverride: f.tier.value || null };
     if (!self) body.role = f.role.value;
     await api(`/api/admin/users/${u.id}`, { method: 'PATCH', json: body });
     if (self) me = { ...me, name: body.name, email: body.email };
@@ -1191,7 +1193,7 @@ async function renderFinance() {
           h('div', { class: 'order-top' }, h('span', { class: 'small muted' }, `Đơn #${b.id} · ${b.auctionId} · ${fmtDate(b.updatedAt)}`), statusBadge(b.status)),
           h('a', { class: 'order-title', href: `/item/${b.auctionId}`, target: '_blank' }, b.titleVi || b.title),
           h('div', { class: 'order-facts' },
-            h('div', {}, h('span', {}, 'Khách'), h('b', {}, `${b.user.name} (ID ${b.user.id})`), h('div', { class: 'small muted' }, b.user.email)),
+            h('div', {}, h('span', {}, 'Khách'), h('b', {}, `${b.user.name} (ID ${b.user.id})`), h('div', { class: 'small muted' }, b.user.email, b.user.phone ? [' · ☎ ', h('b', {}, b.user.phone)] : '')),
             h('div', {}, h('span', {}, 'Giá thắng'), h('b', {}, yen(b.finalPriceJpy)), h('div', { class: 'small muted' }, `× ${fmtNum(b.rateVnd, 4)} = ${fmtVnd(inv.goodsVnd)}`)),
             h('div', {}, h('span', {}, 'Ship nội địa'), h('b', {}, inv.shipPending ? 'chưa có' : fmtVnd(inv.shipVnd)), inv.shipFeeJpy !== null ? h('div', { class: 'small muted' }, yen(inv.shipFeeJpy)) : null),
             h('div', {}, h('span', {}, 'Phí + phụ phí'), h('b', {}, fmtVnd(inv.feeVnd + inv.extraFeeVnd))),

@@ -55,7 +55,7 @@ let cust;
 test('thêm / bỏ sản phẩm khỏi giỏ, không trùng, số lượng hiện trên /api/config', async () => {
   assert.equal((await client().get('/api/cart')).status, 401);
   cust = client();
-  await cust.post('/api/auth/register', { name: 'K', email: 'k@example.com', password: 'secret123', acceptTerms: true });
+  await cust.post('/api/auth/register', { name: 'K', email: 'k@example.com', password: 'secret123', phone: '0912345678', acceptTerms: true });
   assert.equal((await cust.post('/api/cart', { auctionId: 'abc' })).status, 400);
   let r = await cust.post('/api/cart', { auctionId: 'https://auctions.yahoo.co.jp/jp/auction/u1253589055' });
   assert.equal(r.status, 201);
@@ -81,6 +81,6 @@ test('gộp giỏ hàng lưu trên trình duyệt khi đăng nhập (bỏ mã l�
   assert.equal(r.data.count, 2);
   // Khách khác không thấy giỏ của người này
   const other = client();
-  await other.post('/api/auth/register', { name: 'O', email: 'o@example.com', password: 'secret123', acceptTerms: true });
+  await other.post('/api/auth/register', { name: 'O', email: 'o@example.com', password: 'secret123', phone: '0912345678', acceptTerms: true });
   assert.equal((await other.get('/api/cart')).data.items.length, 0);
 });

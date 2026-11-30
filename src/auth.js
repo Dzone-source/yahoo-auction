@@ -60,6 +60,19 @@ export function validateName(name) {
   return n;
 }
 
+/** Số điện thoại Việt Nam: 0xxxxxxxxx (10 số) hoặc +84… → chuẩn hóa về dạng 0xxxxxxxxx. */
+export function validatePhone(phone, { required = true } = {}) {
+  let p = String(phone ?? '').replace(/[\s.()-]/g, '');
+  if (!p) {
+    if (required) throw new HttpError(400, 'Vui lòng nhập số điện thoại (dùng để đối soát khi nhận hàng).');
+    return null;
+  }
+  if (p.startsWith('+84')) p = `0${p.slice(3)}`;
+  else if (p.startsWith('84') && p.length === 11) p = `0${p.slice(2)}`;
+  if (!/^0[35789]\d{8}$/.test(p) && !/^02\d{9}$/.test(p)) throw new HttpError(400, 'Số điện thoại không hợp lệ (vd: 0912345678).');
+  return p;
+}
+
 // ---- Người dùng -----------------------------------------------------------------
 
 const iso = (d) => (d ? new Date(d).toISOString() : null);
@@ -70,6 +83,7 @@ export function publicUser(u) {
     id: u.id,
     email: u.email,
     name: u.name,
+    phone: u.phone ?? null,
     role: u.role,
     status: u.status,
     balanceVnd: Number(u.balance_vnd ?? 0),
@@ -80,9 +94,10 @@ export function publicUser(u) {
   };
 }
 
-export async function createUser({ email, name, password, role = 'user', status = 'active' }) {
+export async function createUser({ email, name, password, role = 'user', status = 'active', phone, phoneRequired = false }) {
   const e = validateEmail(email);
   const n = validateName(name);
+  const ph = validatePhone(phone, { required: phoneRequired });
   const p = validatePassword(password);
   if (!['user', 'admin'].includes(role)) throw new HttpError(400, 'Vai trò không hợp lệ.');
   if (await one('SELECT id FROM users WHERE email = ?', [e])) {
@@ -92,8 +107,8 @@ export async function createUser({ email, name, password, role = 'user', status 
   let insertId;
   try {
     ({ insertId } = await query(
-      'INSERT INTO users (email, name, password_hash, role, status, created_at) VALUES (?, ?, ?, ?, ?, UTC_TIMESTAMP())',
-      [e, n, hash, role, status],
+      'INSERT INTO users (email, name, phone, password_hash, role, status, created_at) VALUES (?, ?, ?, ?, ?, ?, UTC_TIMESTAMP())',
+      [e, n, ph, hash, role, status],
     ));
   } catch (err) {
     if (err.code === 'ER_DUP_ENTRY') throw new HttpError(409, 'Email này đã được đăng ký.');
@@ -276,14 +291,14 @@ export function authRouter() {
   r.post('/register', limiter, async (req, res, next) => {
     try {
       if (!(await getSettings()).allowRegistration) throw new HttpError(403, 'Hiện không mở đăng ký tài khoản mới.');
-      const { name, email, password, acceptTerms: agreed } = req.body || {};
+      const { name, email, password, phone, acceptTerms: agreed } = req.body || {};
       const st = await getSettings();
       if (agreed !== true) {
         throw new HttpError(400, 'Vui lòng đọc và đồng ý Điều khoản sử dụng & Chính sách hoàn tiền để đăng ký.', 'terms_required');
       }
       // Bắt buộc xác minh email: tạo tài khoản "chưa xác minh", gửi email kích hoạt, chưa đăng nhập.
       if (st.emailVerifyRequired && smtpConfigured(st)) {
-        const user = await createUser({ name, email, password, status: 'unverified' });
+        const user = await createUser({ name, email, password, phone, phoneRequired: true, status: 'unverified' });
         await acceptTerms(user.id);
         let emailSent = true;
         try {
@@ -294,7 +309,7 @@ export function authRouter() {
         }
         return res.status(201).json({ needsVerification: true, email: user.email, emailSent });
       }
-      const created = await createUser({ name, email, password });
+      const created = await createUser({ name, email, password, phone, phoneRequired: true });
       await acceptTerms(created.id);
       const user = await one('SELECT * FROM users WHERE id = ?', [created.id]);
       await startSession(req, res, user.id);
@@ -352,8 +367,9 @@ export function authRouter() {
   r.post('/profile', requireUser, async (req, res, next) => {
     try {
       const name = validateName(req.body?.name);
-      await query('UPDATE users SET name = ? WHERE id = ?', [name, req.user.id]);
-      res.json({ user: publicUser({ ...req.user, name }) });
+      const phone = validatePhone(req.body?.phone);
+      await query('UPDATE users SET name = ?, phone = ? WHERE id = ?', [name, phone, req.user.id]);
+      res.json({ user: publicUser({ ...req.user, name, phone }) });
     } catch (err) {
       next(err);
     }

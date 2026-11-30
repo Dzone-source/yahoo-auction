@@ -136,7 +136,7 @@ export function publicBid(r, live = null) {
     journey: journeyOf(r),
     estimate: estimate(jpy, r.rate_vnd, r.fee_percent, r.fee_fixed_vnd, r.ship_fee_jpy),
     live,
-    user: r.user_email ? { id: r.user_id, email: r.user_email, name: r.user_name } : undefined,
+    user: r.user_email ? { id: r.user_id, email: r.user_email, name: r.user_name, phone: r.user_phone || null } : undefined,
     // Thông tin tự đặt giá: chỉ trả cho quản trị viên (truy vấn admin có kèm user_email).
     auto: r.user_email
       ? {
@@ -332,7 +332,7 @@ export function bidsRouter() {
     const code = orderCode(b.id);
     const qrSvg = await QRCode.toString(code, { type: 'svg', margin: 1, errorCorrectionLevel: 'M', color: { dark: '#000000', light: '#ffffff' } });
     res.json({
-      code, qrSvg, title: b.title, titleVi: b.title_vi, status: b.status, customer: { name: req.user.name, email: req.user.email },
+      code, qrSvg, title: b.title, titleVi: b.title_vi, status: b.status, customer: { name: req.user.name, email: req.user.email, phone: req.user.phone || null },
       journey: journeyOf(b), delivery: maskDelivery(deliveryOf(b), b),
     });
   }));
@@ -418,14 +418,14 @@ export function adminBidsRouter() {
       const codeId = parseOrderCode(q);
       const trackNo = q.replace(/[\s-]/g, '');
       where.push(`(b.auction_id LIKE ? OR b.title LIKE ? OR b.title_vi LIKE ? OR u.email LIKE ? OR u.name LIKE ?
-        OR b.jp_tracking = ? OR b.delivery_tracking = ?${codeId ? ' OR b.id = ?' : ''})`);
-      params.push(like, like, like, like, like, trackNo, q, ...(codeId ? [codeId] : []));
+        OR b.jp_tracking = ? OR b.delivery_tracking = ? OR u.phone = ?${codeId ? ' OR b.id = ?' : ''})`);
+      params.push(like, like, like, like, like, trackNo, q, trackNo.replace(/^\+84/, '0'), ...(codeId ? [codeId] : []));
     }
     const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
     const total = Number((await one(`SELECT COUNT(*) AS n FROM bid_requests b JOIN users u ON u.id = b.user_id ${whereSql}`, params)).n);
     const openFirst = ['open', 'pending', 'placed'].includes(status);
     const rows = await query(
-      `SELECT b.*, u.email AS user_email, u.name AS user_name FROM bid_requests b JOIN users u ON u.id = b.user_id
+      `SELECT b.*, u.email AS user_email, u.name AS user_name, u.phone AS user_phone FROM bid_requests b JOIN users u ON u.id = b.user_id
        ${whereSql} ORDER BY ${openFirst ? 'b.end_time ASC, b.id ASC' : 'b.updated_at DESC, b.id DESC'}
        LIMIT ${pageSize} OFFSET ${(page - 1) * pageSize}`,
       params,
@@ -487,7 +487,7 @@ export function adminBidsRouter() {
       if (next === 'forfeited' && bid.deposit_status === 'held') {
         await c.q("UPDATE bid_requests SET deposit_status = 'forfeited' WHERE id = ?", [id]);
       }
-      return c.one('SELECT b.*, u.email AS user_email, u.name AS user_name FROM bid_requests b JOIN users u ON u.id = b.user_id WHERE b.id = ?', [id]);
+      return c.one('SELECT b.*, u.email AS user_email, u.name AS user_name, u.phone AS user_phone FROM bid_requests b JOIN users u ON u.id = b.user_id WHERE b.id = ?', [id]);
     });
     if (next === 'won') await addEvent(id, 'won', 'Thắng đấu giá', `Giá thắng ${Number(result.final_price_jpy).toLocaleString('ja-JP')} ¥`);
     if (next === 'completed') await addEvent(id, 'paid', 'Đã thanh toán');

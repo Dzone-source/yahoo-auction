@@ -71,11 +71,12 @@ async function loginAdmin() {
 
 test('đăng ký, xem thông tin, đăng xuất, đăng nhập lại', async () => {
   const c = client();
-  let r = await c.post('/api/auth/register', { name: ' Nguyễn  Văn A ', email: 'A@Mail.com', password: 'secret123', acceptTerms: true });
+  let r = await c.post('/api/auth/register', { name: ' Nguyễn  Văn A ', email: 'A@Mail.com', password: 'secret123', phone: '0912345678', acceptTerms: true });
   assert.equal(r.status, 201);
   assert.equal(r.data.user.email, 'a@mail.com');
   assert.equal(r.data.user.name, 'Nguyễn Văn A');
   assert.equal(r.data.user.role, 'user');
+  assert.equal(r.data.user.phone, '0912345678');
   assert.ok(!('password_hash' in r.data.user));
   assert.match(r.setCookie[0], /HttpOnly/);
   assert.match(r.setCookie[0], /SameSite=Lax/);
@@ -97,10 +98,10 @@ test('đăng ký, xem thông tin, đăng xuất, đăng nhập lại', async () 
 
 test('đăng ký: kiểm tra dữ liệu và email trùng', async () => {
   const c = client();
-  assert.equal((await c.post('/api/auth/register', { name: 'B', email: 'not-an-email', password: 'secret123', acceptTerms: true })).status, 400);
-  assert.equal((await c.post('/api/auth/register', { name: 'B', email: 'b@mail.com', password: 'short', acceptTerms: true })).status, 400);
-  assert.equal((await c.post('/api/auth/register', { name: '', email: 'b@mail.com', password: 'secret123', acceptTerms: true })).status, 400);
-  assert.equal((await c.post('/api/auth/register', { name: 'B', email: 'a@mail.com', password: 'secret123', acceptTerms: true })).status, 409);
+  assert.equal((await c.post('/api/auth/register', { name: 'B', email: 'not-an-email', password: 'secret123', phone: '0912345678', acceptTerms: true })).status, 400);
+  assert.equal((await c.post('/api/auth/register', { name: 'B', email: 'b@mail.com', password: 'short', phone: '0912345678', acceptTerms: true })).status, 400);
+  assert.equal((await c.post('/api/auth/register', { name: '', email: 'b@mail.com', password: 'secret123', phone: '0912345678', acceptTerms: true })).status, 400);
+  assert.equal((await c.post('/api/auth/register', { name: 'B', email: 'a@mail.com', password: 'secret123', phone: '0912345678', acceptTerms: true })).status, 409);
 });
 
 test('chống CSRF: từ chối form thường và Origin lạ', async () => {
@@ -191,7 +192,7 @@ test('cài đặt: tắt đăng ký và bật yêu cầu đăng nhập', async (
   await a.put('/api/admin/settings', { allowRegistration: false, requireLogin: true });
   // Bộ nhớ đệm cài đặt được xóa ngay khi lưu.
   const anon = client();
-  assert.equal((await anon.post('/api/auth/register', { name: 'D', email: 'd@mail.com', password: 'secret123', acceptTerms: true })).status, 403);
+  assert.equal((await anon.post('/api/auth/register', { name: 'D', email: 'd@mail.com', password: 'secret123', phone: '0912345678', acceptTerms: true })).status, 403);
   const r = await anon.get('/api/search?q=abc');
   assert.equal(r.status, 401);
   assert.equal((await anon.get('/img?url=https%3A%2F%2Fauc-pctr.c.yimg.jp%2Fa.jpg')).status, 401);
@@ -223,7 +224,7 @@ test('trang /admin và /login được phục vụ', async () => {
 
 test('đăng ký bắt buộc đồng ý điều khoản; đọc điều khoản công khai', async () => {
   const c = client();
-  const r = await c.post('/api/auth/register', { name: 'T', email: 'terms@mail.com', password: 'secret123' });
+  const r = await c.post('/api/auth/register', { name: 'T', email: 'terms@mail.com', password: 'secret123', phone: '0912345678' });
   assert.equal(r.status, 400);
   assert.equal(r.data.code, 'terms_required');
   const t = await c.get('/api/terms');
@@ -232,4 +233,18 @@ test('đăng ký bắt buộc đồng ý điều khoản; đọc điều khoản
   assert.match(t.data.html, /Chính sách hoàn tiền|hoàn tiền/i);
   assert.ok(!t.data.html.includes('{{deposit}}'), 'biến đã được thay');
   assert.match(t.data.html, /200\.000 ₫/);
+});
+
+test('số điện thoại: bắt buộc khi đăng ký, chuẩn hóa +84, sửa ở trang tài khoản', async () => {
+  const c = client();
+  const base = { name: 'P', email: 'phone@mail.com', password: 'secret123', acceptTerms: true };
+  assert.equal((await c.post('/api/auth/register', base)).status, 400, 'thiếu số điện thoại');
+  assert.equal((await c.post('/api/auth/register', { ...base, phone: '12345' })).status, 400, 'số sai');
+  const r = await c.post('/api/auth/register', { ...base, phone: '+84 91 234 5678' });
+  assert.equal(r.status, 201);
+  assert.equal(r.data.user.phone, '0912345678');
+  assert.equal((await c.post('/api/auth/profile', { name: 'P', phone: '' })).status, 400);
+  const p = await c.post('/api/auth/profile', { name: 'P', phone: '0987.654.321' });
+  assert.equal(p.data.user.phone, '0987654321');
+  assert.equal((await c.get('/api/auth/me')).data.user.phone, '0987654321');
 });
