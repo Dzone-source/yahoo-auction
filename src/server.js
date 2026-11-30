@@ -1,4 +1,5 @@
 import { userTier, tierConfig } from './tiers.js';
+import { cartRouter, cartCount } from './cart.js';
 import { pushRouter } from './push.js';
 import { journeyRouter, journeyAdminRouter, startTrackingPoller } from './tracking.js';
 import { deliveryRouter, deliveryAdminRouter } from './delivery.js';
@@ -73,6 +74,7 @@ export function createApp() {
   app.use('/api/topups', topupsRouter());
   app.use('/api/notifications', notificationsRouter());
   app.use('/api/push', pushRouter());
+  app.use('/api/cart', cartRouter());
   app.use('/api/admin', emailAdminRouter());
   app.use('/api/admin', termsAdminRouter());
   app.use('/api/admin', deliveryAdminRouter());
@@ -103,7 +105,7 @@ export function createApp() {
         shipDestPref: s.shipDestPref,
         zaloPhone: s.zaloPhone,
         translateProviders: providerOrder().map((p) => p.name),
-        user: req.user ? { ...publicUser(req.user), tier } : null,
+        user: req.user ? { ...publicUser(req.user), tier, cartCount: await cartCount(req.user.id) } : null,
       });
     } catch (err) {
       next(err);
@@ -319,7 +321,7 @@ export function createApp() {
     res.setHeader('Cache-Control', 'no-cache');
     res.type('html').send(versionedHtml(name));
   };
-  app.get(['/', '/search', '/item/:id', '/login', '/register', '/account', '/orders', '/terms'], sendPage('index.html'));
+  app.get(['/', '/search', '/item/:id', '/login', '/register', '/account', '/orders', '/terms', '/cart'], sendPage('index.html'));
   app.get(['/admin', '/admin/*'], sendPage('admin.html'));
 
   app.use('/api', (_req, res) => res.status(404).json({ error: 'Không tìm thấy API.' }));

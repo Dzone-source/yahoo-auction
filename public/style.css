@@ -1122,3 +1122,23 @@ textarea.dl-input { resize: vertical; }
   /* PC không có thanh giá dưới cùng: giữ nút dịch và nút Zalo ở vị trí chuẩn */
   body.has-mobile-bar .fab-tr { bottom: calc(16px + env(safe-area-inset-bottom)); }
 }
+
+/* ---- Giỏ hàng ---- */
+.cart-btn { width: 100%; justify-content: center; gap: 8px; min-height: 42px; font-weight: 700; border: 1.5px solid var(--bid); color: var(--bid); background: var(--surface); }
+.cart-btn:hover { background: color-mix(in srgb, var(--bid) 8%, var(--surface)); }
+.cart-btn.in-cart { background: color-mix(in srgb, var(--ok) 12%, var(--surface)); border-color: var(--ok); color: var(--ok); }
+.cart-btn .cart-ico { font-size: 17px; }
+.cart-btn.compact { width: 44px; min-height: 44px; padding: 0; flex-shrink: 0; }
+.mobile-bar .cart-btn.compact { margin-left: auto; }
+.cart-pin {
+  position: absolute; top: 6px; right: 6px; z-index: 2; width: 34px; height: 34px; border-radius: 50%;
+  display: grid; place-items: center; border: 0; cursor: pointer; font-size: 16px;
+  background: rgba(255, 255, 255, .92); box-shadow: 0 2px 8px rgba(0, 0, 0, .18); transition: transform .1s;
+}
+.cart-pin:hover { transform: scale(1.08); }
+.cart-pin.in-cart { background: var(--ok); box-shadow: 0 0 0 2px #fff, 0 2px 8px rgba(0, 0, 0, .2); }
+.card-img { position: relative; }
+.cart-price { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px; margin: 4px 0 2px; }
+.cart-price .price { font-size: 18px; }
+.cart-item.ended { opacity: .7; }
+.hbtn.hb-cart .hb-icon { font-size: 18px; }

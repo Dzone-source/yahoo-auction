@@ -362,6 +362,14 @@ Kết quả của mỗi lần tự đặt giá:
 
 Mỗi lần chỉ đặt một đơn, đơn sắp kết thúc được đặt trước. Ảnh chụp được giữ 30 ngày.
 
+#### Giỏ hàng
+
+- Nút **🛒 Thêm vào giỏ hàng** ở trang sản phẩm (và nút 🛒 nhỏ trên ảnh mỗi sản phẩm ở trang tìm kiếm) để khách lưu
+  lại. Trang **Giỏ hàng** (`/cart`, nút 🛒 trên thanh nút thay cho nút hạng thành viên) hiện giá hiện tại trên Yahoo,
+  thời gian còn lại (sắp kết thúc xếp trước), nút Đặt giá / Xem / Xóa và xóa nhanh các sản phẩm đã kết thúc.
+- Khách chưa đăng nhập vẫn lưu được (trên trình duyệt); đăng nhập xong giỏ tự gộp vào tài khoản. Hạng thành viên vẫn
+  xem ở trang Tài khoản.
+
 #### Nút liên hệ Zalo
 
 Nút **Zalo** nổi ở góc phải mọi trang (và mục **Hỗ trợ** trong trang Tài khoản) mở `https://zalo.me/<số>`: điện thoại

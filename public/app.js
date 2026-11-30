@@ -234,6 +234,7 @@ function route() {
   if (pathname === '/register') return renderRegister(new URLSearchParams(search));
   if (pathname === '/account') return renderAccount();
   if (pathname === '/terms') return renderTerms();
+  if (pathname === '/cart') return renderCart();
   if (pathname === '/orders') return renderOrders();
   if (serverConfig.requireLogin && !currentUser) {
     return navigate(`/login?next=${encodeURIComponent(pathname + search)}`, { replace: true });
@@ -515,7 +516,8 @@ function productCard(it) {
   const left = timeLeftShort(it.endTime);
   const title = it.title;
   return h('a', { class: 'card', href: `/item/${it.id}`, 'data-link': true, title: it.title },
-    h('div', { class: 'card-img' }, it.image ? img(it.image) : null, h('div', { class: 'badges' }, cardBadges(it))),
+    h('div', { class: 'card-img' }, it.image ? img(it.image) : null, h('div', { class: 'badges' }, cardBadges(it)),
+      cartToggle({ id: it.id, title: it.title, images: it.image ? [{ thumb: it.image }] : [], price: it.price, endTime: it.endTime }, { icon: true })),
     h('div', { class: 'card-body' },
       h('div', { class: 'card-title' }, title),
       h('div', { class: 'card-price' },
@@ -789,6 +791,7 @@ async function renderItem(id) {
         h('div', {}, h('div', { class: 'k' }, 'Lượt theo dõi'), h('div', { class: 'v' }, fmtCount(item.watchCount || 0)))),
       timeBox,
       h('div', { class: 'bb-actions' },
+        cartToggle(item),
         bidBox,
         h('p', { class: 'bb-note' },
           h('a', { href: translatedPageLink(item.id), target: '_blank', rel: 'noopener' }, 'Trang gốc dịch bởi Google ↗')))),
@@ -807,6 +810,7 @@ async function renderItem(id) {
       h('div', { class: 'small muted' }, shipKnown(item.shipping) ? 'Giá + ship' : mainLabel, ' · ', makeCountdown()),
       h('span', { class: 'price', 'data-live': 'bar' }, yen(item.price + (shipKnown(item.shipping) ? item.shipping.feeJpy : 0))), ' ',
       h('span', { class: 'vnd', 'data-live': 'bar-vnd' }, vnd(item.price + (shipKnown(item.shipping) ? item.shipping.feeJpy : 0)))),
+    cartToggle(item, { compact: true }),
     !currentUser
       ? h('a', { class: 'btn btn-bid', href: `/register?next=${encodeURIComponent(location.pathname)}`, 'data-link': true }, 'Đăng ký')
       : serverConfig.bidsEnabled !== false && !closed
@@ -1731,6 +1735,145 @@ function renderError(message, id, status) {
       id ? h('a', { class: 'btn', href: `https://auctions.yahoo.co.jp/jp/auction/${encodeURIComponent(id)}`, target: '_blank', rel: 'noopener' }, 'Mở trên Yahoo ↗') : null)));
 }
 
+// ---- Giỏ hàng (lưu sản phẩm để xem lại / đặt giá sau) -------------------------------------------
+// Đã đăng nhập: lưu trên máy chủ. Chưa đăng nhập: lưu trên trình duyệt, đăng nhập xong tự gộp vào tài khoản.
+const cart = { ids: new Set(), ready: false, loading: null };
+const guestCart = () => store.get('guestCart', []);
+const cartCountNow = () => cart.ids.size;
+
+function loadCart() {
+  cart.loading = loadCartNow();
+  return cart.loading;
+}
+async function loadCartNow() {
+  if (currentUser) {
+    const local = guestCart();
+    if (local.length) {
+      try {
+        await api('/api/cart/merge', { method: 'POST', json: { ids: local.map((x) => x.id) } });
+        store.set('guestCart', []);
+      } catch {
+        /* thử lại lần sau */
+      }
+    }
+    try {
+      cart.ids = new Set((await api('/api/cart/ids')).ids);
+    } catch {
+      cart.ids = new Set();
+    }
+  } else {
+    cart.ids = new Set(guestCart().map((x) => x.id));
+  }
+  cart.ready = true;
+  paintCart();
+}
+
+function paintCart() {
+  renderUserMenu();
+  document.querySelectorAll('[data-cart-id]').forEach((el) => {
+    const on = cart.ids.has(el.dataset.cartId);
+    el.classList.toggle('in-cart', on);
+    el.setAttribute('aria-pressed', String(on));
+    const label = el.querySelector('.cart-label');
+    if (label) label.textContent = on ? 'Đã lưu vào giỏ' : 'Thêm vào giỏ hàng';
+    el.title = on ? 'Đã lưu trong giỏ hàng – bấm để bỏ ra' : 'Thêm vào giỏ hàng để xem lại sau';
+  });
+}
+
+async function toggleCart(item) {
+  const id = item.id;
+  const on = cart.ids.has(id);
+  try {
+    if (currentUser) {
+      if (on) await api(`/api/cart/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      else await api('/api/cart', { method: 'POST', json: { auctionId: id } });
+    } else {
+      const list = guestCart().filter((x) => x.id !== id);
+      if (!on) list.unshift({ id, title: item.title, image: item.images?.[0]?.thumb || item.images?.[0]?.url || null, price: item.price, endTime: item.endTime, addedAt: new Date().toISOString() });
+      store.set('guestCart', list.slice(0, 100));
+    }
+    if (on) cart.ids.delete(id);
+    else cart.ids.add(id);
+    paintCart();
+    toast(on ? 'Đã bỏ khỏi giỏ hàng.' : 'Đã thêm vào giỏ hàng 🛒');
+  } catch (ex) {
+    toast(ex.message, true);
+  }
+}
+
+// Nút thêm/bỏ giỏ hàng. icon: nút tròn nhỏ trên ảnh thẻ sản phẩm; compact: nút vuông trên thanh dưới (điện thoại).
+function cartToggle(item, { icon = false, compact = false } = {}) {
+  const cls = icon ? 'cart-pin' : compact ? 'btn cart-btn compact' : 'btn cart-btn';
+  const el = h('button', { type: 'button', class: cls, 'data-cart-id': item.id, onclick: (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    toggleCart(item);
+  } }, h('span', { class: 'cart-ico', 'aria-hidden': 'true' }, '🛒'), icon || compact ? null : h('span', { class: 'cart-label' }, 'Thêm vào giỏ hàng'));
+  el.setAttribute('aria-label', 'Thêm vào giỏ hàng');
+  const on = cart.ids.has(item.id);
+  el.classList.toggle('in-cart', on);
+  if (!icon && !compact) el.querySelector('.cart-label').textContent = on ? 'Đã lưu vào giỏ' : 'Thêm vào giỏ hàng';
+  return el;
+}
+
+function cartButton() {
+  return withBadge(hbtn({ icon: '🛒', label: 'Giỏ hàng', href: '/cart', title: 'Giỏ hàng – sản phẩm đã lưu', cls: 'hb-cart' }), cartCountNow());
+}
+
+async function renderCart() {
+  document.title = 'Giỏ hàng – Đấu Giá Nhật';
+  renderCatnav(null);
+  setChildren(app, h('div', { class: 'orders' }, h('div', { class: 'skeleton', style: 'height:200px' })));
+  await cart.loading?.catch(() => {}); // chờ gộp giỏ của khách (sau khi đăng nhập) xong
+  let items;
+  if (currentUser) {
+    try {
+      items = (await api('/api/cart')).items;
+    } catch (ex) {
+      return renderError(ex.message);
+    }
+    cart.ids = new Set(items.map((x) => x.auctionId));
+    renderUserMenu();
+  } else {
+    items = guestCart().map((x) => ({ auctionId: x.id, title: x.title, image: x.image, price: x.price, endTime: x.endTime, ended: x.endTime && new Date(x.endTime).getTime() <= Date.now() }));
+  }
+  const remove = async (it, card) => {
+    await toggleCart({ id: it.auctionId });
+    card.remove();
+    if (!document.querySelector('.cart-item')) renderCart();
+  };
+  const cards = items.map((it) => {
+    const left = it.endTime ? timeLeftShort(it.endTime) : null;
+    const card = h('article', { class: `order-card cart-item${it.ended ? ' ended' : ''}` },
+      h('a', { class: 'order-img', href: `/item/${it.auctionId}`, 'data-link': true }, it.image ? img(it.image) : null),
+      h('div', { class: 'order-body' },
+        h('div', { class: 'order-top' },
+          h('span', { class: 'small muted' }, it.auctionId),
+          it.ended ? h('span', { class: 'badge badge-closed' }, 'Đã kết thúc') : left ? h('span', { class: `badge${left.soon ? ' badge-lost' : ''}` }, `⏱ ${left.text}`) : null),
+        h('a', { class: 'order-title', href: `/item/${it.auctionId}`, 'data-link': true, title: it.title }, it.title),
+        h('div', { class: 'cart-price' },
+          h('span', { class: 'price' }, yen(it.price)), ' ', h('span', { class: 'vnd' }, vnd(it.price)),
+          it.bids !== null && it.bids !== undefined ? h('span', { class: 'small muted' }, ` · ${it.bids} lượt`) : null),
+        h('div', { class: 'order-actions' },
+          it.ended ? null : h('a', { class: 'btn btn-sm btn-bid', href: `/item/${it.auctionId}#bid-box`, 'data-link': true }, 'Đặt giá'),
+          h('a', { class: 'btn btn-sm', href: `/item/${it.auctionId}`, 'data-link': true }, 'Xem'),
+          h('button', { class: 'btn btn-sm', type: 'button', onclick: () => remove(it, card) }, 'Xóa'))));
+    return card;
+  });
+  const endedCount = items.filter((x) => x.ended).length;
+  setChildren(app, h('div', { class: 'orders' },
+    h('div', { class: 'orders-head' }, h('h1', {}, `🛒 Giỏ hàng (${items.length})`),
+      endedCount ? h('button', { class: 'btn btn-sm', type: 'button', onclick: async () => {
+        for (const it of items.filter((x) => x.ended)) await toggleCart({ id: it.auctionId });
+        renderCart();
+      } }, `Xóa ${endedCount} sản phẩm đã kết thúc`) : null),
+    currentUser ? h('p', { class: 'muted small' }, 'Giá được cập nhật từ Yahoo mỗi phút. Sắp kết thúc xếp trước.')
+      : h('p', { class: 'notice small' }, 'Giỏ hàng đang lưu trên trình duyệt này. ', h('a', { href: '/login?next=%2Fcart', 'data-link': true }, 'Đăng nhập'), ' để lưu vào tài khoản và đặt giá.'),
+    cards.length ? h('div', { class: 'order-list' }, cards)
+      : h('div', { class: 'error-box' }, h('h2', {}, 'Giỏ hàng trống'), h('p', { class: 'muted' }, 'Bấm "🛒 Thêm vào giỏ hàng" ở trang sản phẩm để lưu lại xem sau.'),
+          h('a', { class: 'btn btn-primary', href: '/', 'data-link': true }, 'Xem sản phẩm'))));
+}
+
 // ---- Nút liên hệ Zalo (nổi, mọi trang) ---------------------------------------------------------
 const zaloUrl = (phone) => `https://zalo.me/${String(phone).replace(/^\+?84/, '0')}`;
 const ZALO_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 3C6.5 3 2 6.6 2 11.1c0 2.5 1.4 4.8 3.7 6.3-.2 1-.8 2.4-1.9 3.4 1.9 0 3.7-.8 5-1.8.98.25 2.07.36 3.2.36 5.5 0 10-3.6 10-8.1S17.5 3 12 3z"/></svg>';
@@ -1754,6 +1897,7 @@ async function loadConfig() {
   }
   renderRateBadge();
   renderZalo();
+  loadCart();
   startNotificationPolling();
   syncPush();
 }
@@ -2091,13 +2235,14 @@ function renderUserMenu() {
       hbtn({ icon: '💰', label: fmtShort(currentUser.balanceVnd), href: '/account#wallet', title: `Số dư ví: ${fmtVnd(currentUser.balanceVnd)} – bấm để nạp tiền`, cls: 'hb-wallet' }),
       withBadge(hbtn({ icon: '📦', label: 'Đơn', href: '/orders', title: 'Đơn đấu giá của tôi' }), unreadCount),
       currentUser.role === 'admin' ? hbtn({ icon: '🛠', label: 'Quản trị', href: '/admin', link: false }) : null,
-      currentUser.tier ? tierButton(currentUser.tier) : null,
+      cartButton(),
       hbtn({ icon: '👤', label: 'Tài khoản', href: '/account', title: `${currentUser.name} (${currentUser.email})` }),
       hbtn({ icon: '⎋', label: 'Thoát', onclick: logout, title: 'Đăng xuất', cls: 'hb-logout' }));
   } else {
     setChildren(bar,
       hbtn({ icon: '👤', label: 'Đăng nhập', href: loginHref, cls: 'hb-primary' }),
-      serverConfig.allowRegistration ? hbtn({ icon: '✚', label: 'Đăng ký', href: registerHref }) : null);
+      serverConfig.allowRegistration ? hbtn({ icon: '✚', label: 'Đăng ký', href: registerHref }) : null,
+      cartButton());
   }
 }
 
@@ -2110,6 +2255,7 @@ async function logout() {
   currentUser = null;
   unreadCount = 0;
   clearInterval(pollTimer);
+  cart.ids = new Set(guestCart().map((x) => x.id));
   navigate('/');
 }
 

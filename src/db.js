@@ -214,6 +214,18 @@ const SCHEMA = [
      UNIQUE KEY uq_push_endpoint (endpoint_hash),
      KEY idx_push_user (user_id)
    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+  `CREATE TABLE IF NOT EXISTS cart_items (
+     id         INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+     user_id    INT UNSIGNED NOT NULL,
+     auction_id VARCHAR(20) NOT NULL,
+     title      VARCHAR(500) NOT NULL,
+     image_url  VARCHAR(1000) NULL,
+     price_jpy  INT UNSIGNED NOT NULL DEFAULT 0,
+     end_time   DATETIME NULL,
+     created_at DATETIME NOT NULL,
+     UNIQUE KEY uq_cart_user_item (user_id, auction_id),
+     KEY idx_cart_user (user_id)
+   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
   `CREATE TABLE IF NOT EXISTS notifications (
      id         INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
      user_id    INT UNSIGNED NOT NULL,
