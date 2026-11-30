@@ -1,4 +1,5 @@
 import { userTier, tierConfig } from './tiers.js';
+import { pushRouter } from './push.js';
 import { journeyRouter, journeyAdminRouter, startTrackingPoller } from './tracking.js';
 import { deliveryRouter, deliveryAdminRouter } from './delivery.js';
 import { termsRouter, termsAdminRouter, currentTermsVersion } from './terms.js';
@@ -15,7 +16,7 @@ import { initDb, getSettings, query } from './db.js';
 import { authRouter, loadUser, csrfGuard, ensureAdminFromEnv, publicUser, HttpError, verifyEmailHandler } from './auth.js';
 import { emailAdminRouter } from './mailer.js';
 import { adminRouter } from './admin.js';
-import { getItemCached, getShippingCached } from './items.js';
+import { getItemCached, getShippingCached, liveInfo, PRICE_SYNC_MS } from './items.js';
 import { bidsRouter, adminBidsRouter } from './bids.js';
 import { autoBidAdminRouter, startAutoBidWorker } from './autobid.js';
 import { topupsRouter, adminTopupsRouter } from './topups.js';
@@ -24,7 +25,7 @@ import { notificationsRouter, startOutbidMonitor } from './notify.js';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
 
-const searchCache = new TTLCache({ ttlMs: 2 * 60 * 1000, max: 300 });
+const searchCache = new TTLCache({ ttlMs: PRICE_SYNC_MS, max: 300 });
 
 const IMAGE_HOSTS = /(^|\.)(yimg\.jp|yahoo\.co\.jp|yahoo\.net)$/i;
 const MAX_TRANSLATE_CHARS = 30000;
@@ -71,6 +72,7 @@ export function createApp() {
   app.use('/api/admin', autoBidAdminRouter());
   app.use('/api/topups', topupsRouter());
   app.use('/api/notifications', notificationsRouter());
+  app.use('/api/push', pushRouter());
   app.use('/api/admin', emailAdminRouter());
   app.use('/api/admin', termsAdminRouter());
   app.use('/api/admin', deliveryAdminRouter());
@@ -182,6 +184,20 @@ export function createApp() {
         result.translation = { provider: tr.provider, error: tr.error };
       }
       res.json(result);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // Giá hiện tại (trang sản phẩm tự gọi mỗi phút để đồng bộ giá, lượt đấu, giờ kết thúc).
+  app.get('/api/item/:id/live', async (req, res, next) => {
+    try {
+      const id = yahoo.parseAuctionId(req.params.id);
+      if (!id) return res.status(400).json({ error: 'Mã sản phẩm không hợp lệ.' });
+      const live = (await liveInfo([id])).get(id);
+      if (!live) return res.status(404).json({ error: 'Không đọc được giá hiện tại.' });
+      res.set('Cache-Control', 'no-store');
+      res.json({ ...live, syncMs: PRICE_SYNC_MS });
     } catch (err) {
       next(err);
     }

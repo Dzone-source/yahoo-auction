@@ -1,10 +1,11 @@
 // Thông báo cho khách (hiện popup trên website) và bộ theo dõi "bị vượt giá":
 // định kỳ so giá hiện tại trên Yahoo với giá tối đa của các đơn đang xử lý; giá vượt -> báo khách một lần
 // (báo lại nếu khách nâng giá rồi lại bị vượt).
+import { sendPush } from './push.js';
 import express from 'express';
 import { query, one } from './db.js';
 import { HttpError, requireUser } from './auth.js';
-import { liveInfo } from './items.js';
+import { liveInfo, PRICE_SYNC_MS } from './items.js';
 
 const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 const iso = (d) => (d ? new Date(d).toISOString() : null);
@@ -15,6 +16,8 @@ export async function createNotification(userId, { type, bidId = null, title, me
     'INSERT INTO notifications (user_id, type, bid_id, title, message, link, created_at) VALUES (?, ?, ?, ?, ?, ?, UTC_TIMESTAMP())',
     [userId, type, bidId, String(title).slice(0, 200), String(message).slice(0, 1000), link],
   );
+  // Đẩy thông báo tới trình duyệt của khách (kể cả khi không mở website).
+  await sendPush(userId, { title, body: message, url: link || '/orders', tag: `n-${r.insertId}` });
   return r.insertId;
 }
 
@@ -61,7 +64,7 @@ export async function checkOutbids({ fresh = false } = {}) {
 
 let monitorTimer = null;
 let running = false;
-export function startOutbidMonitor({ intervalMs = Number(process.env.OUTBID_CHECK_MS) || 3 * 60 * 1000 } = {}) {
+export function startOutbidMonitor({ intervalMs = Number(process.env.OUTBID_CHECK_MS) || PRICE_SYNC_MS } = {}) {
   const run = async () => {
     if (running) return;
     running = true;

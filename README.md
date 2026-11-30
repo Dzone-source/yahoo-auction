@@ -362,6 +362,17 @@ Kết quả của mỗi lần tự đặt giá:
 
 Mỗi lần chỉ đặt một đơn, đơn sắp kết thúc được đặt trước. Ảnh chụp được giữ 30 ngày.
 
+#### Thông báo trên trình duyệt (Web Push) và đồng bộ giá
+
+- Mỗi thông báo mới (bị vượt giá, thắng đấu giá, hàng tới kho Nhật/Việt Nam, cập nhật giao hàng…) được **đẩy tới
+  trình duyệt** của khách, hiện cả khi khách không mở website. Khách bật bằng thẻ "🔔 Bật thông báo" hoặc ở **Tài
+  khoản → Thông báo trên trình duyệt** (có nút gửi thử / tắt). Cần chạy HTTPS (có tên miền + Caddy).
+- iPhone/iPad (iOS 16.4+): khách phải **Thêm vào MH chính** rồi mở web từ biểu tượng đó mới bật được thông báo.
+- Khóa VAPID tự sinh lần đầu và lưu trong cơ sở dữ liệu (khóa bí mật được mã hóa bằng `SECRET_KEY`); đừng xóa/đổi
+  `SECRET_KEY` nếu không khách phải bật thông báo lại.
+- **Đồng bộ giá với Yahoo mỗi 1 phút**: giá trên trang sản phẩm tự cập nhật (cả lượt đấu, giờ kết thúc khi Yahoo tự gia
+  hạn), kết quả tìm kiếm và kiểm tra "bị vượt giá" cũng 1 phút/lần. Đổi bằng `PRICE_SYNC_MS` (mili giây, tối thiểu 15000).
+
 #### Hành trình đơn hàng (theo dõi vận chuyển)
 
 - Trang **Đơn đấu giá → 🧭 Hành trình**: khách xem từng bước: Thắng đấu giá → Đã thanh toán → Người bán gửi hàng tới

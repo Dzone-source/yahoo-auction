@@ -200,6 +200,19 @@ const SCHEMA = [
      created_at DATETIME NOT NULL,
      KEY idx_events_bid (bid_id)
    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+  `CREATE TABLE IF NOT EXISTS push_subscriptions (
+     id            INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+     user_id       INT UNSIGNED NOT NULL,
+     endpoint_hash CHAR(64) NOT NULL,
+     endpoint      VARCHAR(1000) NOT NULL,
+     p256dh        VARCHAR(200) NOT NULL,
+     auth          VARCHAR(100) NOT NULL,
+     user_agent    VARCHAR(255) NULL,
+     created_at    DATETIME NOT NULL,
+     last_ok_at    DATETIME NULL,
+     UNIQUE KEY uq_push_endpoint (endpoint_hash),
+     KEY idx_push_user (user_id)
+   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
   `CREATE TABLE IF NOT EXISTS notifications (
      id         INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
      user_id    INT UNSIGNED NOT NULL,

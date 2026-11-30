@@ -113,6 +113,17 @@ test('dịch lỗi -> vẫn trả dữ liệu gốc kèm thông báo lỗi', asy
   }
 });
 
+test('GET /api/item/:id/live trả giá hiện tại để trang tự đồng bộ mỗi phút', async () => {
+  const r = await realFetch(`${base}/api/item/u1253589055/live`);
+  assert.equal(r.status, 200);
+  assert.equal(r.headers.get('cache-control'), 'no-store');
+  const d = await r.json();
+  assert.equal(typeof d.price, 'number');
+  assert.equal(typeof d.bids, 'number');
+  assert.equal(d.syncMs, 60000);
+  assert.equal((await realFetch(`${base}/api/item/abc/live`)).status, 400);
+});
+
 test('GET /api/item với mã không tồn tại -> 404', async () => {
   const r = await realFetch(`${base}/api/item/x9999999999`);
   assert.equal(r.status, 404);

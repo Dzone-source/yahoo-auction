@@ -222,6 +222,7 @@ form.addEventListener('submit', async (e) => {
 let ticker = null;
 function route() {
   clearInterval(ticker);
+  clearInterval(liveTimer);
   closeLightbox();
   document.body.classList.remove('has-mobile-bar');
   const { pathname, search } = location;
@@ -529,6 +530,47 @@ function productCard(it) {
         left ? h('span', { class: left.soon ? 'soon' : null }, left.ended ? 'Đã kết thúc' : `⏱ ${left.text}`) : null)));
 }
 
+// ---- Đồng bộ giá trên trang sản phẩm (mỗi phút) ------------------------------------
+let liveTimer = null;
+function startLiveSync(item, bidBox) {
+  clearInterval(liveTimer);
+  const ship = shipKnown(item.shipping) ? item.shipping.feeJpy : 0;
+  const set = (key, text) => document.querySelectorAll(`[data-live="${key}"]`).forEach((el) => {
+    if (el.textContent === String(text)) return;
+    el.textContent = text;
+    el.classList.remove('live-flash');
+    void el.offsetWidth; // chạy lại hiệu ứng
+    el.classList.add('live-flash');
+  });
+  const tick = async () => {
+    if (document.hidden || !document.body.contains(bidBox)) return;
+    let live;
+    try {
+      live = await api(`/api/item/${encodeURIComponent(item.id)}/live`);
+    } catch {
+      return;
+    }
+    const priceChanged = live.price !== item.price || live.bids !== item.bids;
+    item.endTime = live.endTime || item.endTime; // Yahoo tự gia hạn -> đồng hồ cập nhật theo
+    if (live.status && live.status !== 'open') item.status = live.status;
+    if (!priceChanged) return;
+    item.price = live.price;
+    item.bids = live.bids;
+    set('price', yen(live.price));
+    set('price-vnd', vnd(live.price));
+    set('total', yen(live.price + ship));
+    set('total-vnd', vnd(live.price + ship));
+    set('bar', yen(live.price + ship));
+    set('bar-vnd', vnd(live.price + ship));
+    set('bids', live.bids);
+    // Cập nhật khung đặt giá (giá tối thiểu mới) nếu khách không đang nhập giá.
+    const typing = bidBox.contains(document.activeElement) || [...bidBox.querySelectorAll('input')].some((i) => i.value);
+    if (!typing) renderBidBox(bidBox, item);
+    else toast(`Giá trên Yahoo vừa đổi: ${yen(live.price)} (${live.bids} lượt). Giá tối thiểu mới: ${yen(minNextBid(item))}.`);
+  };
+  liveTimer = setInterval(tick, 60 * 1000);
+}
+
 // ---- Chi tiết sản phẩm -------------------------------------------------------
 let itemSeq = 0;
 async function renderItem(id) {
@@ -719,8 +761,8 @@ async function renderItem(id) {
         h('div', { class: 'bb-row' },
           h('span', { class: 'bb-label' }, mainLabel),
           h('div', { class: 'bb-value' },
-            h('div', { class: 'price' }, yen(item.price)),
-            h('div', { class: 'vnd' }, vnd(item.price)),
+            h('div', { class: 'price', 'data-live': 'price' }, yen(item.price)),
+            h('div', { class: 'vnd', 'data-live': 'price-vnd' }, vnd(item.price)),
             item.priceTaxIn && item.priceTaxIn !== item.price ? h('div', { class: 'tax' }, `Gồm thuế: ${yen(item.priceTaxIn)}`) : null)),
         hasBuyNow
           ? h('div', { class: 'bb-row' },
@@ -737,13 +779,13 @@ async function renderItem(id) {
           ? h('div', { class: 'bb-row total-row' },
               h('span', { class: 'bb-label' }, 'Giá + ship'),
               h('div', { class: 'bb-value' },
-                h('div', { class: 'price sm' }, yen(item.price + item.shipping.feeJpy)),
-                h('div', { class: 'vnd' }, vnd(item.price + item.shipping.feeJpy))))
+                h('div', { class: 'price sm', 'data-live': 'total' }, yen(item.price + item.shipping.feeJpy)),
+                h('div', { class: 'vnd', 'data-live': 'total-vnd' }, vnd(item.price + item.shipping.feeJpy))))
           : null),
       h('div', { class: 'bb-stats' },
         isBuyNowOnly
           ? h('div', {}, h('div', { class: 'k' }, 'Số lượng'), h('div', { class: 'v' }, item.quantity))
-          : h('div', {}, h('div', { class: 'k' }, 'Lượt đấu giá'), h('div', { class: 'v' }, item.bids, h('small', {}, ` (${item.bidders} người)`))),
+          : h('div', {}, h('div', { class: 'k' }, 'Lượt đấu giá'), h('div', { class: 'v' }, h('span', { 'data-live': 'bids' }, item.bids), h('small', {}, ` (${item.bidders} người)`))),
         h('div', {}, h('div', { class: 'k' }, 'Lượt theo dõi'), h('div', { class: 'v' }, fmtCount(item.watchCount || 0)))),
       timeBox,
       h('div', { class: 'bb-actions' },
@@ -763,8 +805,8 @@ async function renderItem(id) {
   const mobileBar = h('div', { class: 'mobile-bar' },
     h('div', { class: 'mb-price' },
       h('div', { class: 'small muted' }, shipKnown(item.shipping) ? 'Giá + ship' : mainLabel, ' · ', makeCountdown()),
-      h('span', { class: 'price' }, yen(item.price + (shipKnown(item.shipping) ? item.shipping.feeJpy : 0))), ' ',
-      h('span', { class: 'vnd' }, vnd(item.price + (shipKnown(item.shipping) ? item.shipping.feeJpy : 0)))),
+      h('span', { class: 'price', 'data-live': 'bar' }, yen(item.price + (shipKnown(item.shipping) ? item.shipping.feeJpy : 0))), ' ',
+      h('span', { class: 'vnd', 'data-live': 'bar-vnd' }, vnd(item.price + (shipKnown(item.shipping) ? item.shipping.feeJpy : 0)))),
     !currentUser
       ? h('a', { class: 'btn btn-bid', href: `/register?next=${encodeURIComponent(location.pathname)}`, 'data-link': true }, 'Đăng ký')
       : serverConfig.bidsEnabled !== false && !closed
@@ -772,6 +814,7 @@ async function renderItem(id) {
         : h('a', { class: 'btn btn-bid', href: item.url, target: '_blank', rel: 'noopener' }, 'Xem trên Yahoo'));
   document.body.classList.add('has-mobile-bar');
 
+  if (!closed) startLiveSync(item, bidBox);
   setChildren(app,
     crumbs,
     h('div', { class: 'item-layout' }, gallery(item.images, allImages), buybox),
@@ -1634,6 +1677,7 @@ async function loadConfig() {
   }
   renderRateBadge();
   startNotificationPolling();
+  syncPush();
 }
 
 // ---- Tài khoản: menu, đăng nhập, đăng ký, trang cá nhân ---------------------------
@@ -1720,7 +1764,7 @@ async function pollNotifications() {
     shownNotices.add(n.id);
     noticeQueue.push(n);
     // Thông báo của trình duyệt khi người dùng đang ở tab khác (nếu đã cho phép).
-    if (document.hidden && 'Notification' in window && Notification.permission === 'granted') {
+    if (!pushActive && document.hidden && 'Notification' in window && Notification.permission === 'granted') {
       try {
         const native = new Notification(n.title, { body: n.message, tag: `dgn-${n.id}` });
         native.onclick = () => { window.focus(); native.close(); };
@@ -1769,9 +1813,161 @@ function startNotificationPolling() {
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) pollNotifications(); });
 
-// Xin quyền thông báo của trình duyệt (gọi sau khi khách đặt giá thành công).
+// ---- Thông báo đẩy trên trình duyệt (Web Push) -------------------------------------------------
+// Hiện thông báo của trình duyệt mỗi khi có thông báo mới, kể cả khi không mở website.
+let pushActive = false;
+const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const isIos = () => /iPhone|iPad|iPod/.test(navigator.userAgent);
+const isStandalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+let swReg = null;
+
+async function registerSw() {
+  if (!('serviceWorker' in navigator)) return null;
+  try {
+    swReg = await navigator.serviceWorker.register('/sw.js');
+    navigator.serviceWorker.addEventListener('message', (e) => {
+      if (e.data?.type === 'push') pollNotifications(); // tab đang mở: cập nhật ngay
+    });
+    return swReg;
+  } catch {
+    return null;
+  }
+}
+
+function b64ToBytes(b64) {
+  const s = atob(b64.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (b64.length % 4)) % 4));
+  return Uint8Array.from(s, (c) => c.charCodeAt(0));
+}
+
+async function pushState() {
+  if (!pushSupported()) return { supported: false, permission: 'unsupported', subscribed: false };
+  const reg = swReg || (await navigator.serviceWorker.getRegistration());
+  const sub = reg ? await reg.pushManager.getSubscription() : null;
+  return { supported: true, permission: Notification.permission, subscribed: !!sub && Notification.permission === 'granted', sub };
+}
+
+/** Bật thông báo: xin quyền (cần người dùng bấm), đăng ký với trình duyệt, gửi lên máy chủ. */
+async function enablePush({ test = true } = {}) {
+  if (!pushSupported()) {
+    throw new Error(isIos() && !isStandalone()
+      ? 'Trên iPhone/iPad: bấm nút Chia sẻ → "Thêm vào MH chính", mở website từ biểu tượng đó rồi bật thông báo.'
+      : 'Trình duyệt này không hỗ trợ thông báo đẩy.');
+  }
+  const perm = await Notification.requestPermission();
+  if (perm !== 'granted') throw new Error('Bạn đã chặn thông báo. Hãy cho phép thông báo cho website trong cài đặt trình duyệt (biểu tượng ổ khóa cạnh địa chỉ web).');
+  const reg = swReg || (await registerSw()) || (await navigator.serviceWorker.ready);
+  const { publicKey } = await api('/api/push/key');
+  let sub = await reg.pushManager.getSubscription();
+  if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(publicKey) });
+  await api('/api/push/subscribe', { method: 'POST', json: { subscription: sub.toJSON() } });
+  pushActive = true;
+  if (test) await api('/api/push/test', { method: 'POST', json: {} }).catch(() => {});
+  return true;
+}
+
+async function disablePush() {
+  const st = await pushState();
+  if (st.sub) {
+    await api('/api/push/unsubscribe', { method: 'POST', json: { endpoint: st.sub.endpoint } }).catch(() => {});
+    await st.sub.unsubscribe().catch(() => {});
+  }
+  pushActive = false;
+}
+
+// Đã cho phép từ trước -> tự đăng ký lại (đổi máy chủ, đăng nhập tài khoản khác…).
+async function syncPush() {
+  if (!currentUser || !pushSupported()) return;
+  await registerSw();
+  if (Notification.permission === 'granted') {
+    try {
+      await enablePush({ test: false });
+    } catch {
+      /* bỏ qua */
+    }
+  } else {
+    maybeShowPushPrompt();
+  }
+}
+
+// Thẻ nhắc bật thông báo (không tự bật hộp xin quyền: trình duyệt chỉ cho xin khi người dùng bấm).
+function maybeShowPushPrompt(force = false) {
+  if (!currentUser || document.querySelector('.push-prompt')) return;
+  const iosNeedsInstall = isIos() && !isStandalone();
+  if (!iosNeedsInstall && (!pushSupported() || Notification.permission !== 'default')) return;
+  if (!force && Date.now() < Number(store.get('pushPromptUntil', 0))) return;
+  const card = h('div', { class: 'push-prompt', role: 'dialog', 'aria-label': 'Bật thông báo' },
+    h('div', { class: 'pp-icon', 'aria-hidden': 'true' }, '🔔'),
+    h('div', { class: 'pp-text' },
+      h('b', {}, 'Bật thông báo trên trình duyệt'),
+      h('span', {}, iosNeedsInstall
+        ? 'Trên iPhone: bấm Chia sẻ → "Thêm vào MH chính", mở web từ biểu tượng đó rồi bật thông báo.'
+        : 'Biết ngay khi bị vượt giá, thắng đấu giá, hàng tới kho… kể cả khi không mở website.')),
+    h('div', { class: 'pp-actions' },
+      iosNeedsInstall ? null : h('button', { class: 'btn btn-bid btn-sm', type: 'button', onclick: async () => {
+        try {
+          await enablePush();
+          card.remove();
+          toast('Đã bật thông báo. Bạn vừa nhận một thông báo thử.');
+        } catch (ex) {
+          card.remove();
+          toast(ex.message, true);
+        }
+      } }, 'Bật'),
+      h('button', { class: 'btn btn-sm', type: 'button', onclick: () => {
+        store.set('pushPromptUntil', Date.now() + 7 * 86400e3);
+        card.remove();
+      } }, 'Để sau')));
+  document.body.append(card);
+}
+
+// Sau khi khách đặt giá thành công: nhắc bật thông báo (để biết khi bị vượt giá).
 function askNotificationPermission() {
-  if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission().catch(() => {});
+  maybeShowPushPrompt(true);
+}
+
+// Ô cài đặt thông báo trong trang Tài khoản.
+function pushPanel() {
+  const status = h('p', { class: 'small' }, 'Đang kiểm tra…');
+  const actions = h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' });
+  const paint = async () => {
+    const st = await pushState();
+    if (!st.supported) {
+      setChildren(status, isIos() && !isStandalone()
+        ? 'Trên iPhone/iPad: bấm nút Chia sẻ → "Thêm vào MH chính", mở website từ biểu tượng trên màn hình chính, rồi bật thông báo tại đây.'
+        : 'Trình duyệt này không hỗ trợ thông báo đẩy. Hãy dùng Chrome, Edge, Firefox hoặc Safari mới.');
+      setChildren(actions);
+      return;
+    }
+    if (st.permission === 'denied') {
+      setChildren(status, '⛔ Bạn đã chặn thông báo. Mở cài đặt trang (biểu tượng ổ khóa cạnh địa chỉ web) → Thông báo → Cho phép, rồi tải lại trang.');
+      setChildren(actions);
+      return;
+    }
+    setChildren(status, st.subscribed
+      ? '✅ Đang bật trên trình duyệt này: bạn sẽ nhận thông báo khi bị vượt giá, thắng đấu giá, hàng tới kho, đơn được cập nhật… kể cả khi không mở website.'
+      : '🔕 Đang tắt trên trình duyệt này.');
+    setChildren(actions, st.subscribed
+      ? [h('button', { class: 'btn btn-sm', type: 'button', onclick: async () => {
+          try {
+            await api('/api/push/test', { method: 'POST', json: {} });
+            toast('Đã gửi thông báo thử.');
+          } catch (ex) {
+            toast(ex.message, true);
+          }
+        } }, 'Gửi thử'),
+        h('button', { class: 'btn btn-sm', type: 'button', onclick: async () => { await disablePush(); paint(); toast('Đã tắt thông báo trên trình duyệt này.'); } }, 'Tắt')]
+      : h('button', { class: 'btn btn-bid btn-sm', type: 'button', onclick: async () => {
+          try {
+            await enablePush();
+            toast('Đã bật thông báo. Bạn vừa nhận một thông báo thử.');
+          } catch (ex) {
+            toast(ex.message, true);
+          }
+          paint();
+        } }, '🔔 Bật thông báo'));
+  };
+  paint();
+  return h('section', { class: 'panel', id: 'push' }, h('h2', {}, 'Thông báo trên trình duyệt'), status, actions);
 }
 
 function tierButton(t) {
@@ -2087,6 +2283,7 @@ function renderAccount() {
       `Vai trò: ${currentUser.role === 'admin' ? 'Quản trị viên' : 'Thành viên'} · Tham gia: ${new Date(currentUser.createdAt).toLocaleDateString('vi-VN')}`),
     walletPanel(),
     tierPanel(),
+    pushPanel(),
     h('section', { class: 'panel' }, h('h2', {}, 'Thông tin'), profile),
     h('section', { class: 'panel' }, h('h2', {}, 'Đổi mật khẩu'), pw),
     h('p', { class: 'small center' }, h('a', { href: '/terms', 'data-link': true }, '📄 Điều khoản sử dụng & Chính sách hoàn tiền')),

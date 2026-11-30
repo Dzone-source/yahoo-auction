@@ -2,7 +2,9 @@
 import { TTLCache } from './cache.js';
 import * as yahoo from './yahoo.js';
 
-const itemCache = new TTLCache({ ttlMs: 5 * 60 * 1000, max: 1000 });
+// Chu kỳ đồng bộ giá với Yahoo (mặc định 1 phút; đổi bằng PRICE_SYNC_MS).
+export const PRICE_SYNC_MS = Math.max(15000, Number(process.env.PRICE_SYNC_MS) || 60 * 1000);
+const itemCache = new TTLCache({ ttlMs: PRICE_SYNC_MS, max: 1000 });
 const shipCache = new TTLCache({ ttlMs: 30 * 60 * 1000, max: 2000 });
 
 /** Phí ship từ người bán tới tỉnh nhận (mặc định Osaka), lưu đệm 30 phút. */

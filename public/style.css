@@ -1020,3 +1020,24 @@ textarea.dl-input { resize: vertical; }
   .seg::-webkit-scrollbar { display: none; }
   .seg button { flex-shrink: 0; min-height: 36px; font-size: 13px; }
 }
+
+/* ---- Thẻ nhắc bật thông báo ---- */
+.push-prompt {
+  position: fixed; left: 50%; transform: translateX(-50%); bottom: 20px; z-index: 60; width: min(460px, calc(100vw - 16px));
+  display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 14px;
+  background: var(--surface); border: 1px solid var(--border); box-shadow: 0 14px 40px rgba(0, 0, 0, .25);
+  animation: pp-in .25s ease-out;
+}
+@keyframes pp-in { from { opacity: 0; transform: translate(-50%, 12px); } }
+.pp-icon { font-size: 26px; flex-shrink: 0; }
+.pp-text { display: grid; gap: 2px; font-size: 13px; min-width: 0; flex: 1; }
+.pp-text span { color: var(--muted); }
+.pp-actions { display: flex; flex-direction: column; gap: 6px; flex-shrink: 0; }
+@media (max-width: 760px) {
+  .push-prompt { bottom: calc(70px + env(safe-area-inset-bottom)); }
+  body.has-mobile-bar .push-prompt { bottom: calc(144px + env(safe-area-inset-bottom)); }
+}
+
+/* Giá vừa được đồng bộ */
+.live-flash { animation: live-flash 1.6s ease-out; border-radius: 4px; }
+@keyframes live-flash { 0% { background: color-mix(in srgb, var(--bid) 35%, transparent); } 100% { background: transparent; } }
