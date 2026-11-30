@@ -946,3 +946,22 @@ h1, h2, h3, .item-title { letter-spacing: -.015em; }
   .site-toast { bottom: calc(72px + env(safe-area-inset-bottom)); }
   body.has-mobile-bar .site-toast { bottom: calc(140px + env(safe-area-inset-bottom)); }
 }
+
+/* ---- Giao hàng ---- */
+.delivery-box { margin-top: 8px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface-2); display: grid; gap: 2px; font-size: 13px; }
+.delivery-box .db-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.delivery-box.st-shipped, .delivery-box.st-ready { border-color: var(--ok); }
+.delivery-box.st-delivered { opacity: .85; }
+.delivery-todo { border-left: 3px solid var(--bid); }
+.delivery-dialog { width: min(560px, calc(100vw - 24px)); }
+.delivery-dialog h2 { margin: 0 0 4px; font-size: 18px; }
+.dl-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 10px 0 12px; }
+.dl-tab { padding: 10px; border: 1.5px solid var(--border); border-radius: 10px; background: var(--surface); font: inherit; font-weight: 700; cursor: pointer; color: var(--text); }
+.dl-tab[aria-pressed=true] { border-color: var(--bid); background: color-mix(in srgb, var(--bid) 10%, var(--surface)); color: var(--bid); }
+.dl-pane[hidden] { display: none; }
+.dl-input { width: 100%; box-sizing: border-box; padding: 9px 10px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; }
+textarea.dl-input { resize: vertical; }
+.wh-list { display: grid; gap: 8px; max-height: 46vh; overflow: auto; }
+.wh-item { display: flex; gap: 10px; align-items: flex-start; padding: 10px; border: 1.5px solid var(--border); border-radius: 10px; cursor: pointer; }
+.wh-item:has(input:checked) { border-color: var(--bid); background: color-mix(in srgb, var(--bid) 6%, var(--surface)); }
+.wh-item input { margin-top: 4px; }

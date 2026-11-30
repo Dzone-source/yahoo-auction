@@ -95,7 +95,7 @@ function openForm(title, fields, submitLabel, onSubmit) {
 function show(tab, ...children) {
   if (currentTab() === tab) setChildren(main, ...children);
 }
-const TABS = { overview: renderOverview, bids: renderBids, finance: renderFinance, yahoo: renderYahoo, email: renderEmail, rate: renderRate, users: renderUsers, settings: renderSettings };
+const TABS = { overview: renderOverview, bids: renderBids, finance: renderFinance, yahoo: renderYahoo, email: renderEmail, warehouses: renderWarehouses, rate: renderRate, users: renderUsers, settings: renderSettings };
 function currentTab() {
   const t = location.hash.replace('#', '').split('?')[0];
   return TABS[t] ? t : 'overview';
@@ -428,6 +428,76 @@ async function termsSettingsPanel() {
       } }, 'Khôi phục bản mẫu')));
 }
 
+// ---- Giao hàng ----------------------------------------------------------------------------
+const DELIVERY_STEPS = {
+  ship: [['requested', 'Khách đã chọn'], ['processing', 'Đang chuẩn bị'], ['shipped', 'Đã gửi hàng'], ['delivered', 'Đã giao']],
+  pickup: [['requested', 'Khách đã chọn'], ['processing', 'Đang chuẩn bị'], ['ready', 'Sẵn sàng lấy tại kho'], ['delivered', 'Khách đã nhận']],
+};
+function adminDeliveryBox(b) {
+  const d = b.delivery;
+  if (!d) return h('div', { class: 'order-note', style: 'border-left:3px solid var(--warn, #e0a100)' }, '🚚 Khách chưa chọn cách nhận hàng.');
+  const sel = h('select', { class: 'input' }, DELIVERY_STEPS[d.method].map(([v, l]) => h('option', { value: v, selected: d.status === v }, l)));
+  const tracking = d.method === 'ship' ? h('input', { class: 'input', placeholder: 'Mã vận đơn (khi đã gửi)', value: d.tracking || '', maxlength: 120 }) : null;
+  return h('div', { class: 'order-note delivery-admin' },
+    h('div', {}, h('b', {}, d.method === 'ship' ? '🚚 Giao tận nơi: ' : '🏬 Nhận tại kho: '), d.address),
+    h('div', { class: 'small' }, [d.name, d.phone].filter(Boolean).join(' · '), d.note ? ` · Ghi chú: ${d.note}` : ''),
+    h('div', { class: 'row', style: 'gap:6px;margin-top:6px;flex-wrap:wrap' }, sel, tracking,
+      h('button', { class: 'btn btn-sm btn-primary', type: 'button', onclick: async () => {
+        try {
+          await api(`/api/admin/bids/${b.id}/delivery`, { method: 'PATCH', json: { status: sel.value, ...(tracking ? { tracking: tracking.value } : {}) } });
+          toast('Đã cập nhật giao hàng, khách sẽ nhận thông báo.');
+          renderBids();
+        } catch (ex) {
+          toast(ex.message, true);
+        }
+      } }, 'Cập nhật')));
+}
+
+async function renderWarehouses() {
+  const { warehouses } = await api('/api/admin/warehouses');
+  const form = (w = {}) => openForm(w.id ? `Sửa kho: ${w.name}` : 'Thêm kho hàng', [
+    field('Tên kho', h('input', { name: 'name', required: true, maxlength: 100, value: w.name || '', placeholder: 'Ví dụ: Kho Hà Nội' })),
+    field('Địa chỉ', h('textarea', { name: 'address', required: true, rows: 2, maxlength: 500 }, w.address || '')),
+    field('Số điện thoại', h('input', { name: 'phone', maxlength: 30, value: w.phone || '' })),
+    field('Giờ mở cửa', h('input', { name: 'hours', maxlength: 200, value: w.hours || '', placeholder: 'Ví dụ: 9:00–18:00, Thứ 2 – Thứ 7' })),
+    field('Link Google Maps (không bắt buộc)', h('input', { name: 'mapUrl', type: 'url', maxlength: 500, value: w.mapUrl || '' })),
+    field('Ghi chú cho khách', h('input', { name: 'note', maxlength: 500, value: w.note || '', placeholder: 'Ví dụ: mang theo CCCD khi nhận hàng' })),
+    field('Thứ tự hiển thị', h('input', { name: 'sort', type: 'number', step: 1, value: w.sort ?? 0 })),
+    h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'active', checked: w.active !== false }), ' Đang hoạt động (khách chọn được)'),
+  ], w.id ? 'Lưu' : 'Thêm', async (f) => {
+    const body = { name: f.name.value, address: f.address.value, phone: f.phone.value, hours: f.hours.value, mapUrl: f.mapUrl.value, note: f.note.value, sort: Number(f.sort.value) || 0, active: f.active.checked };
+    await api(w.id ? `/api/admin/warehouses/${w.id}` : '/api/admin/warehouses', { method: w.id ? 'PUT' : 'POST', json: body });
+    toast('Đã lưu kho hàng.');
+    renderWarehouses();
+  });
+  show('warehouses',
+    h('div', { class: 'row', style: 'justify-content:space-between;margin-bottom:12px' },
+      h('h1', { style: 'margin:0' }, 'Kho hàng'),
+      h('button', { class: 'btn btn-primary', type: 'button', onclick: () => form() }, '+ Thêm kho')),
+    h('p', { class: 'muted small' }, 'Khách đã thanh toán chọn "Nhận tại kho" sẽ thấy các kho đang hoạt động ở đây (tên, địa chỉ, giờ mở cửa, điện thoại, bản đồ). Đơn cần giao: mục Đơn đặt giá → "🚚 Chờ giao".'),
+    warehouses.length
+      ? h('div', { class: 'table-wrap' }, h('table', { class: 'data' },
+          h('thead', {}, h('tr', {}, ['Kho', 'Địa chỉ', 'Liên hệ', 'Trạng thái', ''].map((x) => h('th', {}, x)))),
+          h('tbody', {}, warehouses.map((w) => h('tr', {},
+            h('td', { class: 'wrap', 'data-label': 'Kho' }, h('b', {}, w.name), w.note ? h('div', { class: 'email' }, w.note) : null),
+            h('td', { class: 'wrap', 'data-label': 'Địa chỉ' }, w.address, w.mapUrl ? [' ', h('a', { href: w.mapUrl, target: '_blank' }, 'Bản đồ ↗')] : null),
+            h('td', { class: 'wrap', 'data-label': 'Liên hệ' }, w.phone || '—', w.hours ? h('div', { class: 'email' }, w.hours) : null),
+            h('td', { 'data-label': 'Trạng thái' }, w.active ? h('span', { class: 'badge badge-ship' }, 'Hoạt động') : h('span', { class: 'badge badge-closed' }, 'Tạm tắt')),
+            h('td', { class: 'cell-actions' }, h('div', { class: 'actions' },
+              h('button', { class: 'btn btn-sm', type: 'button', onclick: () => form(w) }, 'Sửa'),
+              h('button', { class: 'btn btn-sm btn-danger', type: 'button', onclick: async () => {
+                if (!confirm(`Xóa kho "${w.name}"?`)) return;
+                try {
+                  await api(`/api/admin/warehouses/${w.id}`, { method: 'DELETE' });
+                  toast('Đã xóa kho.');
+                  renderWarehouses();
+                } catch (ex) {
+                  toast(ex.message, true);
+                }
+              } }, 'Xóa'))))))))
+      : h('div', { class: 'empty' }, 'Chưa có kho nào. Bấm "+ Thêm kho" để thêm địa chỉ kho cho khách tới lấy hàng.'));
+}
+
 // ---- Cài đặt -----------------------------------------------------------------------
 async function renderSettings() {
   const { settings } = await api('/api/admin/settings');
@@ -646,7 +716,7 @@ async function renderBids() {
   const total = Object.values(c).reduce((a, b) => a + b, 0);
   const tabsDef = [
     ['open', 'Cần xử lý', c.pending + c.placed], ['pending', 'Chờ đặt giá', c.pending], ['placed', 'Đã đặt', c.placed],
-    ['won', 'Thắng – chờ TT', c.won], ['completed', 'Hoàn tất', c.completed], ['forfeited', 'Mất cọc', c.forfeited],
+    ['won', 'Thắng – chờ TT', c.won], ['completed', 'Hoàn tất', c.completed], ['to_deliver', '🚚 Chờ giao', data.toDeliver ?? 0], ['forfeited', 'Mất cọc', c.forfeited],
     ['lost', 'Không thắng', c.lost], ['rejected', 'Từ chối', c.rejected], ['cancelled', 'Khách hủy', c.cancelled], ['', 'Tất cả', total],
   ];
   const seg = h('div', { class: 'seg' }, tabsDef.map(([st, label, n]) => h('button', { type: 'button', 'aria-pressed': String(bidFilter.status === st), onclick: () => {
@@ -694,6 +764,7 @@ async function renderBids() {
         b.customerNote ? h('div', { class: 'order-note' }, 'Khách ghi chú: ', b.customerNote) : null,
         b.adminNote ? h('div', { class: 'order-note' }, 'Ghi chú của bạn: ', b.adminNote) : null,
         autoLine(b),
+        b.status === 'completed' ? adminDeliveryBox(b) : null,
         h('div', { class: 'order-actions' }, bidActions(b))));
   });
   const autoReady = data.bids.filter((b) => b.status === 'pending' && !['queued', 'running'].includes(b.auto?.status));

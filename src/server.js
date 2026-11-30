@@ -1,4 +1,5 @@
 import { userTier, tierConfig } from './tiers.js';
+import { deliveryRouter, deliveryAdminRouter } from './delivery.js';
 import { termsRouter, termsAdminRouter, currentTermsVersion } from './terms.js';
 import express from 'express';
 import crypto from 'node:crypto';
@@ -71,6 +72,8 @@ export function createApp() {
   app.use('/api/notifications', notificationsRouter());
   app.use('/api/admin', emailAdminRouter());
   app.use('/api/admin', termsAdminRouter());
+  app.use('/api/admin', deliveryAdminRouter());
+  app.use('/api/delivery', deliveryRouter());
   app.use('/api/terms', termsRouter());
   app.get('/verify-email', verifyEmailHandler);
   app.use('/api/admin', adminTopupsRouter());

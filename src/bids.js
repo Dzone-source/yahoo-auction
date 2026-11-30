@@ -7,6 +7,7 @@
 //   - Thắng và khách đã thanh toán (completed): quản trị viên chọn trừ cọc vào tiền thanh toán (captured)
 //     hoặc hoàn cọc về số dư.
 //   - Thắng nhưng khách không thanh toán (forfeited): khách mất cọc, không hoàn.
+import { deliveryOf } from './delivery.js';
 import { requireTermsAccepted } from './terms.js';
 import { bidIncrement, minNextBid, minRaise } from './increment.js';
 import { userTier } from './tiers.js';
@@ -112,6 +113,7 @@ export function publicBid(r, live = null) {
     shipFeeJpy: r.ship_fee_jpy,
     shipStatus: r.ship_status,
     outbidPriceJpy: r.outbid_price_jpy ?? null,
+    delivery: deliveryOf(r),
     estimate: estimate(jpy, r.rate_vnd, r.fee_percent, r.fee_fixed_vnd, r.ship_fee_jpy),
     live,
     user: r.user_email ? { id: r.user_id, email: r.user_email, name: r.user_name } : undefined,
@@ -370,6 +372,7 @@ export function adminBidsRouter() {
     const params = [];
     const status = String(req.query.status || '');
     if (status === 'open') where.push("b.status IN ('pending','placed')");
+    else if (status === 'to_deliver') where.push("b.status = 'completed' AND (b.delivery_status IS NULL OR b.delivery_status <> 'delivered')");
     else if (STATUSES.includes(status)) {
       where.push('b.status = ?');
       params.push(status);
@@ -393,7 +396,8 @@ export function adminBidsRouter() {
     const countRows = await query('SELECT status, COUNT(*) AS n FROM bid_requests GROUP BY status');
     const counts = Object.fromEntries(STATUSES.map((st) => [st, 0]));
     for (const c of countRows) counts[c.status] = Number(c.n);
-    res.json({ bids: rows.map((b) => publicBid(b, live.get(b.auction_id) ?? null)), total, page, pageSize, counts });
+    const toDeliver = Number((await one("SELECT COUNT(*) AS n FROM bid_requests WHERE status = 'completed' AND (delivery_status IS NULL OR delivery_status <> 'delivered')")).n);
+    res.json({ bids: rows.map((b) => publicBid(b, live.get(b.auction_id) ?? null)), total, page, pageSize, counts, toDeliver });
   }));
 
   r.post('/bids/:id/status', wrap(async (req, res) => {

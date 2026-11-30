@@ -179,6 +179,18 @@ const SCHEMA = [
      CONSTRAINT fk_topups_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
      CONSTRAINT fk_topups_processed_by FOREIGN KEY (processed_by) REFERENCES users(id) ON DELETE SET NULL
    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+  `CREATE TABLE IF NOT EXISTS warehouses (
+     id         INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+     name       VARCHAR(100) NOT NULL,
+     address    VARCHAR(500) NOT NULL,
+     phone      VARCHAR(30) NULL,
+     hours      VARCHAR(200) NULL,
+     note       VARCHAR(500) NULL,
+     map_url    VARCHAR(500) NULL,
+     active     TINYINT(1) NOT NULL DEFAULT 1,
+     sort       INT NOT NULL DEFAULT 0,
+     created_at DATETIME NOT NULL
+   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
   `CREATE TABLE IF NOT EXISTS notifications (
      id         INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
      user_id    INT UNSIGNED NOT NULL,
@@ -232,6 +244,14 @@ async function migrate(p) {
     auto_finished_at: 'DATETIME NULL',
     auto_screenshot: 'VARCHAR(255) NULL',
   };
+  if (!(await column('bid_requests', 'delivery_method'))) {
+    await p.query(`ALTER TABLE bid_requests
+      ADD COLUMN delivery_method VARCHAR(10) NULL, ADD COLUMN delivery_status VARCHAR(16) NULL,
+      ADD COLUMN delivery_name VARCHAR(100) NULL, ADD COLUMN delivery_phone VARCHAR(20) NULL,
+      ADD COLUMN delivery_address VARCHAR(500) NULL, ADD COLUMN delivery_warehouse_id INT UNSIGNED NULL,
+      ADD COLUMN delivery_note VARCHAR(500) NULL, ADD COLUMN delivery_tracking VARCHAR(120) NULL,
+      ADD COLUMN delivery_updated_at DATETIME NULL`);
+  }
   if (!(await column('users', 'terms_version'))) {
     await p.query('ALTER TABLE users ADD COLUMN terms_version INT UNSIGNED NULL, ADD COLUMN terms_accepted_at DATETIME NULL');
   }

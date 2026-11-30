@@ -9,7 +9,7 @@ sản phẩm và tự động dịch tiêu đề, mô tả, danh mục sang ti�
 
 - **Tìm kiếm** theo từ khóa hoặc danh mục, kèm sắp xếp (đề xuất, sắp kết thúc, mới đăng, giá…), lọc tình trạng
   (mới/cũ), hình thức (đấu giá/mua ngay), khoảng giá, phân trang.
-- **Dịch từ khóa**: gõ tiếng Việt/tiếng Anh, bật "Dịch từ khóa sang tiếng Nhật" để tìm bằng tiếng Nhật.
+- **Dịch một chiều Nhật → Việt**: nút nổi "Dịch trang" dịch nội dung sản phẩm sang tiếng Việt; từ khóa tìm kiếm được gửi đúng như khách gõ.
 - **Dán link hoặc mã sản phẩm Yahoo** vào ô tìm kiếm để mở thẳng trang sản phẩm.
 - **Trang sản phẩm**: thư viện ảnh khổ lớn (ảnh thu nhỏ, xem toàn màn hình, phím ←/→, vuốt trên điện thoại),
   ảnh trong phần mô tả, giá ¥ kèm quy đổi ₫, đếm ngược thời gian, thông tin người bán, vận chuyển.
@@ -243,7 +243,7 @@ gọi Google:
   duyệt của khách (mặc định bật). Bản dịch được lưu tạm trên trình duyệt nên mở lại trang không phải dịch lại.
 - Nếu Google từ chối (khách mạng yếu hoặc gửi quá nhiều), nút chuyển màu cam **"Dịch lỗi – thử lại"**; trang vẫn
   hiện bản gốc.
-- Ô **"Dịch từ khóa sang tiếng Nhật"** cạnh ô tìm kiếm cũng dịch trên trình duyệt của khách.
+- Website chỉ dịch một chiều **Nhật → Việt**; từ khóa tìm kiếm được gửi đúng như khách gõ.
 
 **Không bắt buộc:** máy chủ vẫn dùng dịch vụ dịch riêng cho hai việc nhỏ: dự phòng khi trình duyệt không dịch được từ
 khóa, và lưu tên tiếng Việt của sản phẩm trong đơn đặt giá. Muốn hai việc này luôn chạy được thì cấu hình **Google
@@ -361,6 +361,15 @@ Kết quả của mỗi lần tự đặt giá:
 | ⚠ Không rõ | Đã bấm đặt giá nhưng không thấy thông báo thành công | Kiểm tra trên Yahoo (My オク → 入札中). Hệ thống **không tự thử lại** để tránh đặt hai lần |
 
 Mỗi lần chỉ đặt một đơn, đơn sắp kết thúc được đặt trước. Ảnh chụp được giữ 30 ngày.
+
+#### Giao hàng sau khi thanh toán
+
+- Đơn đã thanh toán ("Hoàn tất") có nút **🚚 Tùy chọn giao hàng** ở trang Đơn đấu giá: khách chọn **Giao tận nơi**
+  (tên, số điện thoại, địa chỉ; lần sau tự điền sẵn) hoặc **Nhận tại kho** (chọn một kho đang hoạt động). Khách đổi
+  được cho tới khi bạn bắt đầu xử lý.
+- Mục **Kho hàng** trong `/admin`: thêm/sửa/tạm tắt kho (tên, địa chỉ, điện thoại, giờ mở cửa, link bản đồ, ghi chú).
+- Mục **Đơn đặt giá → 🚚 Chờ giao**: xem địa chỉ/kho khách chọn, cập nhật trạng thái (Đang chuẩn bị → Đã gửi hàng +
+  mã vận đơn / Sẵn sàng lấy tại kho → Đã giao). Mỗi lần cập nhật khách nhận thông báo.
 
 #### Hạng thành viên & phí đặt hộ
 
@@ -665,11 +674,6 @@ TEST_DATABASE_URL=mysql://test:testpw@127.0.0.1:3306/yahoo_test npm test
 Trang được dịch bằng Google Dịch **trên trình duyệt của khách** (nút nổi "Dịch trang", xem mục 9). Máy chủ
 không dịch tiêu đề/mô tả nữa (API vẫn nhận `translate=1` nếu cần). Endpoint Google dùng ở đây là endpoint công khai
 **không chính thức**; nếu Google từ chối thì trang hiện bản gốc tiếng Nhật kèm nút thử lại.
-
-**Dịch từ khóa tìm kiếm** (ô "Dịch từ khóa sang tiếng Nhật") được dịch ngay trên **trình duyệt của khách** bằng
-Google Dịch (dùng IP của khách nên không bị chặn như IP máy chủ), rồi gửi từ khóa tiếng Nhật về website để tìm. Trang
-kết quả hiện ô "Tìm bằng tiếng Nhật" để khách sửa lại từ khóa nếu bản dịch chưa đúng. Nếu trình duyệt không gọi được
-Google, máy chủ sẽ tự thử dịch như trước.
 
 Dịch vụ dịch phía máy chủ (dự phòng dịch từ khóa, tên sản phẩm trong đơn) có thể dùng `GOOGLE_API_KEY` (Google Cloud
 Translation) hoặc `DEEPL_API_KEY`, ví dụ:

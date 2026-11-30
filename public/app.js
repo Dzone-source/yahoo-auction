@@ -28,8 +28,7 @@ const settings = {
 };
 let serverConfig = { jpyToVnd: 170, translateProviders: [], allowRegistration: true, requireLogin: false };
 let currentUser = null;
-qviInput.checked = settings.qvi;
-qviInput.addEventListener('change', () => store.set('qvi', (settings.qvi = qviInput.checked)));
+// Chỉ dịch Nhật -> Việt: đã bỏ tùy chọn dịch từ khóa sang tiếng Nhật (từ khóa tìm đúng như khách gõ).
 
 // Tỷ giá do quản trị viên đặt trên máy chủ.
 const rate = () => serverConfig.jpyToVnd;
@@ -203,7 +202,7 @@ form.addEventListener('submit', async (e) => {
   const params = new URLSearchParams({ q });
   if (catSelect.value) params.set('category', catSelect.value);
   const directId = /auction\/|aID=/i.test(q) || /^[a-z]?\d{9,11}$/i.test(q);
-  if (qviInput.checked && !directId && !HAS_JA.test(q)) {
+  if (qviInput?.checked && !directId && !HAS_JA.test(q)) {
     const btn = form.querySelector('.search-btn');
     btn.disabled = true;
     form.classList.add('translating');
@@ -320,7 +319,7 @@ async function renderSearch(params) {
   const category = params.get('category') || '';
   qInput.value = q;
   catSelect.value = CATEGORIES.some(([id]) => String(id) === category) ? category : '';
-  if (params.get('qvi') === '1') qviInput.checked = true;
+  if (params.get('qvi') === '1' && qviInput) qviInput.checked = true;
   renderCatnav(category);
   document.title = `${q || 'Danh mục'} – Đấu Giá Nhật`;
 
@@ -471,7 +470,7 @@ async function renderSearch(params) {
       notice,
       data.items.length
         ? grid
-        : h('div', { class: 'error-box' }, h('h2', {}, 'Không có sản phẩm nào'), h('p', { class: 'muted' }, 'Thử từ khóa khác, bỏ bớt bộ lọc, hoặc bật “Dịch từ khóa sang tiếng Nhật”.')),
+        : h('div', { class: 'error-box' }, h('h2', {}, 'Không có sản phẩm nào'), h('p', { class: 'muted' }, 'Thử từ khóa khác (tiếng Nhật hoặc tiếng Anh cho kết quả tốt nhất) hoặc bỏ bớt bộ lọc.')),
       pager(page, totalPages, (p) => setParam('page', p)))),
   backdrop);
 }
@@ -1104,6 +1103,93 @@ async function renderBidBox(box, item) {
   setChildren(box, head, wonNotice, form);
 }
 
+// ---- Giao hàng sau khi thanh toán ------------------------------------------------------------
+function deliveryBox(d) {
+  return h('div', { class: `delivery-box st-${d.status}` },
+    h('div', { class: 'db-head' },
+      h('b', {}, d.method === 'ship' ? '🚚 Giao tận nơi' : '🏬 Nhận tại kho'),
+      h('span', { class: 'badge' }, d.statusLabel)),
+    h('div', {}, d.method === 'ship' ? `${d.name} · ${d.phone}` : [d.name, d.phone ? ` · ${d.phone}` : '']),
+    h('div', { class: 'small' }, d.address),
+    d.tracking ? h('div', { class: 'small' }, 'Mã vận đơn: ', h('b', {}, d.tracking)) : null,
+    d.note ? h('div', { class: 'small muted' }, 'Ghi chú: ', d.note) : null);
+}
+
+async function deliveryDialog(b) {
+  let opts;
+  try {
+    opts = await api('/api/delivery/options');
+  } catch (ex) {
+    return toast(ex.message, true);
+  }
+  const d = b.delivery;
+  const fill = d?.method === 'ship' ? d : opts.lastAddress;
+  let method = d?.method || 'ship';
+  const err = h('div', { class: 'form-error', hidden: true });
+  const name = h('input', { class: 'dl-input', name: 'name', maxlength: 100, autocomplete: 'name', value: fill?.name || '', placeholder: 'Họ tên người nhận' });
+  const phone = h('input', { class: 'dl-input', name: 'phone', type: 'tel', inputmode: 'tel', maxlength: 20, autocomplete: 'tel', value: fill?.phone || '', placeholder: 'Số điện thoại' });
+  const address = h('textarea', { class: 'dl-input', name: 'address', rows: 3, maxlength: 500, autocomplete: 'street-address', placeholder: 'Số nhà, đường, phường/xã, quận/huyện, tỉnh/thành phố' });
+  address.value = fill?.address || '';
+  const note = h('input', { class: 'dl-input', maxlength: 500, value: d?.note || '', placeholder: 'Ghi chú (không bắt buộc), ví dụ: giờ nhận hàng' });
+  let whId = d?.warehouseId || opts.warehouses[0]?.id || null;
+  const whList = h('div', { class: 'wh-list' }, opts.warehouses.length
+    ? opts.warehouses.map((w) => h('label', { class: 'wh-item' },
+        h('input', { type: 'radio', name: 'wh', value: w.id, checked: w.id === whId, onchange: () => (whId = w.id) }),
+        h('div', {},
+          h('b', {}, w.name),
+          h('div', { class: 'small' }, w.address),
+          w.hours ? h('div', { class: 'small muted' }, `Giờ mở cửa: ${w.hours}`) : null,
+          w.phone ? h('div', { class: 'small muted' }, `ĐT: ${w.phone}`) : null,
+          w.note ? h('div', { class: 'small muted' }, w.note) : null,
+          w.mapUrl ? h('a', { class: 'small', href: w.mapUrl, target: '_blank', rel: 'noopener' }, 'Xem bản đồ ↗') : null)))
+    : h('p', { class: 'muted small' }, 'Hiện chưa có kho nhận hàng. Vui lòng chọn giao tận nơi.'));
+  const shipPane = h('div', { class: 'dl-pane' },
+    h('label', { class: 'field' }, h('span', {}, 'Người nhận'), name),
+    h('label', { class: 'field' }, h('span', {}, 'Số điện thoại'), phone),
+    h('label', { class: 'field' }, h('span', {}, 'Địa chỉ nhận hàng'), address));
+  const pickPane = h('div', { class: 'dl-pane' }, whList);
+  const tabs = [['ship', '🚚 Giao tận nơi'], ['pickup', '🏬 Nhận tại kho']].map(([k, label]) =>
+    h('button', { type: 'button', class: 'dl-tab', 'aria-pressed': String(method === k), onclick: () => setMethod(k) }, label));
+  const setMethod = (k) => {
+    method = k;
+    tabs.forEach((t, i) => t.setAttribute('aria-pressed', String(['ship', 'pickup'][i] === k)));
+    shipPane.hidden = k !== 'ship';
+    pickPane.hidden = k !== 'pickup';
+  };
+  setMethod(method);
+  const save = h('button', { class: 'btn btn-primary', type: 'submit' }, 'Xác nhận');
+  const dlg = h('dialog', { class: 'dialog delivery-dialog' },
+    h('form', { method: 'dialog', onsubmit: async (e) => {
+      e.preventDefault();
+      err.hidden = true;
+      save.disabled = true;
+      try {
+        await api(`/api/delivery/${b.id}`, { method: 'PUT', json: method === 'ship'
+          ? { method, name: name.value, phone: phone.value, address: address.value, note: note.value }
+          : { method, warehouseId: whId, name: currentUser?.name, note: note.value } });
+        dlg.close();
+        toast('Đã lưu cách nhận hàng. Chúng tôi sẽ báo khi hàng được gửi/sẵn sàng.');
+        renderOrders();
+      } catch (ex) {
+        err.textContent = ex.message;
+        err.hidden = false;
+        save.disabled = false;
+      }
+    } },
+    h('h2', {}, `Nhận hàng – đơn #${b.id}`),
+    h('p', { class: 'muted small' }, b.titleVi || b.title),
+    h('div', { class: 'dl-tabs', role: 'group' }, tabs),
+    shipPane, pickPane,
+    h('label', { class: 'field' }, h('span', {}, 'Ghi chú'), note),
+    err,
+    h('div', { class: 'dialog-actions' },
+      h('button', { class: 'btn', type: 'button', onclick: () => dlg.close() }, 'Hủy'),
+      save)));
+  dlg.addEventListener('close', () => dlg.remove());
+  document.body.append(dlg);
+  dlg.showModal();
+}
+
 // Trang "Đơn đấu giá của tôi".
 let ordersFilter = 'all';
 async function renderOrders() {
@@ -1161,6 +1247,7 @@ async function renderOrders() {
           null),
         outbid ? h('div', { class: 'warn-text' }, 'Đang bị vượt giá. Nâng giá nếu muốn tiếp tục đấu.') : null,
         b.invoice ? invoiceBox(b) : null,
+        b.delivery ? deliveryBox(b.delivery) : b.status === 'completed' ? h('div', { class: 'order-note delivery-todo' }, '🚚 Đơn đã thanh toán. Hãy chọn cách nhận hàng.') : null,
         b.adminNote ? h('div', { class: 'order-note' }, 'Ghi chú từ chúng tôi: ', b.adminNote) : null,
         h('div', { class: 'order-actions' },
           OPEN_BID.includes(b.status) ? h('button', { class: 'btn btn-sm', type: 'button', onclick: async () => {
@@ -1186,7 +1273,11 @@ async function renderOrders() {
               toast(ex.message, true);
             }
           } }, 'Hủy đơn') : null,
-          h('a', { class: 'btn btn-sm', href: `https://auctions.yahoo.co.jp/jp/auction/${b.auctionId}`, target: '_blank', rel: 'noopener' }, 'Yahoo ↗'))));
+          b.status === 'completed'
+            ? (!b.delivery || b.delivery.editable
+                ? h('button', { class: 'btn btn-sm btn-primary', type: 'button', onclick: () => deliveryDialog(b) }, b.delivery ? '🚚 Đổi cách nhận hàng' : '🚚 Tùy chọn giao hàng')
+                : null)
+            : h('a', { class: 'btn btn-sm', href: `https://auctions.yahoo.co.jp/jp/auction/${b.auctionId}`, target: '_blank', rel: 'noopener' }, 'Yahoo ↗'))));
   }
 
   function invoiceBox(b) {
