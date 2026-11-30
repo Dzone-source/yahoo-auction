@@ -15,7 +15,7 @@ import { TTLCache } from './cache.js';
 import * as yahoo from './yahoo.js';
 import { translateMany, providerOrder } from './translate.js';
 import { initDb, getSettings, query } from './db.js';
-import { authRouter, loadUser, csrfGuard, ensureAdminFromEnv, publicUser, HttpError, verifyEmailHandler } from './auth.js';
+import { authRouter, loadUser, csrfGuard, rateLimit, ensureAdminFromEnv, publicUser, HttpError, verifyEmailHandler } from './auth.js';
 import { emailAdminRouter } from './mailer.js';
 import { adminRouter } from './admin.js';
 import { getItemCached, getShippingCached, liveInfo, PRICE_SYNC_MS } from './items.js';
@@ -23,6 +23,7 @@ import { bidsRouter, adminBidsRouter, changeBalance } from './bids.js';
 import { autoBidAdminRouter, startAutoBidWorker } from './autobid.js';
 import { topupsRouter, adminTopupsRouter } from './topups.js';
 import { notificationsRouter, startOutbidMonitor } from './notify.js';
+import { securityHeaders, pageMeta, renderHead, baseUrl, robotsTxt, sitemapXml } from './seo.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
@@ -54,7 +55,11 @@ export function createApp() {
   app.disable('x-powered-by');
   // Tin header X-Forwarded-* từ proxy nội bộ (Caddy/Nginx) để biết IP thật và HTTPS.
   app.set('trust proxy', process.env.TRUST_PROXY ?? 'loopback, uniquelocal');
+  app.use(securityHeaders);
   app.use(express.json({ limit: '200kb' }));
+
+  app.get('/robots.txt', (req, res) => res.type('text/plain').set('Cache-Control', 'public, max-age=3600').send(robotsTxt(req)));
+  app.get('/sitemap.xml', (req, res) => res.type('application/xml').set('Cache-Control', 'public, max-age=3600').send(sitemapXml(req)));
 
   app.get('/healthz', async (_req, res) => {
     try {
@@ -66,6 +71,10 @@ export function createApp() {
   });
 
   app.use('/api', csrfGuard);
+  // Giới hạn tần suất chung theo IP (chống dò quét / lạm dụng); dịch máy chủ và tìm kiếm Yahoo chặt hơn.
+  app.use('/api', rateLimit({ windowMs: 60 * 1000, max: Number(process.env.API_RATE_LIMIT) || 300, message: 'Bạn thao tác quá nhanh, vui lòng thử lại sau ít phút.' }));
+  app.use(['/api/translate', '/api/search'], rateLimit({ windowMs: 60 * 1000, max: Number(process.env.SEARCH_RATE_LIMIT) || 60, message: 'Bạn tìm kiếm quá nhanh, vui lòng thử lại sau 1 phút.' }));
+  app.use('/img', rateLimit({ windowMs: 60 * 1000, max: Number(process.env.IMG_RATE_LIMIT) || 600, message: 'Quá nhiều yêu cầu ảnh.' }));
   app.use(loadUser);
   app.use('/api/auth', authRouter());
   app.use('/api/admin', adminRouter());
@@ -292,12 +301,15 @@ export function createApp() {
       const upstream = await fetch(target, {
         headers: { 'user-agent': 'Mozilla/5.0', accept: 'image/*' },
         signal: AbortSignal.timeout(20000),
+        redirect: 'manual', // không đi theo chuyển hướng ra ngoài danh sách máy chủ ảnh
       });
-      const type = upstream.headers.get('content-type') || '';
-      if (!upstream.ok || !type.startsWith('image/')) {
-        return res.status(upstream.ok ? 415 : upstream.status).send('Không tải được ảnh');
+      const type = (upstream.headers.get('content-type') || '').toLowerCase();
+      // Không phục vụ SVG/HTML từ tên miền của mình (tránh XSS qua ảnh).
+      if (!upstream.ok || !/^image\/(jpeg|png|gif|webp|avif|bmp)/.test(type)) {
+        return res.status(upstream.ok ? 415 : 502).send('Không tải được ảnh');
       }
       res.set('content-type', type);
+      res.set('content-security-policy', "default-src 'none'; sandbox");
       res.set('cache-control', 'public, max-age=86400');
       const len = upstream.headers.get('content-length');
       if (len) res.set('content-length', len);
@@ -321,9 +333,16 @@ export function createApp() {
   );
 
   // Ứng dụng một trang: mọi đường dẫn giao diện đều trả về index.html.
-  const sendPage = (name) => (_req, res) => {
+  // Mỗi trang có tiêu đề, mô tả, canonical, Open Graph và dữ liệu có cấu trúc riêng (máy tìm kiếm đọc được).
+  const sendPage = (name) => async (req, res) => {
     res.setHeader('Cache-Control', 'no-cache');
-    res.type('html').send(versionedHtml(name));
+    let html = versionedHtml(name);
+    try {
+      html = renderHead(html, await pageMeta(req), baseUrl(req));
+    } catch {
+      /* lỗi meta không được làm hỏng trang */
+    }
+    res.type('html').send(html);
   };
   app.get(['/', '/search', '/item/:id', '/login', '/register', '/account', '/orders', '/terms', '/cart', '/shipping'], sendPage('index.html'));
   app.get(['/admin', '/admin/*'], sendPage('admin.html'));

@@ -280,7 +280,7 @@ function miniCard(it) {
 }
 
 function renderHome() {
-  document.title = 'Đấu Giá Nhật – Xem Yahoo! Auctions bằng tiếng Việt';
+  document.title = 'Đấu giá Yahoo Nhật Bản bằng tiếng Việt – Đấu Giá Nhật co2.vn';
   if (new URLSearchParams(location.search).get('verified') === '1') {
     history.replaceState(null, '', '/');
     setTimeout(() => toast('Email đã được xác minh. Tài khoản của bạn đã được kích hoạt!'), 300);
@@ -319,7 +319,7 @@ async function renderSearch(params) {
   catSelect.value = CATEGORIES.some(([id]) => String(id) === category) ? category : '';
   if (params.get('qvi') === '1' && qviInput) qviInput.checked = true;
   renderCatnav(category);
-  document.title = `${q || 'Danh mục'} – Đấu Giá Nhật`;
+  document.title = `${q || 'Danh mục'} – Đấu giá Yahoo Nhật Bản | Đấu Giá Nhật`;
 
   setChildren(app, h('div', { class: 'results' },
     h('div', { class: 'skeleton hide-sm', style: 'height:420px' }),
@@ -588,7 +588,7 @@ async function renderItem(id) {
 
   rememberItem(item);
   const vi = item.vi || {};
-  document.title = `${vi.title || item.title} – Đấu Giá Nhật`;
+  document.title = `${vi.title || item.title} – Đấu giá Yahoo Nhật | Đấu Giá Nhật`;
   const topCat = item.categoryPath[0]?.id;
   renderCatnav(CATEGORIES.some(([cid]) => String(cid) === String(topCat)) ? topCat : null);
   const allImages = [...item.images.map((x) => x.url), ...item.descriptionImages.filter((u) => !item.images.some((x) => x.url === u))];
@@ -1213,7 +1213,7 @@ function intlBox(b, onPaid = () => renderOrders()) {
 
 // Trang "Bảng giá vận chuyển Nhật–Việt" + máy tính ước tính theo cân.
 async function renderShipping() {
-  document.title = 'Bảng giá vận chuyển Nhật–Việt – Đấu Giá Nhật';
+  document.title = 'Bảng giá vận chuyển hàng Nhật về Việt Nam – Đấu Giá Nhật';
   renderCatnav(null);
   setChildren(app, h('div', { class: 'terms-page' }, h('div', { class: 'skeleton', style: 'height:300px' })));
   let d;
@@ -2400,7 +2400,14 @@ async function logout() {
 
 function safeNext(params) {
   const n = params.get('next') || '/';
-  return n.startsWith('/') && !n.startsWith('//') && !n.startsWith('/login') && !n.startsWith('/register') ? n : '/';
+  // Chỉ cho chuyển tới đường dẫn nội bộ: chặn //host, /\host và ký tự điều khiển (chống chuyển hướng mở).
+  if (!/^\/(?![\/\\])[^\s\\]*$/.test(n)) return '/';
+  try {
+    if (new URL(n, location.origin).origin !== location.origin) return '/';
+  } catch {
+    return '/';
+  }
+  return n.startsWith('/login') || n.startsWith('/register') ? '/' : n;
 }
 
 function goNext(params) {

@@ -1,0 +1,172 @@
+// SEO (thẻ meta theo từng trang, robots.txt, sitemap.xml) và header bảo mật HTTP.
+import { getItemCached } from './items.js';
+import * as yahoo from './yahoo.js';
+
+export const SITE_NAME = 'Đấu Giá Nhật – co2.vn';
+const DEFAULT_TITLE = 'Đấu giá Yahoo Nhật Bản bằng tiếng Việt – Đấu Giá Nhật co2.vn';
+const DEFAULT_DESC =
+  'Mua hàng đấu giá Yahoo! Auctions Nhật Bản dễ dàng bằng tiếng Việt: tìm kiếm, dịch mô tả, đặt giá hộ, '
+  + 'thanh toán bằng VND và vận chuyển hàng Nhật về Việt Nam.';
+
+// Danh mục giống thanh danh mục ở giao diện (public/app.js).
+export const CATEGORIES = [
+  [25464, 'Đồ chơi, game'], [23632, 'Điện tử, AV, máy ảnh'], [23336, 'Máy tính'], [23000, 'Thời trang'],
+  [23140, 'Phụ kiện, đồng hồ'], [20000, 'Đồ cổ, sưu tầm'], [24242, 'Sở thích, văn hóa'], [22152, 'Âm nhạc'],
+  [21600, 'Sách, tạp chí'], [24698, 'Thể thao, dã ngoại'], [42177, 'Làm đẹp, sức khỏe'], [26318, 'Ô tô, xe máy'],
+];
+
+// Trang riêng tư / chỉ dùng khi đã đăng nhập: không cho máy tìm kiếm lập chỉ mục.
+const PRIVATE_PATHS = ['/login', '/register', '/account', '/orders', '/cart', '/admin', '/verify-email'];
+
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const clip = (s, n) => {
+  const t = String(s || '').replace(/\s+/g, ' ').trim();
+  return t.length > n ? `${t.slice(0, n - 1).trimEnd()}…` : t;
+};
+
+/** Địa chỉ gốc công khai: PUBLIC_URL (khuyên dùng) hoặc suy ra từ yêu cầu. */
+export function baseUrl(req) {
+  const env = String(process.env.PUBLIC_URL || '').replace(/\/+$/, '');
+  if (/^https?:\/\/[\w.-]+(:\d+)?$/.test(env)) return env;
+  const host = String(req.headers.host || 'localhost').replace(/[^\w.:-]/g, '');
+  return `${req.protocol}://${host}`;
+}
+
+/** Thông tin meta cho một đường dẫn giao diện. */
+export async function pageMeta(req) {
+  const p = req.path;
+  const base = baseUrl(req);
+  const m = { title: DEFAULT_TITLE, description: DEFAULT_DESC, canonical: `${base}${p === '/' ? '/' : p}`, image: `${base}/og-image.jpg`, type: 'website', robots: 'index, follow' };
+  if (PRIVATE_PATHS.some((x) => p === x || p.startsWith(`${x}/`))) {
+    m.robots = 'noindex, nofollow';
+    return m;
+  }
+  if (p === '/shipping') {
+    m.title = 'Bảng giá vận chuyển hàng Nhật về Việt Nam – Đấu Giá Nhật';
+    m.description = 'Bảng giá cước vận chuyển Nhật – Việt theo cân nặng, phụ thu theo loại hàng (điện thoại, laptop, đồng hồ…) và cách thanh toán phí khi nhận hàng tại kho.';
+  } else if (p === '/terms') {
+    m.title = 'Điều khoản sử dụng & chính sách hoàn tiền – Đấu Giá Nhật';
+    m.description = 'Điều khoản dịch vụ đấu giá hộ Yahoo! Auctions Nhật Bản, tiền cọc, phí dịch vụ và chính sách hoàn tiền của Đấu Giá Nhật.';
+  } else if (p === '/search') {
+    const q = clip(Array.isArray(req.query.q) ? req.query.q[0] : req.query.q, 80);
+    const cat = CATEGORIES.find(([id]) => String(id) === String(req.query.category || ''));
+    const label = q || (cat ? cat[1] : 'Sản phẩm');
+    m.title = `${label} – Đấu giá Yahoo Nhật Bản | Đấu Giá Nhật`;
+    m.description = `Đấu giá ${label} từ Yahoo! Auctions Nhật Bản bằng tiếng Việt: xem giá quy đổi VND, dịch mô tả, đặt giá hộ và ship về Việt Nam.`;
+    // Trang tìm kiếm theo từ khóa tự do: không lập chỉ mục (tránh trang mỏng/trùng); trang danh mục thì có.
+    if (q) m.robots = 'noindex, follow';
+    m.canonical = cat && !q ? `${base}/search?category=${cat[0]}` : `${base}/search`;
+  } else if (p.startsWith('/item/')) {
+    const id = yahoo.parseAuctionId(req.params.id || p.slice(6));
+    if (!id) {
+      m.robots = 'noindex';
+      return m;
+    }
+    m.canonical = `${base}/item/${id}`;
+    m.type = 'product';
+    try {
+      const item = await Promise.race([getItemCached(id), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 3000))]);
+      const name = clip(item.title, 70);
+      m.title = `${name} – Đấu giá Yahoo Nhật | Đấu Giá Nhật`;
+      const price = Number(item.price) ? `Giá hiện tại ${Number(item.price).toLocaleString('ja-JP')} ¥. ` : '';
+      m.description = clip(`${price}Đấu giá hộ "${item.title}" từ Yahoo! Auctions Nhật Bản, xem mô tả tiếng Việt và ship về Việt Nam.`, 160);
+      if (item.images?.[0]) m.image = `${base}/img?url=${encodeURIComponent(item.images[0])}`;
+      m.product = { name: item.title, image: item.images?.[0] ? m.image : undefined, price: Number(item.price) || null, open: item.status ? item.status === 'open' : true };
+    } catch {
+      m.title = `Sản phẩm ${id} – Đấu giá Yahoo Nhật | Đấu Giá Nhật`;
+    }
+  }
+  return m;
+}
+
+/** Chèn thẻ meta vào HTML của ứng dụng (thay phần giữa <!--seo--> … <!--/seo-->). */
+export function renderHead(html, m, base) {
+  const ld = [{
+    '@context': 'https://schema.org', '@type': 'WebSite', name: SITE_NAME, url: `${base}/`,
+    inLanguage: 'vi-VN',
+    potentialAction: { '@type': 'SearchAction', target: `${base}/search?q={search_term_string}`, 'query-input': 'required name=search_term_string' },
+  }, {
+    '@context': 'https://schema.org', '@type': 'Organization', name: SITE_NAME, url: `${base}/`, logo: `${base}/logo.png`,
+  }];
+  if (m.product) {
+    ld.push({
+      '@context': 'https://schema.org', '@type': 'Product', name: m.product.name, image: m.product.image, url: m.canonical,
+      ...(m.product.price ? { offers: { '@type': 'Offer', priceCurrency: 'JPY', price: m.product.price, availability: m.product.open ? 'https://schema.org/InStock' : 'https://schema.org/SoldOut', url: m.canonical } } : {}),
+    });
+  }
+  const json = JSON.stringify(ld).replace(/</g, '\\u003c');
+  const tags = [
+    `<title>${esc(m.title)}</title>`,
+    `<meta name="description" content="${esc(m.description)}">`,
+    `<meta name="robots" content="${esc(m.robots)}">`,
+    `<link rel="canonical" href="${esc(m.canonical)}">`,
+    `<meta property="og:site_name" content="${esc(SITE_NAME)}">`,
+    `<meta property="og:locale" content="vi_VN">`,
+    `<meta property="og:type" content="${esc(m.type)}">`,
+    `<meta property="og:title" content="${esc(m.title)}">`,
+    `<meta property="og:description" content="${esc(m.description)}">`,
+    `<meta property="og:url" content="${esc(m.canonical)}">`,
+    `<meta property="og:image" content="${esc(m.image)}">`,
+    `<meta name="twitter:card" content="summary_large_image">`,
+    `<meta name="twitter:title" content="${esc(m.title)}">`,
+    `<meta name="twitter:description" content="${esc(m.description)}">`,
+    `<meta name="twitter:image" content="${esc(m.image)}">`,
+    `<script type="application/ld+json">${json}</script>`,
+  ].join('\n  ');
+  return html.replace(/<!--seo-->[\s\S]*?<!--\/seo-->/, `<!--seo-->\n  ${tags}\n  <!--/seo-->`);
+}
+
+export function robotsTxt(req) {
+  const base = baseUrl(req);
+  return [
+    'User-agent: *',
+    'Allow: /',
+    ...['/api/', '/admin', '/account', '/orders', '/cart', '/login', '/register', '/verify-email', '/img'].map((p) => `Disallow: ${p}`),
+    '',
+    `Sitemap: ${base}/sitemap.xml`,
+    '',
+  ].join('\n');
+}
+
+export function sitemapXml(req) {
+  const base = baseUrl(req);
+  const urls = [
+    ['/', 'daily', '1.0'],
+    ['/shipping', 'monthly', '0.7'],
+    ['/terms', 'yearly', '0.3'],
+    ...CATEGORIES.map(([id]) => [`/search?category=${id}`, 'hourly', '0.8']),
+  ];
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls
+    .map(([u, f, pr]) => `  <url><loc>${esc(base + u)}</loc><changefreq>${f}</changefreq><priority>${pr}</priority></url>`)
+    .join('\n')}\n</urlset>\n`;
+}
+
+// ---- Header bảo mật -------------------------------------------------------------------------
+const CSP = [
+  "default-src 'self'",
+  "script-src 'self'",
+  // style-src cần 'unsafe-inline' vì giao diện đặt style trực tiếp trên phần tử (không cho phép script).
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+  "font-src 'self' https://fonts.gstatic.com data:",
+  // Ảnh trong mô tả sản phẩm Yahoo nằm trên nhiều máy chủ khác nhau.
+  "img-src 'self' data: blob: https: http:",
+  "connect-src 'self' https://translate.googleapis.com",
+  "frame-src 'self'",
+  "worker-src 'self'",
+  "manifest-src 'self'",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+].join('; ');
+
+export function securityHeaders(req, res, next) {
+  res.setHeader('Content-Security-Policy', CSP);
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'no-referrer'); // ảnh Yahoo chặn hotlink theo Referer
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=(), usb=()');
+  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+  if (req.secure) res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  next();
+}

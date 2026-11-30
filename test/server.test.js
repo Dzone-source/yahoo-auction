@@ -158,3 +158,40 @@ test('trang giao diện được phục vụ cho các đường dẫn SPA', asyn
     assert.match(await r.text(), /<main id="app"/);
   }
 });
+
+test('SEO: mỗi trang có tiêu đề/mô tả/canonical riêng; trang riêng tư noindex; robots.txt và sitemap.xml', async () => {
+  const home = await (await realFetch(base + '/')).text();
+  assert.match(home, /<title>Đấu giá Yahoo Nhật Bản bằng tiếng Việt/);
+  assert.match(home, /<link rel="canonical" href="http:\/\/[^"]+\/">/);
+  assert.match(home, /"@type":"WebSite"/);
+  assert.equal((home.match(/<title>/g) || []).length, 1, 'chỉ một thẻ title');
+  const item = await (await realFetch(base + '/item/u1253589055')).text();
+  assert.match(item, /<link rel="canonical" href="[^"]+\/item\/u1253589055">/);
+  assert.match(item, /<meta property="og:type" content="product">/);
+  assert.match(item, /"@type":"Product"/);
+  const ship = await (await realFetch(base + '/shipping')).text();
+  assert.match(ship, /<title>Bảng giá vận chuyển hàng Nhật về Việt Nam/);
+  for (const p of ['/login', '/account', '/orders', '/cart']) {
+    assert.match(await (await realFetch(base + p)).text(), /<meta name="robots" content="noindex, nofollow">/, p);
+  }
+  const robots = await (await realFetch(base + '/robots.txt')).text();
+  assert.match(robots, /Disallow: \/api\//);
+  assert.match(robots, /Sitemap: http:\/\/.+\/sitemap\.xml/);
+  const sm = await realFetch(base + '/sitemap.xml');
+  assert.match(sm.headers.get('content-type'), /xml/);
+  assert.match(await sm.text(), /<loc>http:\/\/[^<]+\/search\?category=23632<\/loc>/);
+  // Ký tự đặc biệt trong từ khóa không phá được HTML
+  const xss = await (await realFetch(base + '/search?q=%22%3E%3Cscript%3Ealert(1)%3C%2Fscript%3E')).text();
+  assert.doesNotMatch(xss, /<script>alert\(1\)/);
+});
+
+test('header bảo mật: CSP, chống nhúng khung, nosniff', async () => {
+  for (const p of ['/', '/api/config']) {
+    const r = await realFetch(base + p);
+    assert.match(r.headers.get('content-security-policy'), /frame-ancestors 'none'/);
+    assert.match(r.headers.get('content-security-policy'), /script-src 'self'(;|$)/);
+    assert.equal(r.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(r.headers.get('x-frame-options'), 'DENY');
+    assert.equal(r.headers.get('x-powered-by'), null);
+  }
+});
