@@ -727,7 +727,7 @@ async function renderItem(id) {
               h('div', { class: 'bb-value' }, h('div', { class: 'price sm' }, yen(item.buyNowPrice)), h('div', { class: 'vnd' }, vnd(item.buyNowPrice))))
           : null,
         h('div', { class: 'bb-row ship-row' },
-          h('span', { class: 'bb-label' }, `Ship tới ${destName(item.shipping)}`),
+          h('span', { class: 'bb-label' }, 'Phí ship nội địa'),
           h('div', { class: 'bb-value' },
             h('div', { class: shipKnown(item.shipping) ? 'ship-fee' : 'ship-fee muted' }, shipText(item.shipping)),
             item.shipping?.status === 'fixed' ? h('div', { class: 'vnd' }, vnd(item.shipping.feeJpy)) : null,
@@ -766,7 +766,7 @@ async function renderItem(id) {
       h('span', { class: 'vnd' }, vnd(item.price + (shipKnown(item.shipping) ? item.shipping.feeJpy : 0)))),
     !currentUser
       ? h('a', { class: 'btn btn-bid', href: `/register?next=${encodeURIComponent(location.pathname)}`, 'data-link': true }, 'Đăng ký')
-      : serverConfig.bidsEnabled && !closed
+      : serverConfig.bidsEnabled !== false && !closed
         ? h('button', { class: 'btn btn-bid', type: 'button', onclick: () => bidBox.scrollIntoView({ behavior: 'smooth', block: 'center' }) }, 'Đặt giá')
         : h('a', { class: 'btn btn-bid', href: item.url, target: '_blank', rel: 'noopener' }, 'Xem trên Yahoo'));
   document.body.classList.add('has-mobile-bar');
@@ -855,7 +855,6 @@ function estimateLocal(jpy, st, shipJpy = 0) {
 }
 
 // Mô tả phí ship nội địa Nhật tới tỉnh nhận (mặc định Osaka).
-const destName = (ship) => (ship?.prefecture === '大阪府' || !ship?.prefecture ? 'Osaka' : ship.prefecture);
 function shipText(ship) {
   if (!ship) return 'Chưa lấy được phí ship';
   switch (ship.status) {
@@ -897,12 +896,19 @@ async function renderBidBox(box, item) {
   const registerBtn = () => h('a', { class: 'btn btn-bid btn-lg btn-block', href: `/register?next=${encodeURIComponent(location.pathname)}`, 'data-link': true }, 'Đăng ký');
   const loginLine = () => h('p', { class: 'bid-hint center' }, 'Đã có tài khoản? ',
     h('a', { href: `/login?next=${encodeURIComponent(location.pathname)}`, 'data-link': true }, 'Đăng nhập'));
-  if (!currentUser && (!serverConfig.bidsEnabled || closed)) {
+  // Chỉ coi là tắt khi máy chủ báo rõ bidsEnabled = false (không tải được cấu hình thì vẫn hiện form; máy chủ tự kiểm tra).
+  const bidsOff = serverConfig.bidsEnabled === false;
+  if (!currentUser && (bidsOff || closed)) {
     setChildren(box, registerBtn(), loginLine());
     return;
   }
-  if (!serverConfig.bidsEnabled) {
-    setChildren(box, h('a', { class: 'btn btn-bid btn-lg btn-block', href: item.url, target: '_blank', rel: 'noopener' }, closed ? 'Xem trên Yahoo ↗' : 'Đấu giá trên Yahoo ↗'));
+  if (bidsOff) {
+    setChildren(box,
+      h('div', { class: 'bid-head' }, h('strong', {}, 'Đặt giá qua Đấu Giá Nhật')),
+      h('div', { class: 'notice' }, 'Website đang tạm ngừng nhận đặt giá hộ. Vui lòng quay lại sau.',
+        currentUser.role === 'admin'
+          ? [h('br'), h('b', {}, 'Quản trị viên: '), 'bật lại ở ', h('a', { href: '/admin#settings' }, 'Quản trị → Cài đặt → “Nhận đặt giá hộ”'), '.']
+          : null));
     return;
   }
   const tooLate = closed || new Date(item.endTime).getTime() - Date.now() < 5 * 60 * 1000;
@@ -990,9 +996,8 @@ async function renderBidBox(box, item) {
     const e = estimateLocal(v, st, shipKnown(ship) ? ship.feeJpy : 0);
     setChildren(est,
       estRow(`Tiền hàng (${yen(v)} × ${st.rateVnd.toLocaleString('vi-VN')})`, fmtVnd(e.goodsVnd)),
-      estRow(`Ship tới kho ${destName(ship)} (${shipText(ship)})`, shipKnown(ship) ? fmtVnd(e.shipVnd) : '—'),
       estRow(`Phí đặt hộ${st.tier ? ` – hạng ${st.tier.label}` : ''} (${feeText(st)})`, fmtVnd(e.feeVnd)),
-      estRow(shipKnown(ship) ? 'Tổng tối đa (gồm ship tới Osaka)' : 'Tổng tối đa (chưa gồm ship)', fmtVnd(e.totalVnd), true),
+      estRow(shipKnown(ship) ? 'Tổng tối đa (gồm ship nội địa)' : 'Tổng tối đa (chưa gồm ship)', fmtVnd(e.totalVnd), true),
       estRow('Tiền cọc giữ lại ngay', fmtVnd(st.depositVnd)));
   };
   input.addEventListener('input', update);

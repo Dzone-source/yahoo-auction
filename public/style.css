@@ -844,3 +844,8 @@ body.has-mobile-bar .fab-tr { bottom: calc(84px + env(safe-area-inset-bottom)); 
   .tb-num { font-size: 22px; }
 }
 .bid-hint.center { text-align: center; }
+
+/* Logo ảnh */
+.logo-img { display: block; height: 52px; width: auto; }
+@media (max-width: 760px) { .logo-img { height: 38px; } }
+@media (max-width: 380px) { .logo-img { height: 32px; } }
