@@ -473,12 +473,18 @@ function adminJourneyBox(b) {
 
 // ---- Phí vận chuyển Nhật–Việt (cân khi hàng về kho VN) ------------------------------------
 let rateTiersCache = null;
+let specialCache = null;
 async function loadRateTiers() {
-  if (!rateTiersCache) rateTiersCache = (await api('/api/admin/shipping-rates')).tiers;
+  if (!rateTiersCache) {
+    const d = await api('/api/admin/shipping-rates');
+    rateTiersCache = d.tiers;
+    specialCache = d.special || [];
+  }
   return rateTiersCache;
 }
-function suggestIntlFee(w, tiers) {
+function suggestIntlFee(w, tiers, perKg = null) {
   const charged = Math.max(1, Number(w) || 0);
+  if (perKg) return Math.round((charged * perKg) / 1000) * 1000;
   const sorted = [...tiers].sort((a, b) => a.minKg - b.minKg);
   let tier = sorted[0];
   for (const t of sorted) if (charged >= t.minKg) tier = t;
@@ -494,18 +500,23 @@ function adminIntlBox(b) {
   const fee = h('input', { class: 'input', type: 'number', min: 0, step: 1000, placeholder: 'Phí (₫)', value: t.feeVnd ?? '', style: 'width:130px' });
   const note = h('input', { class: 'input', placeholder: 'Ghi chú (vd: phụ thu iPhone 500k)', value: t.note || '', maxlength: 255, style: 'min-width:200px;flex:1' });
   const hint = h('span', { class: 'small muted' });
-  w.addEventListener('input', async () => {
+  const kind = h('select', { class: 'input', style: 'max-width:220px' }, h('option', { value: '' }, 'Hàng thường (theo cân)'));
+  loadRateTiers().then(() => specialCache.forEach((x, i) => kind.append(h('option', { value: String(i) }, `${x.name} – ${fmtVnd(x.priceVnd)}/kg`)))).catch(() => {});
+  const recalc = async () => {
     const tiers = await loadRateTiers();
-    if (Number(w.value) > 0) {
-      fee.value = suggestIntlFee(w.value, tiers);
-      hint.textContent = `= ${Math.max(1, Number(w.value))} kg theo bảng giá (cộng phụ thu vào ô phí nếu có)`;
-    }
-  });
+    if (!(Number(w.value) > 0)) return;
+    const sp = kind.value !== '' ? specialCache[Number(kind.value)] : null;
+    fee.value = suggestIntlFee(w.value, tiers, sp?.priceVnd);
+    hint.textContent = `= ${Math.max(1, Number(w.value))} kg × ${sp ? `${fmtVnd(sp.priceVnd)}/kg (${sp.name})` : 'giá theo cân'} (cộng phụ thu theo chiếc vào ô phí nếu có)`;
+    if (sp && !note.value) note.value = sp.name;
+  };
+  w.addEventListener('input', recalc);
+  kind.addEventListener('change', recalc);
   return h('div', { class: 'order-note intl-admin' },
     h('div', {}, h('b', {}, '✈️ Phí vận chuyển Nhật–Việt: '),
       t.feeVnd !== null && t.feeVnd !== undefined ? [h('b', { style: 'color:var(--price)' }, fmtVnd(t.feeVnd)), ' – đã báo khách, chờ thanh toán'] : 'chưa nhập',
       t.prepayRequired ? h('span', { class: 'small muted' }, ' · khách trả xong mới thấy mã đơn & địa chỉ kho') : null),
-    h('div', { class: 'row', style: 'gap:6px;margin-top:6px;flex-wrap:wrap;align-items:center' }, w, fee, note,
+    h('div', { class: 'row', style: 'gap:6px;margin-top:6px;flex-wrap:wrap;align-items:center' }, kind, w, fee, note,
       h('button', { class: 'btn btn-sm btn-primary', type: 'button', onclick: async () => {
         try {
           const r = await api(`/api/admin/bids/${b.id}/intl-fee`, { method: 'PUT', json: { weightKg: w.value, feeVnd: fee.value === '' ? '' : Number(fee.value), note: note.value } });
@@ -541,6 +552,15 @@ async function shippingRatesPanel() {
     tbody.append(tr);
   };
   d.tiers.forEach(addRow);
+  const spBody = h('tbody');
+  const addSp = (x = { name: '', priceVnd: '' }) => {
+    const tr = h('tr', {},
+      h('td', {}, h('input', { class: 'input', name: 'spName', value: x.name, maxlength: 80, style: 'min-width:220px' })),
+      h('td', {}, h('input', { class: 'input', type: 'number', min: 1000, step: 1000, name: 'spPrice', value: x.priceVnd, style: 'width:130px' })),
+      h('td', {}, h('button', { class: 'btn btn-sm', type: 'button', onclick: () => tr.remove() }, 'Xóa')));
+    spBody.append(tr);
+  };
+  (d.special || []).forEach(addSp);
   const prepay = h('input', { type: 'checkbox', checked: d.prepayRequired });
   const ta = h('textarea', { class: 'input', rows: 14, style: 'height:auto;padding:8px 10px;width:100%;resize:vertical;font-family:ui-monospace,monospace;font-size:12px' });
   ta.value = d.html;
@@ -555,8 +575,9 @@ async function shippingRatesPanel() {
       minKg: Number(tr.querySelector('[name=minKg]').value), maxKg: tr.querySelector('[name=maxKg]').value === '' ? null : Number(tr.querySelector('[name=maxKg]').value),
       priceVnd: Number(tr.querySelector('[name=priceVnd]').value),
     }));
+    const special = [...spBody.querySelectorAll('tr')].map((tr) => ({ name: tr.querySelector('[name=spName]').value, priceVnd: Number(tr.querySelector('[name=spPrice]').value) }));
     try {
-      await api('/api/admin/shipping-rates', { method: 'PUT', json: { tiers, html: ta.value, prepayRequired: prepay.checked } });
+      await api('/api/admin/shipping-rates', { method: 'PUT', json: { tiers, special, html: ta.value, prepayRequired: prepay.checked } });
       rateTiersCache = null;
       toast('Đã lưu bảng giá vận chuyển.');
     } catch (ex) {
@@ -570,6 +591,10 @@ async function shippingRatesPanel() {
     h('div', { class: 'table-wrap' }, h('table', { class: 'data' },
       h('thead', {}, h('tr', {}, ['Từ (kg)', 'Đến (kg)', 'Giá (₫/kg)', ''].map((x) => h('th', {}, x)))), tbody)),
     h('button', { class: 'btn btn-sm', type: 'button', style: 'margin-top:6px', onclick: () => addRow() }, '+ Thêm mức'),
+    h('h3', {}, 'Giá theo kg riêng theo loại hàng (thay cho giá theo cân)'),
+    h('div', { class: 'table-wrap' }, h('table', { class: 'data' },
+      h('thead', {}, h('tr', {}, ['Loại hàng', 'Giá (₫/kg)', ''].map((x) => h('th', {}, x)))), spBody)),
+    h('button', { class: 'btn btn-sm', type: 'button', style: 'margin-top:6px', onclick: () => addSp() }, '+ Thêm loại hàng'),
     h('h3', {}, 'Bảng giá hiển thị cho khách (trang "Bảng giá ship Nhật–Việt")'),
     h('p', { class: 'muted small' }, 'Nội dung HTML (bảng, tiêu đề, danh sách…). ', h('a', { href: '/shipping', target: '_blank' }, 'Xem trang khách thấy ↗')),
     h('div', { class: 'grid-2' }, h('div', {}, ta), preview),

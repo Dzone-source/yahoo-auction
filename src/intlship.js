@@ -34,6 +34,7 @@ export const DEFAULT_SHIPPING_HTML = `<h2>Bảng giá vận chuyển tuyến Nh�
 <tr><td>Đồng hồ thường (&lt; 5 man)</td><td>150.000 ₫ / chiếc + cân thường</td></tr>
 <tr><td>iPad</td><td>450.000 ₫ / chiếc + cân thường</td></tr>
 <tr><td>Thuốc lá, rượu (&lt; 3 man)</td><td>180.000 ₫ / chai + cân thường</td></tr>
+<tr><td><b>Đồ điện tử (chung)</b></td><td>210.000 ₫ / kg</td></tr>
 <tr><td>Loa đài, âm ly, TV, đồ điện (&lt; 24kg)</td><td>220.000 ₫ / kg</td></tr>
 <tr><td>Gậy golf</td><td>200.000 ₫ / kg</td></tr>
 <tr><td>Bì thư, giấy tờ, thẻ</td><td>250.000 ₫ / bộ</td></tr>
@@ -76,6 +77,25 @@ export function suggestFee(weightKg, tiers) {
   let tier = sorted[0];
   for (const t of sorted) if (w >= t.minKg) tier = t;
   return { chargedKg: Math.round(w * 100) / 100, priceVnd: tier.priceVnd, feeVnd: Math.round((w * tier.priceVnd) / 1000) * 1000 };
+}
+
+/** Giá theo kg riêng cho từng loại hàng (đồ điện tử, loa đài…): thay cho giá theo cân thường. */
+export function specialRates(s) {
+  try {
+    const t = JSON.parse(s.intlSpecialRatesRaw || '[]');
+    if (Array.isArray(t)) return t.filter((x) => x && x.name && Number(x.priceVnd) > 0).map((x) => ({ name: String(x.name).slice(0, 80), priceVnd: Number(x.priceVnd) }));
+  } catch {
+    /* bỏ qua */
+  }
+  return [];
+}
+function validateSpecial(input) {
+  if (!Array.isArray(input) || input.length > 20) throw new HttpError(400, 'Danh sách giá theo loại hàng không hợp lệ.');
+  return input.filter((x) => String(x?.name || '').trim()).map((x) => {
+    const priceVnd = Number(x.priceVnd);
+    if (!Number.isInteger(priceVnd) || priceVnd <= 0 || priceVnd > 1e8) throw new HttpError(400, `Giá của "${x.name}" phải là số nguyên ₫/kg dương.`);
+    return { name: String(x.name).trim().slice(0, 80), priceVnd };
+  });
 }
 
 function validateTiers(input) {
@@ -161,7 +181,7 @@ export function shippingRatesRouter() {
   const r = express.Router();
   r.get('/', wrap(async (_req, res) => {
     const s = await getSettings();
-    res.json({ html: cleanRatesHtml(s.shippingRatesHtml || DEFAULT_SHIPPING_HTML), tiers: rateTiers(s), prepayRequired: s.intlPrepayRequired });
+    res.json({ html: cleanRatesHtml(s.shippingRatesHtml || DEFAULT_SHIPPING_HTML), tiers: rateTiers(s), special: specialRates(s), prepayRequired: s.intlPrepayRequired });
   }));
   return r;
 }
@@ -173,7 +193,7 @@ export function intlAdminRouter() {
 
   r.get('/shipping-rates', wrap(async (_req, res) => {
     const s = await getSettings();
-    res.json({ html: s.shippingRatesHtml || DEFAULT_SHIPPING_HTML, isDefault: !s.shippingRatesHtml, defaultHtml: DEFAULT_SHIPPING_HTML, tiers: rateTiers(s), prepayRequired: s.intlPrepayRequired });
+    res.json({ html: s.shippingRatesHtml || DEFAULT_SHIPPING_HTML, isDefault: !s.shippingRatesHtml, defaultHtml: DEFAULT_SHIPPING_HTML, tiers: rateTiers(s), special: specialRates(s), prepayRequired: s.intlPrepayRequired });
   }));
 
   r.put('/shipping-rates', wrap(async (req, res) => {
@@ -185,8 +205,9 @@ export function intlAdminRouter() {
     }
     if (b.tiers !== undefined) await setSetting('intl_rate_tiers', JSON.stringify(validateTiers(b.tiers)), req.user.id);
     if (b.prepayRequired !== undefined) await setSetting('intl_prepay_required', b.prepayRequired ? '1' : '0', req.user.id);
+    if (b.special !== undefined) await setSetting('intl_special_rates', JSON.stringify(validateSpecial(b.special)), req.user.id);
     const s = await getSettings();
-    res.json({ ok: true, tiers: rateTiers(s), prepayRequired: s.intlPrepayRequired });
+    res.json({ ok: true, tiers: rateTiers(s), special: specialRates(s), prepayRequired: s.intlPrepayRequired });
   }));
 
   // Nhập cân nặng + phí vận chuyển Nhật–Việt cho đơn (khi hàng về kho VN), báo khách thanh toán.
@@ -205,7 +226,7 @@ export function intlAdminRouter() {
     const note = String(req.body?.note ?? '').trim().slice(0, 255) || null;
     await query('UPDATE bid_requests SET intl_weight_kg = ?, intl_fee_vnd = ?, intl_note = ? WHERE id = ?', [weight, fee, note, id]);
     await createNotification(bid.user_id, {
-      type: 'intl', bidId: id, title: `💳 Phí vận chuyển Nhật–Việt đơn ${code(id)}: ${vnd(fee)}`,
+      type: 'intl', bidId: id, title: `💳 Phí vận chuyển Nhật–Việt đơn #${id}: ${vnd(fee)}`,
       message: `"${shortName(bid)}"${weight ? ` nặng ${weight} kg` : ''}. Phí vận chuyển về Việt Nam: ${vnd(fee)}${note ? ` (${note})` : ''}. Vui lòng thanh toán ở trang Đơn đấu giá${s.intlPrepayRequired ? ' để nhận mã đơn hàng và địa chỉ kho' : ''}.`,
       link: '/orders',
     }).catch(() => {});

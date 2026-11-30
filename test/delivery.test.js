@@ -154,3 +154,13 @@ test('bảng giá vận chuyển Nhật–Việt: công khai, admin sửa mức 
   assert.equal(mine.code, `DG${String(id).padStart(6, '0')}`);
   await admin.put('/api/admin/shipping-rates', { prepayRequired: true });
 });
+
+test('giá theo kg riêng theo loại hàng: đồ điện tử 210.000 ₫/kg (mặc định), admin sửa được', async () => {
+  const pub = (await client().get('/api/shipping-rates')).data;
+  assert.deepEqual(pub.special[0], { name: 'Đồ điện tử (chung)', priceVnd: 210000 });
+  assert.match(pub.html, /Đồ điện tử \(chung\).*?210\.000 ₫ \/ kg/s);
+  assert.equal((await admin.put('/api/admin/shipping-rates', { special: [{ name: 'X', priceVnd: 0 }] })).status, 400);
+  const r = await admin.put('/api/admin/shipping-rates', { special: [{ name: 'Đồ điện tử (chung)', priceVnd: 215000 }, { name: '', priceVnd: 1 }] });
+  assert.deepEqual(r.data.special, [{ name: 'Đồ điện tử (chung)', priceVnd: 215000 }]);
+  await admin.put('/api/admin/shipping-rates', { special: pub.special });
+});

@@ -25,6 +25,12 @@ const DEFAULT_SETTINGS = {
   ship_dest_pref: '27',
   zalo_phone: '0796969444',
   intl_prepay_required: '1',
+  intl_special_rates: JSON.stringify([
+    { name: 'Đồ điện tử (chung)', priceVnd: 210000 },
+    { name: 'Loa đài, âm ly, TV, đồ điện', priceVnd: 220000 },
+    { name: 'Gậy golf', priceVnd: 200000 },
+    { name: 'Cần câu, hàng quá khổ, xe đạp, bonsai', priceVnd: 240000 },
+  ]),
   intl_rate_tiers: JSON.stringify([{ minKg: 1, maxKg: 9, priceVnd: 175000 }, { minKg: 10, maxKg: 15, priceVnd: 170000 }, { minKg: 16, maxKg: null, priceVnd: 165000 }]),
   smtp_host: '',
   smtp_port: '587',
@@ -456,6 +462,7 @@ export async function getSettings() {
     zaloPhone: map.zalo_phone ?? DEFAULT_SETTINGS.zalo_phone,
     intlPrepayRequired: (map.intl_prepay_required ?? DEFAULT_SETTINGS.intl_prepay_required) !== '0',
     intlRateTiersRaw: map.intl_rate_tiers || DEFAULT_SETTINGS.intl_rate_tiers,
+    intlSpecialRatesRaw: map.intl_special_rates || DEFAULT_SETTINGS.intl_special_rates,
     shippingRatesHtml: map.shipping_rates_html || '',
     smtp: {
       host: map.smtp_host || '',

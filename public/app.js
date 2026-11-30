@@ -1097,7 +1097,7 @@ async function renderBidBox(box, item, opts = {}) {
 
   const won = data.bids.find((b) => ['won', 'completed'].includes(b.status));
   const wonNotice = won
-    ? h('div', { class: 'notice' }, `Bạn đã thắng sản phẩm này (đơn ${won.code}, giá ${yen(won.finalPriceJpy)}). `, h('a', { href: '/orders', 'data-link': true }, 'Xem đơn'))
+    ? h('div', { class: 'notice' }, `Bạn đã thắng sản phẩm này (đơn ${won.code || `#${won.id}`}, giá ${yen(won.finalPriceJpy)}). `, h('a', { href: '/orders', 'data-link': true }, 'Xem đơn'))
     : null;
   if (tooLate) {
     setChildren(box, head, wonNotice, lateNotice);
@@ -1219,25 +1219,34 @@ async function renderShipping() {
   }
   const kg = h('input', { class: 'dl-input', type: 'number', min: 0, step: 0.1, inputmode: 'decimal', placeholder: 'Cân nặng (kg)', style: 'max-width:160px' });
   const out = h('div', { class: 'ship-calc-out' });
+  const kind = h('select', { class: 'dl-input', style: 'max-width:260px' },
+    h('option', { value: '' }, 'Hàng thường (theo cân)'),
+    (d.special || []).map((x, i) => h('option', { value: String(i) }, `${x.name} – ${fmtVnd(x.priceVnd)}/kg`)));
   const calc = () => {
     const w = Number(kg.value);
-    if (!(w > 0)) return setChildren(out, h('span', { class: 'muted' }, 'Nhập cân nặng để ước tính cước bay (chưa gồm phụ thu).'));
+    if (!(w > 0)) return setChildren(out, h('span', { class: 'muted' }, 'Nhập cân nặng để ước tính cước bay (chưa gồm phụ thu theo chiếc).'));
     const charged = Math.max(1, w);
-    const tiers = [...d.tiers].sort((a, b) => a.minKg - b.minKg);
-    let tier = tiers[0];
-    for (const t of tiers) if (charged >= t.minKg) tier = t;
-    const fee = Math.round((charged * tier.priceVnd) / 1000) * 1000;
-    setChildren(out, `${charged} kg × ${fmtVnd(tier.priceVnd)}/kg ≈ `, h('b', { class: 'price' }, fmtVnd(fee)),
+    let price;
+    if (kind.value !== '') price = d.special[Number(kind.value)].priceVnd;
+    else {
+      const tiers = [...d.tiers].sort((a, b) => a.minKg - b.minKg);
+      let tier = tiers[0];
+      for (const t of tiers) if (charged >= t.minKg) tier = t;
+      price = tier.priceVnd;
+    }
+    const fee = Math.round((charged * price) / 1000) * 1000;
+    setChildren(out, `${charged} kg × ${fmtVnd(price)}/kg ≈ `, h('b', { class: 'price' }, fmtVnd(fee)),
       w < 1 ? h('span', { class: 'small muted' }, ' (hàng dưới 1kg tính 1kg)') : null);
   };
   kg.addEventListener('input', calc);
+  kind.addEventListener('change', calc);
   calc();
   setChildren(app, h('article', { class: 'terms-page panel shipping-page' },
     h('div', { class: 'notice ship-explain' },
       h('b', {}, 'Lưu ý: '), 'Phí vận chuyển Nhật–Việt ', h('b', {}, 'không nằm trong tiền thanh toán đơn hàng'),
       '. Hàng được cân khi về kho Việt Nam, tính theo bảng giá dưới đây; bạn thanh toán phí này ',
       d.prepayRequired ? h('b', {}, 'trước khi nhận hàng — thanh toán xong mới hiện mã đơn hàng và địa chỉ kho.') : 'khi nhận hàng.'),
-    h('div', { class: 'ship-calc' }, h('b', {}, '🧮 Ước tính cước bay: '), kg, out),
+    h('div', { class: 'ship-calc' }, h('b', {}, '🧮 Ước tính cước bay: '), kind, kg, out),
     h('div', { class: 'terms-body rates-body', html: d.html })));
 }
 
@@ -1985,7 +1994,7 @@ async function renderCart() {
           h('span', { class: 'price' }, yen(it.price)), ' ', h('span', { class: 'vnd' }, vnd(it.price)),
           it.bids !== null && it.bids !== undefined ? h('span', { class: 'small muted' }, ` · ${it.bids} lượt`) : null),
         it.order ? h('div', { class: `cart-order${it.price > it.order.maxBidJpy ? ' outbid' : ''}` },
-          h('b', {}, `Đơn ${it.order.code}`), ' ', statusBadge(it.order.status), ' · giá tối đa của bạn ', h('b', {}, yen(it.order.maxBidJpy)),
+          h('b', {}, `Đơn ${it.order.code || `#${it.order.id}`}`), ' ', statusBadge(it.order.status), ' · giá tối đa của bạn ', h('b', {}, yen(it.order.maxBidJpy)),
           it.price > it.order.maxBidJpy ? h('div', { class: 'warn-text small' }, 'Giá hiện tại đã vượt giá tối đa của bạn.') : null) : null,
         h('div', { class: 'order-actions' },
           it.ended ? null : h('button', { class: 'btn btn-sm btn-bid', type: 'button', onclick: () => quickBidDialog(it.auctionId, {
