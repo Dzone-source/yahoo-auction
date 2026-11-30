@@ -364,12 +364,12 @@ Mỗi lần chỉ đặt một đơn, đơn sắp kết thúc được đặt tr
 
 #### Vận chuyển Nhật – Việt (cân khi hàng về kho Việt Nam)
 
-- Menu **🚚 Bảng giá ship Nhật–Việt** (`/shipping`): bảng giá cước bay theo cân, các mặt hàng phụ thu, lưu ý và ô
-  lưu ý. Nội dung sửa ở **Cài đặt → Vận chuyển Nhật–Việt** trong `/admin`.
+- Menu **🚚 Bảng giá ship Nhật–Việt** (`/shipping`): bảng giá cước bay theo cân, các mặt hàng phụ thu và lưu ý.
+  Nội dung sửa ở **Cài đặt → Vận chuyển Nhật–Việt** trong `/admin`.
 - Phí vận chuyển Nhật–Việt của từng đơn do admin **tự nhập** (cân + số tiền) ở thẻ đơn hàng; không có bảng tự tính.
 - Thứ tự thanh toán: khách trả **tiền hàng trước**; phí vận chuyển Nhật–Việt chỉ thanh toán được khi đơn đã trả tiền hàng.
 - Phí này **không nằm trong tiền thanh toán đơn hàng** (ghi rõ dưới "Giá dự kiến", trong hóa đơn và điều khoản).
-- Hàng về kho Việt Nam: ở **Đơn đặt giá**, nhập **cân nặng** → phí tự tính theo mức giá (sửa được, thêm phụ thu/ghi
+- Hàng về kho Việt Nam: ở **Đơn đặt giá**, nhập **cân nặng** và **phí** (thêm phụ thu/ghi
   chú) → **Gửi phí cho khách**. Khách được báo và **thanh toán bằng số dư** ở trang Đơn đấu giá (hoặc bạn bấm **Đã
   thu phí trực tiếp** nếu khách trả tiền mặt/chuyển khoản riêng).
 - Bật **"Khách phải thanh toán phí vận chuyển trước khi nhận hàng"** (mặc định): **mã đơn hàng, phiếu nhận hàng (QR)
