@@ -1,4 +1,5 @@
 // Nạp tiền vào ví bằng chuyển khoản VietQR (khách gửi yêu cầu, quản trị viên duyệt) và hóa đơn đơn thắng.
+import { createNotification, notifyAdmins } from './notify.js';
 import express from 'express';
 import { query, one, withTransaction, getSettings } from './db.js';
 import { HttpError, requireUser, requireAdmin } from './auth.js';
@@ -83,6 +84,13 @@ export function topupsRouter() {
        VALUES (?, ?, ?, 'pending', ?, UTC_TIMESTAMP())`,
       [req.user.id, amount, transferContent(s, req.user.id), note],
     );
+    const vndText = `${amount.toLocaleString('vi-VN')} ₫`;
+    await notifyAdmins({
+      type: 'admin_topup',
+      title: `💰 Yêu cầu nạp tiền mới #${ins.insertId}: ${vndText}`,
+      message: `${req.user.name} (${req.user.email}) báo đã chuyển ${vndText}, nội dung "${transferContent(s, req.user.id)}". Đối chiếu sao kê rồi duyệt.`,
+      link: '/admin#finance',
+    });
     res.status(201).json({ request: publicTopup(await one('SELECT * FROM topup_requests WHERE id = ?', [ins.insertId])) });
   }));
 
@@ -145,6 +153,13 @@ export function adminTopupsRouter() {
       );
       return c.one('SELECT t.*, u.email AS user_email, u.name AS user_name, u.balance_vnd AS user_balance FROM topup_requests t JOIN users u ON u.id = t.user_id WHERE t.id = ?', [id]);
     });
+    const credited = Number(result.credited_vnd);
+    await createNotification(result.user_id, {
+      type: 'topup',
+      title: `✅ Đã nạp ${credited.toLocaleString('vi-VN')} ₫ vào ví`,
+      message: `Yêu cầu nạp tiền #${id} đã được duyệt. Số dư hiện tại: ${Number(result.user_balance).toLocaleString('vi-VN')} ₫.${adminNote ? ` Ghi chú: ${adminNote}` : ''}`,
+      link: '/account#wallet',
+    }).catch((err) => console.error('notify:', err.message));
     res.json({ request: publicTopup(result) });
   }));
 
@@ -155,6 +170,13 @@ export function adminTopupsRouter() {
       [adminNote, req.user.id, Number(req.params.id)],
     );
     if (!result.affectedRows) throw new HttpError(409, 'Yêu cầu không còn chờ duyệt.');
+    const t = await one('SELECT * FROM topup_requests WHERE id = ?', [Number(req.params.id)]);
+    await createNotification(t.user_id, {
+      type: 'topup',
+      title: `❌ Yêu cầu nạp tiền #${t.id} chưa được duyệt`,
+      message: `Chúng tôi chưa xác nhận được khoản chuyển ${Number(t.amount_vnd).toLocaleString('vi-VN')} ₫.${adminNote ? ` Lý do: ${adminNote}.` : ''} Vui lòng kiểm tra lại hoặc liên hệ chúng tôi.`,
+      link: '/account#wallet',
+    }).catch((err) => console.error('notify:', err.message));
     res.json({ ok: true });
   }));
 

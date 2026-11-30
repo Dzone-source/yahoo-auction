@@ -220,3 +220,28 @@ test('admin đổi thông tin ngân hàng và tiền tố nội dung', async () 
   assert.equal((await cust.get('/api/topups')).data.transferContent, `DGN${custId}`);
   await admin.put('/api/admin/settings', { topupContentPrefix: '' });
 });
+
+test('thông báo: khách gửi yêu cầu nạp -> admin được báo; duyệt/từ chối -> khách được báo', async () => {
+  await admin.post('/api/notifications/read-all');
+  await cust.post('/api/notifications/read-all');
+  const r = await cust.post('/api/topups', { amountVnd: 250000 });
+  assert.equal(r.status, 201);
+  const reqId = r.data.request.id;
+  let notes = (await admin.get('/api/notifications?unread=1')).data.notifications;
+  const n = notes.find((x) => x.type === 'admin_topup');
+  assert.ok(n, 'admin nhận thông báo');
+  assert.match(n.title, new RegExp(`#${reqId}.*250\\.000 ₫`));
+  assert.equal(n.link, '/admin#finance');
+  assert.equal((await cust.get('/api/notifications?unread=1')).data.unread, 0, 'khách không nhận thông báo của admin');
+
+  await admin.post(`/api/admin/topups/${reqId}/approve`, { amountVnd: 250000 });
+  notes = (await cust.get('/api/notifications?unread=1')).data.notifications;
+  const ok = notes.find((x) => x.type === 'topup');
+  assert.match(ok.title, /Đã nạp 250\.000 ₫ vào ví/);
+  assert.match(ok.message, /Số dư hiện tại: [\d.]+ ₫/);
+
+  const r2 = await cust.post('/api/topups', { amountVnd: 120000 });
+  await admin.post(`/api/admin/topups/${r2.data.request.id}/reject`, { adminNote: 'Không thấy giao dịch' });
+  notes = (await cust.get('/api/notifications?unread=1')).data.notifications;
+  assert.ok(notes.some((x) => x.type === 'topup' && /chưa được duyệt/.test(x.title) && /Không thấy giao dịch/.test(x.message)));
+});

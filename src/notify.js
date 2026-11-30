@@ -21,6 +21,15 @@ export async function createNotification(userId, { type, bidId = null, title, me
   return r.insertId;
 }
 
+/** Gửi thông báo tới mọi quản trị viên đang hoạt động (hiện trong trang quản trị + đẩy tới trình duyệt). */
+export async function notifyAdmins({ type, title, message, link = '/admin', bidId = null }) {
+  const admins = await query("SELECT id FROM users WHERE role = 'admin' AND status = 'active'");
+  for (const a of admins) {
+    await createNotification(a.id, { type, bidId, title, message, link }).catch((err) => console.error('notify-admin:', err.message));
+  }
+  return admins.length;
+}
+
 function publicNotification(n) {
   return { id: n.id, type: n.type, bidId: n.bid_id, title: n.title, message: n.message, link: n.link, createdAt: iso(n.created_at), read: !!n.read_at };
 }

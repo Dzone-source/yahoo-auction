@@ -1823,6 +1823,15 @@ async function pollNotifications() {
     renderUserMenu();
   }
   const fresh = data.notifications.filter((n) => !shownNotices.has(n.id)).reverse();
+  // Nạp tiền được duyệt -> cập nhật số dư trên header ngay.
+  if (fresh.some((n) => n.type === 'topup')) {
+    api('/api/auth/me').then((me) => {
+      if (me.user && currentUser) {
+        currentUser = { ...currentUser, balanceVnd: me.user.balanceVnd };
+        renderUserMenu();
+      }
+    }).catch(() => {});
+  }
   for (const n of fresh) {
     shownNotices.add(n.id);
     noticeQueue.push(n);
@@ -1850,7 +1859,10 @@ function showNextNotice() {
     await markRead();
     unreadCount = Math.max(0, unreadCount - 1);
     renderUserMenu();
-    if (go && n.link) navigate(n.link);
+    if (go && n.link) {
+      if (n.link.startsWith('/admin')) location.href = n.link; // trang quản trị không thuộc ứng dụng này
+      else navigate(n.link);
+    }
   };
   dlg.addEventListener('close', () => {
     dlg.remove();
@@ -1858,7 +1870,7 @@ function showNextNotice() {
     setTimeout(showNextNotice, 300);
   });
   setChildren(dlg,
-    h('div', { class: 'notice-icon', 'aria-hidden': 'true' }, n.type === 'outbid' ? '⚠️' : '🔔'),
+    h('div', { class: 'notice-icon', 'aria-hidden': 'true' }, n.type === 'outbid' ? '⚠️' : n.type === 'topup' ? '💰' : '🔔'),
     h('h2', {}, n.title),
     h('p', {}, n.message),
     h('div', { class: 'dialog-actions' },
@@ -1902,7 +1914,10 @@ function b64ToBytes(b64) {
   return Uint8Array.from(s, (c) => c.charCodeAt(0));
 }
 
+const insecureMsg = () => `Thông báo chỉ hoạt động khi mở website bằng https:// (tên miền). Bạn đang mở bằng ${location.protocol}//${location.host} nên trình duyệt tắt tính năng này.`;
+
 async function pushState() {
+  if (!window.isSecureContext) return { supported: false, insecure: true, permission: 'unsupported', subscribed: false };
   if (!pushSupported()) return { supported: false, permission: 'unsupported', subscribed: false };
   const reg = swReg || (await navigator.serviceWorker.getRegistration());
   const sub = reg ? await reg.pushManager.getSubscription() : null;
@@ -1911,13 +1926,15 @@ async function pushState() {
 
 /** Bật thông báo: xin quyền (cần người dùng bấm), đăng ký với trình duyệt, gửi lên máy chủ. */
 async function enablePush({ test = true } = {}) {
+  if (!window.isSecureContext) throw new Error(insecureMsg());
   if (!pushSupported()) {
     throw new Error(isIos() && !isStandalone()
       ? 'Trên iPhone/iPad: bấm nút Chia sẻ → "Thêm vào MH chính", mở website từ biểu tượng đó rồi bật thông báo.'
       : 'Trình duyệt này không hỗ trợ thông báo đẩy.');
   }
   const perm = await Notification.requestPermission();
-  if (perm !== 'granted') throw new Error('Bạn đã chặn thông báo. Hãy cho phép thông báo cho website trong cài đặt trình duyệt (biểu tượng ổ khóa cạnh địa chỉ web).');
+  if (perm === 'default') throw new Error('Bạn chưa bấm "Cho phép". Trên Chrome điện thoại, hộp hỏi có thể chỉ hiện dạng biểu tượng chuông nhỏ trên thanh địa chỉ: bấm vào đó → Cho phép.');
+  if (perm !== 'granted') throw new Error('Trình duyệt đang chặn thông báo của website. Vào Tài khoản → Thông báo trên trình duyệt để xem cách bật lại.');
   const reg = swReg || (await registerSw()) || (await navigator.serviceWorker.ready);
   const { publicKey } = await api('/api/push/key');
   let sub = await reg.pushManager.getSubscription();
@@ -1994,6 +2011,11 @@ function pushPanel() {
   const actions = h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' });
   const paint = async () => {
     const st = await pushState();
+    if (st.insecure) {
+      setChildren(status, '⚠️ ', insecureMsg());
+      setChildren(actions);
+      return;
+    }
     if (!st.supported) {
       setChildren(status, isIos() && !isStandalone()
         ? 'Trên iPhone/iPad: bấm nút Chia sẻ → "Thêm vào MH chính", mở website từ biểu tượng trên màn hình chính, rồi bật thông báo tại đây.'
@@ -2002,8 +2024,11 @@ function pushPanel() {
       return;
     }
     if (st.permission === 'denied') {
-      setChildren(status, '⛔ Bạn đã chặn thông báo. Mở cài đặt trang (biểu tượng ổ khóa cạnh địa chỉ web) → Thông báo → Cho phép, rồi tải lại trang.');
-      setChildren(actions);
+      setChildren(status, '⛔ Trình duyệt đang chặn thông báo của website. ',
+        /Android/.test(navigator.userAgent)
+          ? 'Trên Chrome Android: bấm biểu tượng ⓘ / ổ khóa cạnh địa chỉ web → Quyền → Thông báo → Cho phép (nếu điện thoại tắt thông báo của Chrome: Cài đặt điện thoại → Ứng dụng → Chrome → Thông báo → Bật). Sau đó tải lại trang.'
+          : 'Bấm biểu tượng ổ khóa cạnh địa chỉ web → Thông báo → Cho phép, rồi tải lại trang.');
+      setChildren(actions, h('button', { class: 'btn btn-sm', type: 'button', onclick: () => location.reload() }, 'Tôi đã cho phép – tải lại'));
       return;
     }
     setChildren(status, st.subscribed

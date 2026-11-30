@@ -1287,9 +1287,129 @@ const DEFAULT_VERIFY_BODY = `<p>Xin chào <b>{{name}}</b>,</p>
 <p>Link có hiệu lực trong 24 giờ. Nếu bạn không đăng ký, hãy bỏ qua email này.</p>
 <p>Trân trọng,<br>{{site}}</p>`;
 
+// ---- Thông báo cho quản trị viên (yêu cầu nạp tiền mới…) ---------------------------------------
+let adminUnread = 0;
+let adminNotes = [];
+const seenNotes = new Set();
+let firstPoll = true;
+const bellBtn = h('button', { class: 'btn btn-ghost btn-sm bell-btn', type: 'button', title: 'Thông báo', onclick: () => toggleNotePanel() });
+const notePanel = h('div', { class: 'note-panel', hidden: true });
+const noteStack = h('div', { class: 'note-stack', 'aria-live': 'polite' });
+document.body.append(noteStack);
+
+function paintBell() {
+  setChildren(bellBtn, '🔔', adminUnread ? h('span', { class: 'bell-n' }, adminUnread > 99 ? '99+' : adminUnread) : null);
+}
+function openNoteLink(n) {
+  api(`/api/notifications/${n.id}/read`, { method: 'POST', json: {} }).catch(() => {});
+  if (!n.link) return;
+  if (n.link.startsWith('/admin#')) location.hash = n.link.slice(6);
+  else if (n.link.startsWith('/admin')) location.hash = '#overview';
+  else window.open(n.link, '_blank');
+}
+function popNote(n) {
+  const card = h('div', { class: `note-card t-${n.type}`, role: 'alert', onclick: () => { card.remove(); openNoteLink(n); pollAdminNotes(); } },
+    h('button', { class: 'note-x', type: 'button', 'aria-label': 'Đóng', onclick: (e) => { e.stopPropagation(); card.remove(); } }, '×'),
+    h('b', {}, n.title), h('div', { class: 'small' }, n.message));
+  noteStack.prepend(card);
+  setTimeout(() => card.remove(), 20000);
+}
+function toggleNotePanel(force) {
+  notePanel.hidden = force !== undefined ? !force : !notePanel.hidden;
+  if (notePanel.hidden) return;
+  setChildren(notePanel,
+    h('div', { class: 'np-head' }, h('b', {}, 'Thông báo'),
+      h('button', { class: 'link-btn small', type: 'button', onclick: async () => {
+        await api('/api/notifications/read-all', { method: 'POST', json: {} }).catch(() => {});
+        await pollAdminNotes();
+        toggleNotePanel(true);
+      } }, 'Đánh dấu đã đọc')),
+    pushToggle(),
+    adminNotes.length
+      ? adminNotes.slice(0, 20).map((n) => h('button', { type: 'button', class: `np-item${n.read ? '' : ' unread'}`, onclick: () => { toggleNotePanel(false); openNoteLink(n); setTimeout(pollAdminNotes, 300); } },
+          h('b', {}, n.title), h('span', { class: 'small' }, n.message), h('span', { class: 'small muted' }, fmtDate(n.createdAt))))
+      : h('p', { class: 'muted small', style: 'padding:8px 12px' }, 'Chưa có thông báo.'));
+}
+document.addEventListener('click', (e) => {
+  if (!notePanel.hidden && !notePanel.contains(e.target) && !bellBtn.contains(e.target)) toggleNotePanel(false);
+});
+
+async function pollAdminNotes() {
+  let data;
+  try {
+    data = await api('/api/notifications');
+  } catch {
+    return;
+  }
+  adminNotes = data.notifications;
+  adminUnread = data.unread;
+  paintBell();
+  const fresh = adminNotes.filter((n) => !n.read && !seenNotes.has(n.id));
+  fresh.forEach((n) => seenNotes.add(n.id));
+  if (!firstPoll) fresh.reverse().forEach(popNote);
+  firstPoll = false;
+  // Có yêu cầu nạp tiền mới: cập nhật mục đang xem (nếu không đang mở hộp thoại).
+  if (fresh.some((n) => n.type === 'admin_topup') && !document.querySelector('dialog[open]') && ['overview', 'finance'].includes(currentTab())) route();
+  try {
+    const st = await api('/api/admin/stats');
+    const link = document.querySelector('.admin-nav a[data-tab="finance"]');
+    link?.querySelector('.nav-n')?.remove();
+    if (st.topupsPending > 0) link?.append(h('span', { class: 'nav-n' }, st.topupsPending));
+  } catch {
+    /* bỏ qua */
+  }
+}
+
+// Thông báo đẩy của trình duyệt cho quản trị viên (dùng chung service worker với website).
+const pushOk = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+async function adminPushSub() {
+  const reg = await navigator.serviceWorker.getRegistration('/');
+  return reg ? reg.pushManager.getSubscription() : null;
+}
+async function enableAdminPush() {
+  const perm = await Notification.requestPermission();
+  if (perm !== 'granted') throw new Error('Trình duyệt đang chặn thông báo. Cho phép trong cài đặt trang (biểu tượng ổ khóa) rồi thử lại.');
+  const reg = await navigator.serviceWorker.register('/sw.js');
+  await navigator.serviceWorker.ready;
+  const { publicKey } = await api('/api/push/key');
+  const key = Uint8Array.from(atob(publicKey.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (publicKey.length % 4)) % 4)), (c) => c.charCodeAt(0));
+  const sub = (await reg.pushManager.getSubscription()) || (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }));
+  await api('/api/push/subscribe', { method: 'POST', json: { subscription: sub.toJSON() } });
+  await api('/api/push/test', { method: 'POST', json: {} }).catch(() => {});
+}
+function pushToggle() {
+  if (!pushOk()) return null;
+  const box = h('div', { class: 'np-push small' });
+  adminPushSub().then((sub) => {
+    if (sub && Notification.permission === 'granted') setChildren(box, '✅ Đã bật thông báo trình duyệt trên máy này.');
+    else setChildren(box, h('button', { class: 'btn btn-sm btn-primary', type: 'button', onclick: async () => {
+      try {
+        await enableAdminPush();
+        toast('Đã bật thông báo trình duyệt. Bạn vừa nhận một thông báo thử.');
+        setChildren(box, '✅ Đã bật thông báo trình duyệt trên máy này.');
+      } catch (ex) {
+        toast(ex.message, true);
+      }
+    } }, '🔔 Bật thông báo trình duyệt (kể cả khi đóng trang)'));
+  }).catch(() => {});
+  return box;
+}
+
+function startAdminNotes() {
+  paintBell();
+  pollAdminNotes();
+  setInterval(() => { if (!document.hidden) pollAdminNotes(); }, 20000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) pollAdminNotes(); });
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('/sw.js').catch(() => {});
+    navigator.serviceWorker.addEventListener('message', (e) => { if (e.data?.type === 'push') pollAdminNotes(); });
+  }
+}
+
 // ---- Khởi động ------------------------------------------------------------------------
 function renderHeader() {
-  setChildren(document.getElementById('admin-user'), 
+  setChildren(document.getElementById('admin-user'),
+    h('div', { class: 'bell-wrap' }, bellBtn, notePanel),
     h('a', { class: 'btn btn-ghost btn-sm', href: '/' }, '← Website'),
     h('a', { class: 'btn btn-ghost btn-sm user-name', href: '/account', title: me.email }, '👤 ', me.name),
     h('button', { class: 'btn btn-ghost btn-sm', type: 'button', onclick: async () => {
@@ -1321,4 +1441,5 @@ function renderHeader() {
     return;
   }
   route();
+  startAdminNotes();
 })();
