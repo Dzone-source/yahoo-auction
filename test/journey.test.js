@@ -107,6 +107,12 @@ test('hãng báo đã giao -> tự chuyển "đang về Việt Nam" + báo khác
   assert.equal((await cust.get(`/api/bids/${bidId}/slip`)).data.code, 'intl_unpaid');
   const fee = await admin.put(`/api/admin/bids/${bidId}/intl-fee`, { weightKg: 2.5 });
   assert.equal(fee.data.feeVnd, 438000, '2,5 kg × 175.000 ₫ (mức 1–9 kg)');
+  // Chưa thanh toán tiền hàng (đơn còn 'won') -> chưa được trả phí vận chuyển.
+  await query("UPDATE bid_requests SET status = 'won' WHERE id = ?", [bidId]);
+  const early = await cust.post(`/api/intl/${bidId}/pay`);
+  assert.equal(early.status, 400);
+  assert.equal(early.data.code, 'goods_unpaid');
+  await query("UPDATE bid_requests SET status = 'completed' WHERE id = ?", [bidId]);
   assert.equal((await cust.post(`/api/intl/${bidId}/pay`)).status, 402, 'chưa đủ số dư');
   await query('UPDATE users SET balance_vnd = 500000 WHERE id = (SELECT user_id FROM bid_requests WHERE id = ?)', [bidId]);
   const pay = await cust.post(`/api/intl/${bidId}/pay`);

@@ -157,10 +157,21 @@ test('bảng giá vận chuyển Nhật–Việt: công khai, admin sửa mức 
 
 test('giá theo kg riêng theo loại hàng: đồ điện tử 210.000 ₫/kg (mặc định), admin sửa được', async () => {
   const pub = (await client().get('/api/shipping-rates')).data;
-  assert.deepEqual(pub.special[0], { name: 'Đồ điện tử (chung)', priceVnd: 210000 });
+  const elec = pub.special.find((x) => x.name === 'Đồ điện tử (chung)');
+  assert.equal(elec.priceVnd, 210000);
+  assert.ok(elec.keywords.includes('家電') && elec.keywords.includes('パソコン'));
+  assert.equal(pub.special.at(-1).name, 'Đồ điện tử (chung)', 'loại cụ thể ưu tiên trước đồ điện tử chung');
   assert.match(pub.html, /Đồ điện tử \(chung\).*?210\.000 ₫ \/ kg/s);
   assert.equal((await admin.put('/api/admin/shipping-rates', { special: [{ name: 'X', priceVnd: 0 }] })).status, 400);
-  const r = await admin.put('/api/admin/shipping-rates', { special: [{ name: 'Đồ điện tử (chung)', priceVnd: 215000 }, { name: '', priceVnd: 1 }] });
-  assert.deepEqual(r.data.special, [{ name: 'Đồ điện tử (chung)', priceVnd: 215000 }]);
+  const r = await admin.put('/api/admin/shipping-rates', { special: [{ name: 'Đồ điện tử (chung)', priceVnd: 215000, keywords: '家電, パソコン、カメラ' }, { name: '', priceVnd: 1 }] });
+  assert.deepEqual(r.data.special, [{ name: 'Đồ điện tử (chung)', priceVnd: 215000, perItemVnd: 0, keywords: ['家電', 'パソコン', 'カメラ'] }]);
+  // Loại tính theo cân thường + phụ thu mỗi chiếc (giá/kg để trống).
+  const ipad = pub.special.find((x) => x.name === 'iPad');
+  assert.equal(ipad.priceVnd, null);
+  assert.equal(ipad.perItemVnd, 450000);
+  const r2 = await admin.put('/api/admin/shipping-rates', { special: [{ name: 'iPad', priceVnd: '', perItemVnd: 480000, keywords: ['iPad'] }] });
+  assert.equal(r2.status, 200);
+  assert.deepEqual(r2.data.special, [{ name: 'iPad', priceVnd: null, perItemVnd: 480000, keywords: ['iPad'] }]);
+  assert.equal((await admin.put('/api/admin/shipping-rates', { special: [{ name: 'Y', priceVnd: 1000, perItemVnd: -5 }] })).status, 400);
   await admin.put('/api/admin/shipping-rates', { special: pub.special });
 });

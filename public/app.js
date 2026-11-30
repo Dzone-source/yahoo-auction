@@ -982,18 +982,80 @@ function bidStepper(min, { placeholder, label = 'Giá tối đa (¥)', onChange 
 }
 
 // Khung "Đặt giá qua Đấu Giá Nhật" trên trang sản phẩm.
-// Khung ước tính tiền (dùng chung cho đặt giá và nâng giá): tiền hàng + ship nội địa + phí đặt hộ = giá dự kiến.
+// Bảng giá vận chuyển Nhật–Việt (tải một lần, dùng cho ước tính).
+let shipRatesP = null;
+const getShipRates = () => (shipRatesP ||= api('/api/shipping-rates').catch(() => { shipRatesP = null; return null; }));
+
+// Cân nặng ước tính theo cỡ kiện của người bán (60/80/100… サイズ); không rõ thì 1 kg.
+function guessWeightKg(ship) {
+  const m = String(ship?.size || ship?.methodName || '').match(/(\d{2,3})\s*(?:サイズ|size)?/i);
+  const size = m ? Number(m[1]) : 0;
+  const table = [[60, 2], [80, 5], [100, 10], [120, 15], [140, 20], [160, 25], [170, 30], [180, 30], [200, 30], [250, 40]];
+  for (const [sz, kg] of table) if (size && size <= sz) return kg;
+  return size > 250 ? 50 : 1;
+}
+// Loại hàng theo danh mục Yahoo + tên hàng (từ khóa do admin cấu hình); không khớp -> hàng thường.
+function guessRateGroup(item, special) {
+  const text = [...(item.categoryPath || []).map((c) => c.name), item.title || ''].join(' ');
+  const i = special.findIndex((g) => (g.keywords || []).some((k) => k && text.includes(k)));
+  return i;
+}
+// Loại hàng: priceVnd = giá/kg riêng (null -> theo cân thường), perItemVnd = phụ thu mỗi chiếc.
+function intlFeeFor(kg, rates, groupIdx) {
+  const charged = Math.max(1, Number(kg) || 1);
+  const g = groupIdx >= 0 ? rates.special[groupIdx] : null;
+  let price = g?.priceVnd;
+  if (!price) {
+    const tiers = [...rates.tiers].sort((a, b) => a.minKg - b.minKg);
+    let tier = tiers[0];
+    for (const t of tiers) if (charged >= t.minKg) tier = t;
+    price = tier.priceVnd;
+  }
+  const perItem = Number(g?.perItemVnd) || 0;
+  return { fee: Math.round((charged * price) / 1000) * 1000 + perItem, price, charged, perItem };
+}
+function rateLabel(g) {
+  return `${g.name} – ${g.priceVnd ? `${fmtVnd(g.priceVnd)}/kg` : 'cân thường'}${g.perItemVnd ? ` + ${fmtVnd(g.perItemVnd)}/chiếc` : ''}`;
+}
+function intlFormula(x) {
+  return `${x.charged} kg × ${fmtVnd(x.price)}${x.perItem ? ` + ${fmtVnd(x.perItem)}/chiếc` : ''}`;
+}
+
+// Khung ước tính tiền (dùng chung cho đặt giá và nâng giá):
+// tiền hàng + ship nội địa Nhật + phí đặt hộ + ship Nhật–Việt ước tính (theo loại hàng, cân nặng) = giá dự kiến.
 // Tiền cọc không trừ ở đây: chỉ trừ vào hóa đơn khi khách thanh toán cuối cùng.
-function bidEstimate(st, ship) {
+function bidEstimate(st, ship, item = {}) {
   const el = h('div', { class: 'bid-est' });
+  let lastV = 0;
+  let rates = null;
+  const kind = h('select', { class: 'est-select', 'aria-label': 'Loại hàng (giá vận chuyển Nhật–Việt)' });
+  const kg = h('input', { class: 'est-kg', type: 'number', min: 0.1, step: 0.5, inputmode: 'decimal', value: guessWeightKg(ship), 'aria-label': 'Cân nặng ước tính (kg)' });
+  const intlCtl = h('div', { class: 'est-intl' }, kind, h('span', {}, kg, ' kg'));
+  kind.addEventListener('change', () => update(lastV));
+  kg.addEventListener('input', () => update(lastV));
+  getShipRates().then((r) => {
+    if (!r) return;
+    rates = r;
+    setChildren(kind, h('option', { value: '-1' }, 'Hàng thường (theo cân)'),
+      r.special.map((g, i) => h('option', { value: String(i) }, rateLabel(g))));
+    kind.value = String(guessRateGroup(item, r.special));
+    update(lastV);
+  });
   const update = (v) => {
+    lastV = v;
     const e = estimateLocal(v, st, shipKnown(ship) ? ship.feeJpy : 0);
+    const intl = rates ? intlFeeFor(kg.value, rates, Number(kind.value)) : null;
+    const total = e.totalVnd + (intl ? intl.fee : 0);
     setChildren(el,
       estRow(`Tiền hàng (${yen(v)} × ${Number(st.rateVnd).toLocaleString('vi-VN')})`, fmtVnd(e.goodsVnd)),
       estRow(`Phí ship nội địa (${shipText(ship)})`, shipKnown(ship) ? fmtVnd(e.shipVnd) : 'chưa tính'),
       estRow(`Phí đặt hộ${st.tier ? ` – hạng ${st.tier.label}` : ''} (${feeText(st)})`, fmtVnd(e.feeVnd)),
-      estRow(shipKnown(ship) ? 'Giá dự kiến' : 'Giá dự kiến (chưa gồm ship)', fmtVnd(e.totalVnd), true),
-      h('div', { class: 'est-foot' }, 'Chưa gồm phí vận chuyển Nhật–Việt (cân khi hàng về kho). ',
+      h('div', { class: 'est-row est-intl-row' },
+        h('span', {}, 'Ship Nhật–Việt (ước tính)', intl ? h('small', {}, ` ${intlFormula(intl)}`) : null),
+        h('span', {}, intl ? fmtVnd(intl.fee) : '…')),
+      intlCtl,
+      estRow(shipKnown(ship) ? 'Giá dự kiến' : 'Giá dự kiến (chưa gồm ship nội địa)', fmtVnd(total), true),
+      h('div', { class: 'est-foot' }, 'Ship Nhật–Việt là ước tính theo loại hàng và cân nặng (sửa được ở trên); phí thật được cân khi hàng về kho Việt Nam (phụ thu theo chiếc tính cho 1 chiếc). ',
         h('a', { href: '/shipping', 'data-link': true }, 'Bảng giá ship')));
   };
   return { el, update };
@@ -1050,7 +1112,7 @@ async function renderBidBox(box, item, opts = {}) {
   if (open) {
     const raiseMin = Math.max(minRaise(open.maxBidJpy), minBid);
     // Ước tính theo tỷ giá và phí đã chốt khi tạo đơn.
-    const raiseEst = bidEstimate({ rateVnd: open.rateVnd, feePercent: open.feePercent, feeFixedVnd: open.feeFixedVnd, tier: st.tier }, item.shipping);
+    const raiseEst = bidEstimate({ rateVnd: open.rateVnd, feePercent: open.feePercent, feeFixedVnd: open.feeFixedVnd, tier: st.tier }, item.shipping, item);
     const raise = bidStepper(raiseMin, { placeholder: `Từ ${yen(raiseMin)}`, label: 'Giá tối đa mới (¥)',
       onChange: () => raiseEst.update(Number(raiseIn.value) >= raiseMin ? Number(raiseIn.value) : raiseMin) });
     const raiseIn = raise.input;
@@ -1108,7 +1170,7 @@ async function renderBidBox(box, item, opts = {}) {
   const stepper = bidStepper(minBid, { placeholder: `Từ ${yen(minBid)}`, onChange: () => update() });
   const input = stepper.input;
   const noteIn = h('input', { type: 'text', maxlength: 500, placeholder: 'Ghi chú cho chúng tôi (không bắt buộc)', 'aria-label': 'Ghi chú' });
-  const estBox = bidEstimate(st, item.shipping);
+  const estBox = bidEstimate(st, item.shipping, item);
   const est = estBox.el;
   const update = () => estBox.update(Number(input.value) >= minBid ? Number(input.value) : minBid);
   update();
@@ -1203,7 +1265,9 @@ function intlBox(b, onPaid = () => renderOrders()) {
     h('div', {}, '✈️ Phí vận chuyển Nhật–Việt', t.weightKg ? ` (${t.weightKg} kg)` : '', ': ', h('b', { class: 'price' }, fmtVnd(t.feeVnd))),
     t.note ? h('div', { class: 'small muted' }, t.note) : null,
     t.prepayRequired ? h('div', { class: 'small' }, '🔒 Thanh toán để nhận mã đơn hàng, phiếu nhận hàng và địa chỉ kho.') : null,
-    h('button', { class: 'btn btn-sm btn-bid', type: 'button', onclick: async () => { if (await payIntl(b.id, t.feeVnd)) onPaid(); } }, `Thanh toán ${fmtVnd(t.feeVnd)} bằng số dư`));
+    b.status !== 'completed'
+      ? h('div', { class: 'small intl-wait' }, '① Thanh toán tiền hàng trước → ② sau đó thanh toán phí vận chuyển này.')
+      : h('button', { class: 'btn btn-sm btn-bid', type: 'button', onclick: async () => { if (await payIntl(b.id, t.feeVnd)) onPaid(); } }, `Thanh toán ${fmtVnd(t.feeVnd)} bằng số dư`));
 }
 
 // Trang "Bảng giá vận chuyển Nhật–Việt" + máy tính ước tính theo cân.
@@ -1221,21 +1285,12 @@ async function renderShipping() {
   const out = h('div', { class: 'ship-calc-out' });
   const kind = h('select', { class: 'dl-input', style: 'max-width:260px' },
     h('option', { value: '' }, 'Hàng thường (theo cân)'),
-    (d.special || []).map((x, i) => h('option', { value: String(i) }, `${x.name} – ${fmtVnd(x.priceVnd)}/kg`)));
+    (d.special || []).map((x, i) => h('option', { value: String(i) }, rateLabel(x))));
   const calc = () => {
     const w = Number(kg.value);
-    if (!(w > 0)) return setChildren(out, h('span', { class: 'muted' }, 'Nhập cân nặng để ước tính cước bay (chưa gồm phụ thu theo chiếc).'));
-    const charged = Math.max(1, w);
-    let price;
-    if (kind.value !== '') price = d.special[Number(kind.value)].priceVnd;
-    else {
-      const tiers = [...d.tiers].sort((a, b) => a.minKg - b.minKg);
-      let tier = tiers[0];
-      for (const t of tiers) if (charged >= t.minKg) tier = t;
-      price = tier.priceVnd;
-    }
-    const fee = Math.round((charged * price) / 1000) * 1000;
-    setChildren(out, `${charged} kg × ${fmtVnd(price)}/kg ≈ `, h('b', { class: 'price' }, fmtVnd(fee)),
+    if (!(w > 0)) return setChildren(out, h('span', { class: 'muted' }, 'Nhập cân nặng để ước tính cước bay.'));
+    const x = intlFeeFor(w, d, kind.value === '' ? -1 : Number(kind.value));
+    setChildren(out, `${intlFormula(x)} ≈ `, h('b', { class: 'price' }, fmtVnd(x.fee)),
       w < 1 ? h('span', { class: 'small muted' }, ' (hàng dưới 1kg tính 1kg)') : null);
   };
   kg.addEventListener('input', calc);

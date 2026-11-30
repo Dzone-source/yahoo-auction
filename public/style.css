@@ -1175,3 +1175,13 @@ textarea.dl-input { resize: vertical; }
 .rates-body th { background: color-mix(in srgb, #ffd400 35%, var(--surface)); }
 .rates-body td:nth-child(2) { font-weight: 700; white-space: nowrap; }
 @media (max-width: 640px) { .rates-body table { font-size: 12.5px; } .rates-body th, .rates-body td { padding: 6px; } }
+
+/* Ship Nhật–Việt ước tính trong khung giá dự kiến */
+.est-intl-row small { color: inherit; opacity: .75; font-size: 11px; }
+.est-intl { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 2px 0 4px; font-size: 12px; }
+.est-select, .est-kg { font: inherit; font-size: 12px; border-radius: 6px; border: 1px solid var(--border-strong); background: var(--surface); color: var(--text); padding: 4px 6px; }
+.est-select { flex: 1 1 180px; min-width: 0; max-width: 100%; }
+.est-kg { width: 64px; text-align: right; }
+.bid-box .bid-est .est-select, .bid-box .bid-est .est-kg { background: rgba(255, 255, 255, .08); border-color: rgba(255, 255, 255, .25); color: #fff; }
+.bid-box .bid-est .est-select option { color: #111; }
+.bid-box .bid-est .est-intl { color: #aab4c5; }

@@ -83,7 +83,14 @@ export function suggestFee(weightKg, tiers) {
 export function specialRates(s) {
   try {
     const t = JSON.parse(s.intlSpecialRatesRaw || '[]');
-    if (Array.isArray(t)) return t.filter((x) => x && x.name && Number(x.priceVnd) > 0).map((x) => ({ name: String(x.name).slice(0, 80), priceVnd: Number(x.priceVnd) }));
+    if (Array.isArray(t)) {
+      return t.filter((x) => x && x.name && (Number(x.priceVnd) > 0 || Number(x.perItemVnd) > 0)).map((x) => ({
+        name: String(x.name).slice(0, 80),
+        priceVnd: Number(x.priceVnd) > 0 ? Number(x.priceVnd) : null,
+        perItemVnd: Number(x.perItemVnd) > 0 ? Number(x.perItemVnd) : 0,
+        keywords: (Array.isArray(x.keywords) ? x.keywords : []).map((k) => String(k).trim()).filter(Boolean).slice(0, 30),
+      }));
+    }
   } catch {
     /* bỏ qua */
   }
@@ -92,9 +99,15 @@ export function specialRates(s) {
 function validateSpecial(input) {
   if (!Array.isArray(input) || input.length > 20) throw new HttpError(400, 'Danh sách giá theo loại hàng không hợp lệ.');
   return input.filter((x) => String(x?.name || '').trim()).map((x) => {
-    const priceVnd = Number(x.priceVnd);
-    if (!Number.isInteger(priceVnd) || priceVnd <= 0 || priceVnd > 1e8) throw new HttpError(400, `Giá của "${x.name}" phải là số nguyên ₫/kg dương.`);
-    return { name: String(x.name).trim().slice(0, 80), priceVnd };
+    const num = (v) => (v === null || v === undefined || v === '' ? 0 : Number(v));
+    const priceVnd = num(x.priceVnd);
+    const perItemVnd = num(x.perItemVnd);
+    const ok = (n) => Number.isInteger(n) && n >= 0 && n <= 1e8;
+    if (!ok(priceVnd) || !ok(perItemVnd) || (!priceVnd && !perItemVnd)) {
+      throw new HttpError(400, `"${x.name}": nhập giá ₫/kg riêng và/hoặc phụ thu ₫/chiếc (số nguyên dương).`);
+    }
+    const kw = Array.isArray(x.keywords) ? x.keywords : String(x.keywords || '').split(/[,、，]/);
+    return { name: String(x.name).trim().slice(0, 80), priceVnd: priceVnd || null, perItemVnd, keywords: kw.map((k) => String(k).trim().slice(0, 40)).filter(Boolean).slice(0, 30) };
   });
 }
 
@@ -163,6 +176,10 @@ export async function payIntlFee(bidId, userId, changeBalance) {
     if (!b) throw new HttpError(404, 'Không tìm thấy đơn.');
     if (b.intl_fee_vnd === null) throw new HttpError(400, 'Đơn chưa có phí vận chuyển (chúng tôi sẽ cân khi hàng về kho).');
     if (b.intl_paid_at) throw new HttpError(409, 'Phí vận chuyển đơn này đã được thanh toán.');
+    // Thứ tự thanh toán: tiền hàng (đơn chuyển 'completed') trước, phí vận chuyển Nhật–Việt sau.
+    if (b.status !== 'completed') {
+      throw new HttpError(400, 'Vui lòng thanh toán tiền hàng trước, sau đó mới thanh toán phí vận chuyển Nhật–Việt.', 'goods_unpaid');
+    }
     const fee = Number(b.intl_fee_vnd);
     const u = await c.one('SELECT balance_vnd FROM users WHERE id = ? FOR UPDATE', [userId]);
     if (Number(u.balance_vnd) < fee) {

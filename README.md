@@ -366,6 +366,10 @@ Mỗi lần chỉ đặt một đơn, đơn sắp kết thúc được đặt tr
 
 - Menu **🚚 Bảng giá ship Nhật–Việt** (`/shipping`): bảng giá cước bay theo cân, các mặt hàng phụ thu, lưu ý và ô
   ước tính cước theo cân nặng. Nội dung và mức giá theo cân sửa ở **Cài đặt → Vận chuyển Nhật–Việt** trong `/admin`.
+- **Giá theo loại hàng** (cùng trang admin): mỗi loại có *giá ₫/kg riêng* (để trống = theo mức giá theo cân) và/hoặc
+  *phụ thu ₫/chiếc* (iPhone, iPad, laptop…), kèm từ khóa nhận diện. "Giá dự kiến", máy tính ở `/shipping` và ô nhập phí
+  của admin đều dùng bảng này.
+- Thứ tự thanh toán: khách trả **tiền hàng trước**; phí vận chuyển Nhật–Việt chỉ thanh toán được khi đơn đã trả tiền hàng.
 - Phí này **không nằm trong tiền thanh toán đơn hàng** (ghi rõ dưới "Giá dự kiến", trong hóa đơn và điều khoản).
 - Hàng về kho Việt Nam: ở **Đơn đặt giá**, nhập **cân nặng** → phí tự tính theo mức giá (sửa được, thêm phụ thu/ghi
   chú) → **Gửi phí cho khách**. Khách được báo và **thanh toán bằng số dư** ở trang Đơn đấu giá (hoặc bạn bấm **Đã
