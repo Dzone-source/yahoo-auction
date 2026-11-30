@@ -1,4 +1,4 @@
-import { test as nodeTest, before, after } from 'node:test';
+import { test as nodeTest, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -28,6 +28,12 @@ process.env.ADMIN_EMAIL = 'admin@example.com';
 process.env.ADMIN_PASSWORD = 'admin-pass-123';
 process.env.AUTH_RATE_LIMIT = '1000';
 const { createApp } = await import('../src/server.js');
+const { query: dbQuery } = TEST_DB ? await import('../src/db.js') : { query: null };
+// Dữ liệu mẫu chỉ có một phiên Yahoo: sau mỗi test, đổi mã phiên của các đơn đã thắng để test sau đặt giá lại được
+// (máy chủ chặn đặt giá mới cho phiên khách đã thắng).
+beforeEach(async () => {
+  if (dbQuery) await dbQuery("UPDATE bid_requests SET auction_id = CONCAT('done', id) WHERE status IN ('won','completed')").catch(() => {});
+});
 const { ensureAdminFromEnv } = await import('../src/auth.js');
 
 let server;
@@ -104,6 +110,9 @@ test('admin nạp tiền, khách đặt giá: trừ cọc 200.000 ₫, ước t�
   assert.equal((await cust.post('/api/bids', { auctionId: 'u1253589055', maxBidJpy: 15000 })).status, 400); // dưới giá hiện tại
   r = await cust.post('/api/bids', { auctionId: 'https://auctions.yahoo.co.jp/jp/auction/u1253589055', maxBidJpy: 20000, note: 'Giao nhanh' });
   assert.equal(r.status, 201, JSON.stringify(r.data));
+  // Đặt giá -> sản phẩm tự vào giỏ hàng
+  assert.equal(r.data.cartCount, 1);
+  assert.deepEqual((await cust.get('/api/cart/ids')).data.ids, ['u1253589055']);
   assert.equal(r.data.balanceVnd, 50000);
   const bid = r.data.bid;
   assert.equal(bid.status, 'pending');
@@ -165,6 +174,10 @@ test('quy trình admin: đặt giá -> thắng -> hoàn tất giữ cọc; khác
   assert.equal(r.data.bid.depositStatus, 'captured');
   const w = await cust.get('/api/bids/wallet');
   assert.equal(w.data.balanceVnd, 250000); // cọc đã trừ vào thanh toán, không hoàn
+  // Đã thắng phiên này -> không tạo đơn đặt giá mới cho cùng phiên
+  const again = await cust.post('/api/bids', { auctionId: 'u1253589055', maxBidJpy: 30000 });
+  assert.equal(again.status, 409);
+  assert.match(again.data.error, /đã thắng/);
 });
 
 test('thắng nhưng không thanh toán -> mất cọc; thắng đã thanh toán có thể hoàn cọc về ví', async () => {

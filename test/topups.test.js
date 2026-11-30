@@ -1,10 +1,17 @@
-import { test as nodeTest, before, after } from 'node:test';
+import { test as nodeTest, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { crc16, vietQrPayload, cleanContent } from '../src/vietqr.js';
 import { TEST_DB, skipNoDb, resetDb, closeDb } from './db-helper.js';
+
+// Dữ liệu mẫu chỉ có một phiên Yahoo: đổi mã phiên các đơn đã thắng để test sau đặt giá lại được.
+beforeEach(async () => {
+  if (!TEST_DB) return;
+  const { query } = await import('../src/db.js');
+  await query("UPDATE bid_requests SET auction_id = CONCAT('done', id) WHERE status IN ('won','completed')").catch(() => {});
+});
 
 const test = (name, fn) => nodeTest(name, { skip: skipNoDb }, fn);
 

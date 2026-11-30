@@ -1157,6 +1157,8 @@ textarea.dl-input { resize: vertical; }
 .quickbid-dialog .bid-box { padding: 0; border: 0; }
 .cart-order { margin: 4px 0; padding: 6px 10px; border-radius: 8px; background: var(--surface-2); font-size: 13px; }
 .cart-order.outbid { background: color-mix(in srgb, var(--price) 10%, var(--surface)); }
+.cart-order.cart-won { background: color-mix(in srgb, var(--ok, #16a34a) 12%, var(--surface)); border-left: 3px solid var(--ok, #16a34a); }
+.badge.badge-won { background: color-mix(in srgb, var(--ok, #16a34a) 18%, transparent); color: var(--ok, #16a34a); font-weight: 700; }
 @media (max-width: 640px) {
   .quickbid-dialog { width: 100vw; max-width: 100vw; margin: auto 0 0; border-radius: 16px 16px 0 0; max-height: 92vh; padding: 14px 12px calc(14px + env(safe-area-inset-bottom)); }
 }
@@ -1201,3 +1203,5 @@ textarea.dl-input { resize: vertical; }
 .slip-cta small { display: block; opacity: .9; font-size: 12px; }
 @keyframes slip-pulse { 0%, 100% { box-shadow: 0 6px 18px rgba(22, 163, 74, .35); } 50% { box-shadow: 0 6px 26px rgba(22, 163, 74, .7); } }
 @media (prefers-reduced-motion: reduce) { .slip-cta { animation: none; } }
+.won-box { display: grid; gap: 8px; padding: 12px; border-radius: 10px; border: 1px solid color-mix(in srgb, var(--ok) 45%, transparent); background: color-mix(in srgb, var(--ok) 10%, var(--surface)); }
+.won-title { font-weight: 800; color: var(--ok); }

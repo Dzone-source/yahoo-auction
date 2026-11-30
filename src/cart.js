@@ -17,7 +17,7 @@ export async function cartCount(userId) {
 }
 
 /** Thêm một sản phẩm (lấy tên, ảnh, giá từ Yahoo). Trả về true nếu mới thêm. */
-async function addItem(userId, auctionId) {
+export async function addItem(userId, auctionId) {
   if ((await cartCount(userId)) >= MAX_ITEMS) throw new HttpError(400, `Giỏ hàng tối đa ${MAX_ITEMS} sản phẩm. Hãy xóa bớt sản phẩm cũ.`);
   const exists = await one('SELECT id FROM cart_items WHERE user_id = ? AND auction_id = ?', [userId, auctionId]);
   if (exists) return false;

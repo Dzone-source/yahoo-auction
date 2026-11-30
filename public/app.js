@@ -1045,6 +1045,21 @@ async function renderBidBox(box, item, opts = {}) {
   setBalance(data.balanceVnd);
   const minBid = minNextBid(item);
   const open = data.bids.find((b) => OPEN_BID.includes(b.status));
+  const won = data.bids.find((b) => ['won', 'completed'].includes(b.status));
+  if (won) {
+    // Đã thắng phiên này: không cho đặt giá tiếp, chỉ dẫn tới đơn hàng (đồng bộ với giỏ hàng và Đơn đấu giá).
+    setChildren(box, head, h('div', { class: 'won-box' },
+      h('div', { class: 'won-title' }, '🎉 Bạn đã thắng phiên đấu giá này'),
+      h('div', {}, `Đơn ${won.code || `#${won.id}`} · giá thắng `, h('b', {}, yen(won.finalPriceJpy))),
+      h('a', { class: `btn btn-block ${won.status === 'won' ? 'btn-bid' : 'btn-primary'}`, href: '/orders', 'data-link': true },
+        won.status === 'won' ? '💳 Thanh toán đơn hàng' : '📦 Xem đơn hàng')));
+    const mb = document.querySelector('.mobile-bar button.btn-bid');
+    if (mb) {
+      mb.textContent = '🎉 Đã thắng';
+      mb.onclick = () => navigate('/orders');
+    }
+    return;
+  }
 
   if (open) {
     const raiseMin = Math.max(minRaise(open.maxBidJpy), minBid);
@@ -1094,7 +1109,6 @@ async function renderBidBox(box, item, opts = {}) {
     return;
   }
 
-  const won = data.bids.find((b) => ['won', 'completed'].includes(b.status));
   const wonNotice = won
     ? h('div', { class: 'notice' }, `Bạn đã thắng sản phẩm này (đơn ${won.code || `#${won.id}`}, giá ${yen(won.finalPriceJpy)}). `, h('a', { href: '/orders', 'data-link': true }, 'Xem đơn'))
     : null;
@@ -1132,7 +1146,10 @@ async function renderBidBox(box, item, opts = {}) {
         r = await send();
       }
       setBalance(r.balanceVnd);
-      toast(`Đã gửi đơn #${r.bid.id}. Chúng tôi sẽ đặt giá trên Yahoo sớm nhất.`);
+      // Sản phẩm đã đặt giá tự vào giỏ hàng (máy chủ đã thêm) -> cập nhật biểu tượng giỏ và nút giỏ trên trang.
+      cart.ids.add(item.id);
+      paintCart();
+      toast(`Đã gửi đơn #${r.bid.id}. Sản phẩm đã được thêm vào giỏ hàng.`);
       askNotificationPermission();
       if (opts.onDone) opts.onDone('placed', r.bid);
       else again();
@@ -1961,7 +1978,13 @@ async function renderCart() {
     try {
       const bids = (await api('/api/bids?live=0')).bids;
       const byItem = new Map();
-      for (const b of bids) if (OPEN_BID.includes(b.status) && !byItem.has(b.auctionId)) byItem.set(b.auctionId, b);
+      // Mỗi sản phẩm lấy đơn quan trọng nhất: đã thắng/đã thanh toán > đang đấu (đơn mới nhất trước).
+      const rank = (st) => (['won', 'completed'].includes(st) ? 2 : OPEN_BID.includes(st) ? 1 : 0);
+      for (const b of bids) {
+        if (!rank(b.status)) continue;
+        const cur = byItem.get(b.auctionId);
+        if (!cur || rank(b.status) > rank(cur.status)) byItem.set(b.auctionId, b);
+      }
       items.forEach((it) => (it.order = byItem.get(it.auctionId) || null));
     } catch {
       /* bỏ qua */
@@ -1975,21 +1998,28 @@ async function renderCart() {
     if (!document.querySelector('.cart-item')) renderCart();
   };
   const cards = items.map((it) => {
+    const won = ['won', 'completed'].includes(it.order?.status);
+    if (won) it.ended = true; // đã thắng: phiên đã kết thúc, không đặt giá nữa
     const left = it.endTime ? timeLeftShort(it.endTime) : null;
     const card = h('article', { class: `order-card cart-item${it.ended ? ' ended' : ''}` },
       h('a', { class: 'order-img', href: `/item/${it.auctionId}`, 'data-link': true }, it.image ? img(it.image) : null),
       h('div', { class: 'order-body' },
         h('div', { class: 'order-top' },
           h('span', { class: 'small muted' }, it.auctionId),
-          it.ended ? h('span', { class: 'badge badge-closed' }, 'Đã kết thúc') : left ? h('span', { class: `badge${left.soon ? ' badge-lost' : ''}` }, `⏱ ${left.text}`) : null),
+          won ? h('span', { class: 'badge badge-won' }, '🎉 Đã thắng') : it.ended ? h('span', { class: 'badge badge-closed' }, 'Đã kết thúc') : left ? h('span', { class: `badge${left.soon ? ' badge-lost' : ''}` }, `⏱ ${left.text}`) : null),
         h('a', { class: 'order-title', href: `/item/${it.auctionId}`, 'data-link': true, title: it.title }, it.title),
         h('div', { class: 'cart-price' },
           h('span', { class: 'price' }, yen(it.price)), ' ', h('span', { class: 'vnd' }, vnd(it.price)),
           it.bids !== null && it.bids !== undefined ? h('span', { class: 'small muted' }, ` · ${it.bids} lượt`) : null),
-        it.order ? h('div', { class: `cart-order${it.price > it.order.maxBidJpy ? ' outbid' : ''}` },
+        won ? h('div', { class: 'cart-order cart-won' },
+          h('b', {}, `Đơn ${it.order.code || `#${it.order.id}`}`), ' ', statusBadge(it.order.status),
+          it.order.finalPriceJpy ? [' · giá thắng ', h('b', {}, yen(it.order.finalPriceJpy))] : null,
+          h('div', { class: 'small' }, it.order.status === 'won' ? 'Bạn đã thắng phiên này. Vui lòng thanh toán ở mục Đơn đấu giá.' : 'Đơn đã thanh toán – theo dõi vận chuyển ở mục Đơn đấu giá.'))
+        : it.order ? h('div', { class: `cart-order${it.price > it.order.maxBidJpy ? ' outbid' : ''}` },
           h('b', {}, `Đơn ${it.order.code || `#${it.order.id}`}`), ' ', statusBadge(it.order.status), ' · giá tối đa của bạn ', h('b', {}, yen(it.order.maxBidJpy)),
           it.price > it.order.maxBidJpy ? h('div', { class: 'warn-text small' }, 'Giá hiện tại đã vượt giá tối đa của bạn.') : null) : null,
         h('div', { class: 'order-actions' },
+          won ? h('a', { class: `btn btn-sm ${it.order.status === 'won' ? 'btn-bid' : 'btn-primary'}`, href: '/orders', 'data-link': true }, it.order.status === 'won' ? '💳 Thanh toán' : '📦 Xem đơn hàng') : null,
           it.ended ? null : h('button', { class: 'btn btn-sm btn-bid', type: 'button', onclick: () => quickBidDialog(it.auctionId, {
             onDone: (kind) => {
               if (kind === 'placed') toast('Đặt giá thành công. Đơn đã nằm trong mục Đơn đấu giá.');

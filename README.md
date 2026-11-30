@@ -724,6 +724,8 @@ TEST_DATABASE_URL=mysql://test:testpw@127.0.0.1:3306/yahoo_test npm test
 | `DB_ROOT_PASSWORD` | Chỉ dùng trong Docker, là mật khẩu root của container MariaDB. |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `ADMIN_NAME` | Khi khởi động: tạo tài khoản quản trị nếu email chưa có; nếu có rồi thì chỉ đảm bảo là quản trị viên (không đổi mật khẩu). |
 | `AUTH_RATE_LIMIT` | Số lần thử đăng nhập/đăng ký tối đa mỗi IP trong 15 phút (mặc định `20`). |
+| `API_RATE_LIMIT`, `SEARCH_RATE_LIMIT`, `IMG_RATE_LIMIT` | Số yêu cầu tối đa mỗi IP mỗi phút: API chung (mặc định `300`), tìm kiếm/dịch (`60`), ảnh (`600`). |
+| `PUBLIC_URL` | Địa chỉ công khai, vd `https://daugia.co2.vn` (dùng cho canonical, sitemap, Open Graph). Bỏ trống thì tự lấy theo tên miền đang truy cập. |
 | `SECRET_KEY` | Khóa mã hóa cookie Yahoo (tự sinh). **Không đổi** sau khi đã lưu tài khoản Yahoo. |
 | `CHROMIUM_PATH` | Đường dẫn Chromium khi chạy không dùng Docker (Docker đã cài sẵn). |
 | `AUTO_BID_WORKER` | Đặt `0` để tắt bộ xử lý tự đặt giá. |
@@ -779,6 +781,22 @@ test/             Test bằng node:test với dữ liệu mẫu
 Yahoo hiện dựng trang bằng Next.js, nên dữ liệu được đọc từ thẻ `<script id="__NEXT_DATA__">` thay vì bóc tách
 HTML. Nếu Yahoo đổi đường dẫn bên trong JSON, mã có cơ chế dò tìm dự phòng. Nếu cấu trúc thay đổi hoàn toàn, API sẽ
 trả về thông báo lỗi rõ ràng.
+
+## SEO và bảo mật
+
+- **SEO**: máy chủ chèn sẵn `<title>`, mô tả, `canonical`, Open Graph/Twitter và dữ liệu có cấu trúc (WebSite + tìm kiếm,
+  Organization, Product cho trang sản phẩm) cho từng trang. Có `/robots.txt` và `/sitemap.xml` (trang chủ, danh mục,
+  bảng giá ship, điều khoản). Trang riêng tư (đăng nhập, tài khoản, đơn hàng, giỏ hàng, quản trị) gắn `noindex`.
+  Sau khi go-live: khai báo `https://<tên miền>/sitemap.xml` trong Google Search Console.
+- **Header bảo mật**: Content-Security-Policy (chỉ chạy script của chính website), chống nhúng khung (clickjacking),
+  `nosniff`, `Referrer-Policy`, `Permissions-Policy`, HSTS khi chạy HTTPS.
+- **Chống lạm dụng**: giới hạn tần suất theo IP cho toàn bộ API, tìm kiếm/dịch, ảnh và đăng nhập/đăng ký.
+- **Ảnh qua máy chủ (`/img`)**: chỉ máy chủ ảnh Yahoo, không đi theo chuyển hướng, chỉ nhận JPEG/PNG/GIF/WebP/AVIF
+  (không SVG/HTML).
+- Các phần đã có từ trước: mật khẩu băm scrypt, cookie phiên `HttpOnly` + `SameSite=Lax` (+ `Secure` khi HTTPS),
+  chống CSRF (bắt buộc JSON + kiểm tra Origin), truy vấn SQL dùng tham số, HTML (mô tả, điều khoản, bảng giá) được làm
+  sạch ở máy chủ, dữ liệu nhạy cảm (cookie Yahoo, mật khẩu SMTP, khóa VAPID) mã hóa bằng `SECRET_KEY`, container chạy
+  quyền `node` (không phải root), MariaDB không mở cổng ra ngoài.
 
 ## Lưu ý
 

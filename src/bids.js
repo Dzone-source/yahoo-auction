@@ -17,6 +17,7 @@ import { userTier } from './tiers.js';
 import express from 'express';
 import { query, one, withTransaction, getSettings } from './db.js';
 import { HttpError, requireUser, requireAdmin, publicUser } from './auth.js';
+import { addItem as addCartItem, cartCount } from './cart.js';
 import { parseAuctionId } from './yahoo.js';
 import { getItemCached, getShippingCached, liveInfo } from './items.js';
 import { translateMany } from './translate.js';
@@ -302,6 +303,11 @@ export function bidsRouter() {
         [req.user.id, auctionId],
       );
       if (dup) throw new HttpError(409, `Bạn đã có đơn #${dup.id} đang xử lý cho sản phẩm này. Hãy nâng giá trong đơn đó.`);
+      const wonDup = await c.one(
+        "SELECT id FROM bid_requests WHERE user_id = ? AND auction_id = ? AND status IN ('won','completed') LIMIT 1",
+        [req.user.id, auctionId],
+      );
+      if (wonDup) throw new HttpError(409, `Bạn đã thắng sản phẩm này (đơn #${wonDup.id}). Vui lòng xem ở mục Đơn đấu giá.`);
       const ins = await c.q(
         `INSERT INTO bid_requests (user_id, auction_id, title, title_vi, image_url, end_time, price_at_request_jpy, max_bid_jpy,
            rate_vnd, fee_percent, fee_fixed_vnd, deposit_vnd, ship_fee_jpy, ship_status, status, customer_note, created_at, updated_at, updated_by)
@@ -320,7 +326,9 @@ export function bidsRouter() {
 
     const bid = await one('SELECT * FROM bid_requests WHERE id = ?', [bidId]);
     const u = await one('SELECT balance_vnd FROM users WHERE id = ?', [req.user.id]);
-    res.status(201).json({ bid: publicBid(bid), balanceVnd: Number(u.balance_vnd) });
+    // Sản phẩm khách đã đặt giá tự vào giỏ hàng để theo dõi (giỏ đầy thì bỏ qua, không ảnh hưởng đơn).
+    await addCartItem(req.user.id, auctionId).catch(() => false);
+    res.status(201).json({ bid: publicBid(bid), balanceVnd: Number(u.balance_vnd), cartCount: await cartCount(req.user.id) });
   }));
 
   // Phiếu nhận hàng: mã đơn + mã vận đơn + QR (QR chứa mã đơn để kho quét/tìm nhanh).
