@@ -100,3 +100,34 @@ table.data .actions { display: flex; gap: 4px; justify-content: flex-end; }
 
 .mail-preview { width: 100%; height: 380px; border: 1px solid var(--border); border-radius: 8px; background: #fff; }
 .topbar .logo-img, .admin-header .logo-img { height: 36px; }
+
+/* ---- Lối tắt (tổng quan) ---- */
+.quick-actions { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; margin-top: 14px; }
+.qa {
+  --tone: #64748b; position: relative; display: flex; align-items: center; gap: 12px; padding: 14px 14px 14px 12px;
+  border: 1.5px solid var(--border); border-radius: 14px; background: var(--surface); color: var(--text);
+  text-decoration: none !important; overflow: hidden; transition: transform .1s, box-shadow .15s, border-color .15s;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, .08);
+}
+.qa::before { content: ""; position: absolute; inset: 0 auto 0 0; width: 4px; background: var(--tone); }
+.qa:hover { transform: translateY(-2px); border-color: var(--tone); box-shadow: 0 10px 24px color-mix(in srgb, var(--tone) 28%, transparent); }
+.qa-icon {
+  flex-shrink: 0; width: 46px; height: 46px; border-radius: 12px; display: grid; place-items: center; font-size: 22px;
+  background: color-mix(in srgb, var(--tone) 16%, var(--surface));
+}
+.qa-text { display: grid; gap: 2px; min-width: 0; flex: 1; }
+.qa-title { font-weight: 800; font-size: 15px; }
+.qa-sub { font-size: 12.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.qa-arrow { color: var(--faint); font-size: 22px; font-weight: 300; }
+.qa-count {
+  min-width: 28px; height: 28px; padding: 0 8px; border-radius: 999px; display: grid; place-items: center;
+  background: var(--price); color: #fff; font-weight: 800; font-size: 13px;
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--price) 20%, transparent); animation: qa-pulse 1.8s ease-in-out infinite;
+}
+@keyframes qa-pulse { 50% { box-shadow: 0 0 0 7px color-mix(in srgb, var(--price) 8%, transparent); } }
+.qa-bid { --tone: #f15a24; }
+.qa-money { --tone: #16a34a; }
+.qa-info { --tone: #2563eb; }
+.qa-user { --tone: #8b5cf6; }
+.qa-site { --tone: #0ea5e9; }
+.qa.has-count { border-color: color-mix(in srgb, var(--tone) 55%, var(--border)); background: linear-gradient(135deg, color-mix(in srgb, var(--tone) 9%, var(--surface)), var(--surface)); }

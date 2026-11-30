@@ -992,3 +992,31 @@ textarea.dl-input { resize: vertical; }
 .jn-badge.st-to_jp, .jn-badge.st-to_vn, .jn-badge.st-shipping_vn { background: #e8f1ff; color: #1a5fd0; border-color: transparent; }
 .jn-badge.st-at_vn, .jn-badge.st-ready, .jn-badge.st-done { background: var(--ok-soft); color: var(--ok); border-color: transparent; }
 .jn-badge.st-won { background: #fff3e0; color: #b45f00; border-color: transparent; }
+
+/* ---- Bộ lọc dạng nút (chip) nổi bật ---- */
+.seg { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+.seg button {
+  display: inline-flex; align-items: center; gap: 8px; min-height: 38px; padding: 6px 8px 6px 14px;
+  border: 1.5px solid var(--border-strong); border-radius: 999px; background: var(--surface); color: var(--text);
+  font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .06); transition: transform .08s, border-color .12s, background .12s, box-shadow .12s;
+}
+.seg button:not(:has(.seg-n)) { padding-right: 14px; }
+.seg button:hover { border-color: var(--bid); color: var(--bid); transform: translateY(-1px); box-shadow: 0 4px 10px rgba(0, 0, 0, .1); }
+.seg button:active { transform: translateY(0); }
+.seg .seg-n {
+  min-width: 24px; height: 24px; padding: 0 7px; border-radius: 999px; display: inline-grid; place-items: center;
+  background: var(--surface-2); color: var(--muted); font-size: 12px; font-weight: 800; font-variant-numeric: tabular-nums;
+}
+.seg button.zero { opacity: .62; }
+.seg button.urgent .seg-n { background: var(--price); color: #fff; box-shadow: 0 0 0 3px color-mix(in srgb, var(--price) 22%, transparent); }
+.seg button[aria-pressed=true] {
+  background: linear-gradient(135deg, #ff7a2f, var(--bid)); border-color: transparent; color: #fff; opacity: 1;
+  box-shadow: 0 6px 16px color-mix(in srgb, var(--bid) 40%, transparent);
+}
+.seg button[aria-pressed=true] .seg-n { background: rgba(255, 255, 255, .25); color: #fff; box-shadow: none; }
+@media (max-width: 640px) {
+  .seg { gap: 6px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-bottom: 4px; max-width: 100%; }
+  .seg::-webkit-scrollbar { display: none; }
+  .seg button { flex-shrink: 0; min-height: 36px; font-size: 13px; }
+}

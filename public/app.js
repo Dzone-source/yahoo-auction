@@ -1293,7 +1293,7 @@ async function renderOrders() {
       ordersFilter = key;
       tabs.forEach((t) => t.setAttribute('aria-pressed', String(t.dataset.k === key)));
       draw();
-    }, 'data-k': key }, `${label} (${data.bids.filter(fn).length})`));
+    }, 'data-k': key, class: data.bids.filter(fn).length ? null : 'zero' }, h('span', {}, label), h('span', { class: 'seg-n' }, data.bids.filter(fn).length)));
   tabs.forEach((t, i) => (t.dataset.k = Object.keys(groups)[i]));
 
   function draw() {

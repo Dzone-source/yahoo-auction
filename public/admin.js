@@ -113,6 +113,13 @@ async function route() {
 window.addEventListener('hashchange', route);
 
 // ---- Tổng quan ------------------------------------------------------------------
+function quickAction({ href, icon, title, sub, count = 0, tone = 'info', external = false }) {
+  return h('a', { class: `qa qa-${tone}${count > 0 ? ' has-count' : ''}`, href, ...(external ? { target: '_blank', rel: 'noopener' } : {}) },
+    h('span', { class: 'qa-icon', 'aria-hidden': 'true' }, icon),
+    h('span', { class: 'qa-text' }, h('span', { class: 'qa-title' }, title), h('span', { class: 'qa-sub' }, sub)),
+    count > 0 ? h('span', { class: 'qa-count' }, count > 99 ? '99+' : String(count)) : h('span', { class: 'qa-arrow', 'aria-hidden': 'true' }, external ? '↗' : '›'));
+}
+
 async function renderOverview() {
   const [stats, { settings }] = await Promise.all([api('/api/admin/stats'), api('/api/admin/settings')]);
   const stat = (label, value, sub) => h('div', { class: 'stat' }, h('div', { class: 'label' }, label), h('div', { class: 'value' }, value), sub ? h('div', { class: 'sub' }, sub) : null);
@@ -134,12 +141,12 @@ async function renderOverview() {
       h('h2', {}, 'Trạng thái website'),
       h('p', {}, 'Đăng ký tài khoản mới: ', h('strong', {}, settings.allowRegistration ? 'Đang mở' : 'Đang đóng')),
       h('p', {}, 'Khách chưa đăng nhập: ', h('strong', {}, settings.requireLogin ? 'Phải đăng nhập mới xem được' : 'Được xem tự do')),
-      h('div', { class: 'row' },
-        h('a', { class: 'btn btn-primary', href: '#bids' }, 'Xử lý đơn đặt giá'),
-        h('a', { class: 'btn btn-primary', href: '#finance' }, 'Duyệt nạp tiền & hóa đơn'),
-        h('a', { class: 'btn', href: '#rate' }, 'Cập nhật tỷ giá'),
-        h('a', { class: 'btn', href: '#users' }, 'Quản lý người dùng'),
-        h('a', { class: 'btn', href: '/', target: '_blank' }, 'Mở website ↗'))),
+      h('div', { class: 'quick-actions' },
+        quickAction({ href: '#bids', icon: '🔨', title: 'Xử lý đơn đặt giá', sub: stats.bidsPending ? `${fmtNum(stats.bidsPending)} đơn chờ đặt giá` : 'Không có đơn mới', count: stats.bidsPending, tone: 'bid' }),
+        quickAction({ href: '#finance', icon: '💳', title: 'Duyệt nạp tiền & hóa đơn', sub: stats.topupsPending ? `${fmtNum(stats.topupsPending)} yêu cầu · ${fmtVnd(stats.topupsPendingVnd)}` : `${fmtNum(stats.bidsWon)} đơn thắng chờ thanh toán`, count: stats.topupsPending, tone: 'money' }),
+        quickAction({ href: '#rate', icon: '💱', title: 'Cập nhật tỷ giá', sub: `1 ¥ = ${fmtNum(settings.jpyToVnd, 4)} ₫`, tone: 'info' }),
+        quickAction({ href: '#users', icon: '👥', title: 'Quản lý người dùng', sub: `${fmtNum(stats.total)} tài khoản`, tone: 'user' }),
+        quickAction({ href: '/', icon: '🌐', title: 'Mở website', sub: 'Xem như khách hàng ↗', tone: 'site', external: true }))),
   );
 }
 
@@ -755,11 +762,13 @@ async function renderBids() {
     ['won', 'Thắng – chờ TT', c.won], ['completed', 'Hoàn tất', c.completed], ['to_deliver', '🚚 Chờ giao', data.toDeliver ?? 0], ['forfeited', 'Mất cọc', c.forfeited],
     ['lost', 'Không thắng', c.lost], ['rejected', 'Từ chối', c.rejected], ['cancelled', 'Khách hủy', c.cancelled], ['', 'Tất cả', total],
   ];
-  const seg = h('div', { class: 'seg' }, tabsDef.map(([st, label, n]) => h('button', { type: 'button', 'aria-pressed': String(bidFilter.status === st), onclick: () => {
+  const URGENT = ['open', 'pending', 'won', 'to_deliver'];
+  const segClass = (st, n) => [n === 0 ? 'zero' : '', URGENT.includes(st) && n > 0 ? 'urgent' : ''].filter(Boolean).join(' ') || null;
+  const seg = h('div', { class: 'seg seg-lg' }, tabsDef.map(([st, label, n]) => h('button', { type: 'button', 'aria-pressed': String(bidFilter.status === st), onclick: () => {
     bidFilter.status = st;
     bidFilter.page = 1;
     renderBids();
-  } }, `${label} (${n})`)));
+  }, class: segClass(st, n) }, h('span', {}, label), h('span', { class: 'seg-n' }, fmtNum(n)))));
   const search = h('input', { class: 'input grow', type: 'search', placeholder: 'Tìm mã sản phẩm, tên hàng, email khách…', value: bidFilter.q });
   let debounce;
   search.addEventListener('input', () => {
