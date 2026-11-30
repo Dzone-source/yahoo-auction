@@ -59,69 +59,6 @@ const ALLOWED = {
 };
 export const cleanRatesHtml = (html) => sanitizeHtml(String(html || ''), ALLOWED);
 
-// ---- Mức giá theo cân -------------------------------------------------------------------------
-export function rateTiers(s) {
-  try {
-    const t = JSON.parse(s.intlRateTiersRaw);
-    if (Array.isArray(t) && t.length) return t.map((x) => ({ minKg: Number(x.minKg), maxKg: x.maxKg === null || x.maxKg === '' ? null : Number(x.maxKg), priceVnd: Number(x.priceVnd) }));
-  } catch {
-    /* dùng mặc định */
-  }
-  return [{ minKg: 1, maxKg: 9, priceVnd: 175000 }, { minKg: 10, maxKg: 15, priceVnd: 170000 }, { minKg: 16, maxKg: null, priceVnd: 165000 }];
-}
-
-/** Gợi ý phí theo cân (hàng dưới 1kg tính 1kg; mức giá theo khoảng cân). */
-export function suggestFee(weightKg, tiers) {
-  const w = Math.max(1, Number(weightKg) || 0);
-  const sorted = [...tiers].sort((a, b) => a.minKg - b.minKg);
-  let tier = sorted[0];
-  for (const t of sorted) if (w >= t.minKg) tier = t;
-  return { chargedKg: Math.round(w * 100) / 100, priceVnd: tier.priceVnd, feeVnd: Math.round((w * tier.priceVnd) / 1000) * 1000 };
-}
-
-/** Giá theo kg riêng cho từng loại hàng (đồ điện tử, loa đài…): thay cho giá theo cân thường. */
-export function specialRates(s) {
-  try {
-    const t = JSON.parse(s.intlSpecialRatesRaw || '[]');
-    if (Array.isArray(t)) {
-      return t.filter((x) => x && x.name && (Number(x.priceVnd) > 0 || Number(x.perItemVnd) > 0)).map((x) => ({
-        name: String(x.name).slice(0, 80),
-        priceVnd: Number(x.priceVnd) > 0 ? Number(x.priceVnd) : null,
-        perItemVnd: Number(x.perItemVnd) > 0 ? Number(x.perItemVnd) : 0,
-        keywords: (Array.isArray(x.keywords) ? x.keywords : []).map((k) => String(k).trim()).filter(Boolean).slice(0, 30),
-      }));
-    }
-  } catch {
-    /* bỏ qua */
-  }
-  return [];
-}
-function validateSpecial(input) {
-  if (!Array.isArray(input) || input.length > 20) throw new HttpError(400, 'Danh sách giá theo loại hàng không hợp lệ.');
-  return input.filter((x) => String(x?.name || '').trim()).map((x) => {
-    const num = (v) => (v === null || v === undefined || v === '' ? 0 : Number(v));
-    const priceVnd = num(x.priceVnd);
-    const perItemVnd = num(x.perItemVnd);
-    const ok = (n) => Number.isInteger(n) && n >= 0 && n <= 1e8;
-    if (!ok(priceVnd) || !ok(perItemVnd) || (!priceVnd && !perItemVnd)) {
-      throw new HttpError(400, `"${x.name}": nhập giá ₫/kg riêng và/hoặc phụ thu ₫/chiếc (số nguyên dương).`);
-    }
-    const kw = Array.isArray(x.keywords) ? x.keywords : String(x.keywords || '').split(/[,、，]/);
-    return { name: String(x.name).trim().slice(0, 80), priceVnd: priceVnd || null, perItemVnd, keywords: kw.map((k) => String(k).trim().slice(0, 40)).filter(Boolean).slice(0, 30) };
-  });
-}
-
-function validateTiers(input) {
-  if (!Array.isArray(input) || !input.length || input.length > 10) throw new HttpError(400, 'Mức giá theo cân không hợp lệ.');
-  const out = input.map((t) => ({ minKg: Number(t.minKg), maxKg: t.maxKg === null || t.maxKg === '' || t.maxKg === undefined ? null : Number(t.maxKg), priceVnd: Number(t.priceVnd) }));
-  for (const t of out) {
-    if (!(t.minKg >= 0) || (t.maxKg !== null && !(t.maxKg >= t.minKg)) || !Number.isInteger(t.priceVnd) || t.priceVnd <= 0 || t.priceVnd > 1e8) {
-      throw new HttpError(400, 'Mỗi mức cần: cân từ (kg), đến (kg, để trống = trở lên), giá ₫/kg là số nguyên dương.');
-    }
-  }
-  return out.sort((a, b) => a.minKg - b.minKg);
-}
-
 // ---- Trạng thái phí của một đơn ---------------------------------------------------------------
 const prepayOn = () => cachedSettings()?.intlPrepayRequired ?? true;
 
@@ -198,7 +135,7 @@ export function shippingRatesRouter() {
   const r = express.Router();
   r.get('/', wrap(async (_req, res) => {
     const s = await getSettings();
-    res.json({ html: cleanRatesHtml(s.shippingRatesHtml || DEFAULT_SHIPPING_HTML), tiers: rateTiers(s), special: specialRates(s), prepayRequired: s.intlPrepayRequired });
+    res.json({ html: cleanRatesHtml(s.shippingRatesHtml || DEFAULT_SHIPPING_HTML), prepayRequired: s.intlPrepayRequired });
   }));
   return r;
 }
@@ -210,7 +147,7 @@ export function intlAdminRouter() {
 
   r.get('/shipping-rates', wrap(async (_req, res) => {
     const s = await getSettings();
-    res.json({ html: s.shippingRatesHtml || DEFAULT_SHIPPING_HTML, isDefault: !s.shippingRatesHtml, defaultHtml: DEFAULT_SHIPPING_HTML, tiers: rateTiers(s), special: specialRates(s), prepayRequired: s.intlPrepayRequired });
+    res.json({ html: s.shippingRatesHtml || DEFAULT_SHIPPING_HTML, isDefault: !s.shippingRatesHtml, defaultHtml: DEFAULT_SHIPPING_HTML, prepayRequired: s.intlPrepayRequired });
   }));
 
   r.put('/shipping-rates', wrap(async (req, res) => {
@@ -220,11 +157,9 @@ export function intlAdminRouter() {
       if (html.replace(/<[^>]+>/g, '').trim().length < 20) throw new HttpError(400, 'Nội dung bảng giá quá ngắn.');
       await setSetting('shipping_rates_html', html, req.user.id);
     }
-    if (b.tiers !== undefined) await setSetting('intl_rate_tiers', JSON.stringify(validateTiers(b.tiers)), req.user.id);
     if (b.prepayRequired !== undefined) await setSetting('intl_prepay_required', b.prepayRequired ? '1' : '0', req.user.id);
-    if (b.special !== undefined) await setSetting('intl_special_rates', JSON.stringify(validateSpecial(b.special)), req.user.id);
     const s = await getSettings();
-    res.json({ ok: true, tiers: rateTiers(s), special: specialRates(s), prepayRequired: s.intlPrepayRequired });
+    res.json({ ok: true, prepayRequired: s.intlPrepayRequired });
   }));
 
   // Nhập cân nặng + phí vận chuyển Nhật–Việt cho đơn (khi hàng về kho VN), báo khách thanh toán.
@@ -237,9 +172,8 @@ export function intlAdminRouter() {
     const weight = req.body?.weightKg === '' || req.body?.weightKg === undefined || req.body?.weightKg === null ? null : Number(req.body.weightKg);
     if (weight !== null && !(weight > 0 && weight < 1000)) throw new HttpError(400, 'Cân nặng không hợp lệ.');
     const s = await getSettings();
-    const fee = req.body?.feeVnd === '' || req.body?.feeVnd === undefined || req.body?.feeVnd === null
-      ? (weight !== null ? suggestFee(weight, rateTiers(s)).feeVnd : null) : Number(req.body.feeVnd);
-    if (!Number.isInteger(fee) || fee < 0 || fee > 1e10) throw new HttpError(400, 'Phí vận chuyển phải là số nguyên ₫ không âm (hoặc nhập cân nặng để tự tính).');
+    const fee = req.body?.feeVnd === '' || req.body?.feeVnd === undefined || req.body?.feeVnd === null ? NaN : Number(req.body.feeVnd);
+    if (!Number.isInteger(fee) || fee < 0 || fee > 1e10) throw new HttpError(400, 'Nhập phí vận chuyển (số nguyên ₫ không âm).');
     const note = String(req.body?.note ?? '').trim().slice(0, 255) || null;
     await query('UPDATE bid_requests SET intl_weight_kg = ?, intl_fee_vnd = ?, intl_note = ? WHERE id = ?', [weight, fee, note, id]);
     await createNotification(bid.user_id, {

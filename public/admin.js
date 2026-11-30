@@ -472,32 +472,6 @@ function adminJourneyBox(b) {
 }
 
 // ---- Phí vận chuyển Nhật–Việt (cân khi hàng về kho VN) ------------------------------------
-let rateTiersCache = null;
-let specialCache = null;
-async function loadRateTiers() {
-  if (!rateTiersCache) {
-    const d = await api('/api/admin/shipping-rates');
-    rateTiersCache = d.tiers;
-    specialCache = d.special || [];
-  }
-  return rateTiersCache;
-}
-// sp: loại hàng { priceVnd (null -> theo cân), perItemVnd }; pieces: số chiếc tính phụ thu.
-function suggestIntlFee(w, tiers, sp = null, pieces = 1) {
-  const charged = Math.max(1, Number(w) || 0);
-  let price = sp?.priceVnd;
-  if (!price) {
-    const sorted = [...tiers].sort((a, b) => a.minKg - b.minKg);
-    let tier = sorted[0];
-    for (const t of sorted) if (charged >= t.minKg) tier = t;
-    price = tier.priceVnd;
-  }
-  const perItem = (Number(sp?.perItemVnd) || 0) * Math.max(1, Number(pieces) || 1);
-  return { fee: Math.round((charged * price) / 1000) * 1000 + perItem, price, charged, perItem };
-}
-function spLabel(x) {
-  return `${x.name} – ${x.priceVnd ? `${fmtVnd(x.priceVnd)}/kg` : 'cân thường'}${x.perItemVnd ? ` + ${fmtVnd(x.perItemVnd)}/chiếc` : ''}`;
-}
 function adminIntlBox(b) {
   const t = b.intl || {};
   if (t.paid) {
@@ -507,28 +481,11 @@ function adminIntlBox(b) {
   const w = h('input', { class: 'input', type: 'number', min: 0, step: 0.01, placeholder: 'Cân (kg)', value: t.weightKg ?? '', style: 'width:100px' });
   const fee = h('input', { class: 'input', type: 'number', min: 0, step: 1000, placeholder: 'Phí (₫)', value: t.feeVnd ?? '', style: 'width:130px' });
   const note = h('input', { class: 'input', placeholder: 'Ghi chú (vd: phụ thu iPhone 500k)', value: t.note || '', maxlength: 255, style: 'min-width:200px;flex:1' });
-  const hint = h('span', { class: 'small muted' });
-  const kind = h('select', { class: 'input', style: 'max-width:220px' }, h('option', { value: '' }, 'Hàng thường (theo cân)'));
-  const pcs = h('input', { class: 'input', type: 'number', min: 1, step: 1, value: 1, title: 'Số chiếc (tính phụ thu)', style: 'width:64px;display:none' });
-  loadRateTiers().then(() => specialCache.forEach((x, i) => kind.append(h('option', { value: String(i) }, spLabel(x))))).catch(() => {});
-  const recalc = async () => {
-    const tiers = await loadRateTiers();
-    const sp = kind.value !== '' ? specialCache[Number(kind.value)] : null;
-    pcs.style.display = sp?.perItemVnd ? '' : 'none';
-    if (!(Number(w.value) > 0)) return;
-    const r = suggestIntlFee(w.value, tiers, sp, pcs.value);
-    fee.value = r.fee;
-    hint.textContent = `= ${r.charged} kg × ${fmtVnd(r.price)}${r.perItem ? ` + phụ thu ${fmtVnd(r.perItem)} (${Math.max(1, Number(pcs.value) || 1)} chiếc)` : ''}${sp ? ` · ${sp.name}` : ' · giá theo cân'}`;
-    if (sp && !note.value) note.value = sp.name;
-  };
-  w.addEventListener('input', recalc);
-  kind.addEventListener('change', recalc);
-  pcs.addEventListener('input', recalc);
   return h('div', { class: 'order-note intl-admin' },
     h('div', {}, h('b', {}, '✈️ Phí vận chuyển Nhật–Việt: '),
       t.feeVnd !== null && t.feeVnd !== undefined ? [h('b', { style: 'color:var(--price)' }, fmtVnd(t.feeVnd)), ' – đã báo khách, chờ thanh toán'] : 'chưa nhập',
       t.prepayRequired ? h('span', { class: 'small muted' }, ' · khách trả xong mới thấy mã đơn & địa chỉ kho') : null),
-    h('div', { class: 'row', style: 'gap:6px;margin-top:6px;flex-wrap:wrap;align-items:center' }, kind, pcs, w, fee, note,
+    h('div', { class: 'row', style: 'gap:6px;margin-top:6px;flex-wrap:wrap;align-items:center' }, w, fee, note,
       h('button', { class: 'btn btn-sm btn-primary', type: 'button', onclick: async () => {
         try {
           const r = await api(`/api/admin/bids/${b.id}/intl-fee`, { method: 'PUT', json: { weightKg: w.value, feeVnd: fee.value === '' ? '' : Number(fee.value), note: note.value } });
@@ -547,34 +504,11 @@ function adminIntlBox(b) {
         } catch (ex) {
           toast(ex.message, true);
         }
-      } }, 'Đã thu phí trực tiếp') : null),
-    hint);
+      } }, 'Đã thu phí trực tiếp') : null));
 }
 
 async function shippingRatesPanel() {
   const d = await api('/api/admin/shipping-rates');
-  rateTiersCache = d.tiers;
-  const tbody = h('tbody');
-  const addRow = (t = { minKg: '', maxKg: '', priceVnd: '' }) => {
-    const tr = h('tr', {},
-      h('td', {}, h('input', { class: 'input', type: 'number', min: 0, step: 0.1, name: 'minKg', value: t.minKg, style: 'width:90px' })),
-      h('td', {}, h('input', { class: 'input', type: 'number', min: 0, step: 0.1, name: 'maxKg', value: t.maxKg ?? '', placeholder: 'trở lên', style: 'width:90px' })),
-      h('td', {}, h('input', { class: 'input', type: 'number', min: 1000, step: 1000, name: 'priceVnd', value: t.priceVnd, style: 'width:130px' })),
-      h('td', {}, h('button', { class: 'btn btn-sm', type: 'button', onclick: () => tr.remove() }, 'Xóa')));
-    tbody.append(tr);
-  };
-  d.tiers.forEach(addRow);
-  const spBody = h('tbody');
-  const addSp = (x = { name: '', priceVnd: '', perItemVnd: '', keywords: [] }) => {
-    const tr = h('tr', {},
-      h('td', {}, h('input', { class: 'input', name: 'spName', value: x.name, maxlength: 80, style: 'min-width:200px' })),
-      h('td', {}, h('input', { class: 'input', type: 'number', min: 0, step: 1000, name: 'spPrice', value: x.priceVnd ?? '', placeholder: 'theo cân', style: 'width:120px' })),
-      h('td', {}, h('input', { class: 'input', type: 'number', min: 0, step: 1000, name: 'spPerItem', value: x.perItemVnd || '', placeholder: '0', style: 'width:120px' })),
-      h('td', {}, h('input', { class: 'input', name: 'spKw', value: (x.keywords || []).join(', '), placeholder: 'vd: 家電, パソコン, カメラ', style: 'min-width:240px' })),
-      h('td', {}, h('button', { class: 'btn btn-sm', type: 'button', onclick: () => tr.remove() }, 'Xóa')));
-    spBody.append(tr);
-  };
-  (d.special || []).forEach(addSp);
   const prepay = h('input', { type: 'checkbox', checked: d.prepayRequired });
   const ta = h('textarea', { class: 'input', rows: 14, style: 'height:auto;padding:8px 10px;width:100%;resize:vertical;font-family:ui-monospace,monospace;font-size:12px' });
   ta.value = d.html;
@@ -585,14 +519,8 @@ async function shippingRatesPanel() {
   ta.addEventListener('input', paint);
   paint();
   const save = async () => {
-    const tiers = [...tbody.querySelectorAll('tr')].map((tr) => ({
-      minKg: Number(tr.querySelector('[name=minKg]').value), maxKg: tr.querySelector('[name=maxKg]').value === '' ? null : Number(tr.querySelector('[name=maxKg]').value),
-      priceVnd: Number(tr.querySelector('[name=priceVnd]').value),
-    }));
-    const special = [...spBody.querySelectorAll('tr')].map((tr) => ({ name: tr.querySelector('[name=spName]').value, priceVnd: Number(tr.querySelector('[name=spPrice]').value) || null, perItemVnd: Number(tr.querySelector('[name=spPerItem]').value) || 0, keywords: tr.querySelector('[name=spKw]').value }));
     try {
-      await api('/api/admin/shipping-rates', { method: 'PUT', json: { tiers, special, html: ta.value, prepayRequired: prepay.checked } });
-      rateTiersCache = null;
+      await api('/api/admin/shipping-rates', { method: 'PUT', json: { html: ta.value, prepayRequired: prepay.checked } });
       toast('Đã lưu bảng giá vận chuyển.');
     } catch (ex) {
       toast(ex.message, true);
@@ -601,15 +529,6 @@ async function shippingRatesPanel() {
   return h('section', { class: 'panel', id: 'shipping-rates' }, h('h2', {}, 'Vận chuyển Nhật–Việt'),
     h('label', { class: 'switch' }, prepay, h('div', {}, h('div', {}, h('strong', {}, 'Khách phải thanh toán phí vận chuyển trước khi nhận hàng')),
       h('div', { class: 'desc' }, 'Bật: mã đơn hàng, phiếu nhận hàng và địa chỉ kho chỉ hiện cho khách sau khi trả phí vận chuyển Nhật–Việt.'))),
-    h('h3', {}, 'Mức giá theo cân (dùng để tự tính phí khi nhập cân nặng)'),
-    h('div', { class: 'table-wrap' }, h('table', { class: 'data' },
-      h('thead', {}, h('tr', {}, ['Từ (kg)', 'Đến (kg)', 'Giá (₫/kg)', ''].map((x) => h('th', {}, x)))), tbody)),
-    h('button', { class: 'btn btn-sm', type: 'button', style: 'margin-top:6px', onclick: () => addRow() }, '+ Thêm mức'),
-    h('h3', {}, 'Giá vận chuyển theo loại hàng'),
-    h('p', { class: 'muted small' }, 'Giá ₫/kg riêng: để trống = tính theo mức giá theo cân ở trên. Phụ thu ₫/chiếc: cộng thêm cho mỗi chiếc (điện thoại, laptop…). Cần ít nhất một trong hai. Từ khóa (tiếng Nhật, cách nhau dấu phẩy) so với danh mục Yahoo và tên sản phẩm để tự chọn loại hàng khi khách xem "Giá dự kiến". Loại ở trên được ưu tiên trước; không khớp loại nào thì tính như hàng thường.'),
-    h('div', { class: 'table-wrap' }, h('table', { class: 'data' },
-      h('thead', {}, h('tr', {}, ['Loại hàng', 'Giá riêng (₫/kg)', 'Phụ thu (₫/chiếc)', 'Từ khóa nhận diện', ''].map((x) => h('th', {}, x)))), spBody)),
-    h('button', { class: 'btn btn-sm', type: 'button', style: 'margin-top:6px', onclick: () => addSp() }, '+ Thêm loại hàng'),
     h('h3', {}, 'Bảng giá hiển thị cho khách (trang "Bảng giá ship Nhật–Việt")'),
     h('p', { class: 'muted small' }, 'Nội dung HTML (bảng, tiêu đề, danh sách…). ', h('a', { href: '/shipping', target: '_blank' }, 'Xem trang khách thấy ↗')),
     h('div', { class: 'grid-2' }, h('div', {}, ta), preview),

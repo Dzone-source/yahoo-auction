@@ -105,8 +105,8 @@ test('hãng báo đã giao -> tự chuyển "đang về Việt Nam" + báo khác
   assert.ok(notes.some((n) => n.title.includes('đã tới kho Nhật')));
   // Bắt buộc trả phí vận chuyển Nhật–Việt trước khi nhận: admin cân + nhập phí, khách trả bằng số dư.
   assert.equal((await cust.get(`/api/bids/${bidId}/slip`)).data.code, 'intl_unpaid');
-  const fee = await admin.put(`/api/admin/bids/${bidId}/intl-fee`, { weightKg: 2.5 });
-  assert.equal(fee.data.feeVnd, 438000, '2,5 kg × 175.000 ₫ (mức 1–9 kg)');
+  const fee = await admin.put(`/api/admin/bids/${bidId}/intl-fee`, { weightKg: 2.5, feeVnd: 438000 });
+  assert.equal(fee.data.feeVnd, 438000);
   // Chưa thanh toán tiền hàng (đơn còn 'won') -> chưa được trả phí vận chuyển.
   await query("UPDATE bid_requests SET status = 'won' WHERE id = ?", [bidId]);
   const early = await cust.post(`/api/intl/${bidId}/pay`);

@@ -1170,8 +1170,6 @@ textarea.dl-input { resize: vertical; }
 .intl-box.paid { border-color: var(--ok); background: var(--ok-soft); }
 .catnav a.catnav-ship { font-weight: 700; color: var(--bid); }
 .ship-explain { margin-bottom: 12px; }
-.ship-calc { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 10px; background: var(--surface-2); margin-bottom: 14px; }
-.ship-calc-out .price { font-size: 18px; }
 .rates-body table { width: 100%; border-collapse: collapse; margin: 8px 0 14px; font-size: 14px; }
 .rates-body th, .rates-body td { border: 1px solid var(--border-strong); padding: 8px 10px; text-align: left; vertical-align: top; }
 .rates-body th { background: color-mix(in srgb, #ffd400 35%, var(--surface)); }

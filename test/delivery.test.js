@@ -100,7 +100,7 @@ test('admin cập nhật trạng thái giao -> khách nhận thông báo, không
   // Chưa thu phí vận chuyển Nhật–Việt -> không chuyển sẵn sàng / đã gửi được
   assert.equal((await admin.patch(`/api/admin/bids/${list[0].id}/delivery`, { status: 'ready' })).status, 400);
   for (const b of list) {
-    await admin.put(`/api/admin/bids/${b.id}/intl-fee`, { weightKg: 1.2 });
+    await admin.put(`/api/admin/bids/${b.id}/intl-fee`, { weightKg: 1.2, feeVnd: 210000 });
     assert.equal((await admin.post(`/api/admin/bids/${b.id}/intl-paid`)).status, 200);
   }
   list = (await admin.get('/api/admin/bids?status=to_deliver')).data.bids;
@@ -132,18 +132,13 @@ test('nút Zalo: mặc định 0796969444, admin đổi/ẩn được, số sai 
   await admin.put('/api/admin/settings', { zaloPhone: '0796969444' });
 });
 
-test('bảng giá vận chuyển Nhật–Việt: công khai, admin sửa mức giá; tắt "trả trước" thì hiện mã đơn ngay', async () => {
-  const { suggestFee } = await import('../src/intlship.js');
-  const tiers = [{ minKg: 1, maxKg: 9, priceVnd: 175000 }, { minKg: 10, maxKg: 15, priceVnd: 170000 }, { minKg: 16, maxKg: null, priceVnd: 165000 }];
-  assert.equal(suggestFee(0.4, tiers).feeVnd, 175000, 'dưới 1kg tính 1kg');
-  assert.equal(suggestFee(12, tiers).feeVnd, 2040000);
-  assert.equal(suggestFee(20, tiers).feeVnd, 3300000);
+test('bảng giá vận chuyển Nhật–Việt: công khai, admin sửa nội dung; tắt "trả trước" thì hiện mã đơn ngay', async () => {
   const pub = (await client().get('/api/shipping-rates')).data;
   assert.match(pub.html, /175\.000 ₫\/kg/);
+  assert.match(pub.html, /Đồ điện tử \(chung\).*?210\.000 ₫ \/ kg/s);
   assert.equal(pub.prepayRequired, true);
-  assert.equal((await admin.put('/api/admin/shipping-rates', { tiers: [{ minKg: 1, maxKg: null, priceVnd: -5 }] })).status, 400);
-  assert.equal((await admin.put('/api/admin/shipping-rates', { tiers: [...tiers.slice(0, 2), { minKg: 16, maxKg: null, priceVnd: 160000 }] })).status, 200);
-  assert.equal((await client().get('/api/shipping-rates')).data.tiers[2].priceVnd, 160000);
+  assert.equal(pub.tiers, undefined, 'không còn mức giá theo cân');
+  assert.equal(pub.special, undefined, 'không còn giá theo loại hàng');
   // Đơn mới chưa trả phí: khách không thấy mã đơn; tắt "trả trước" -> thấy ngay
   const id = await addBid('completed');
   let mine = (await cust.get('/api/bids?live=0')).data.bids.find((x) => x.id === id);
@@ -155,23 +150,10 @@ test('bảng giá vận chuyển Nhật–Việt: công khai, admin sửa mức 
   await admin.put('/api/admin/shipping-rates', { prepayRequired: true });
 });
 
-test('giá theo kg riêng theo loại hàng: đồ điện tử 210.000 ₫/kg (mặc định), admin sửa được', async () => {
-  const pub = (await client().get('/api/shipping-rates')).data;
-  const elec = pub.special.find((x) => x.name === 'Đồ điện tử (chung)');
-  assert.equal(elec.priceVnd, 210000);
-  assert.ok(elec.keywords.includes('家電') && elec.keywords.includes('パソコン'));
-  assert.equal(pub.special.at(-1).name, 'Đồ điện tử (chung)', 'loại cụ thể ưu tiên trước đồ điện tử chung');
-  assert.match(pub.html, /Đồ điện tử \(chung\).*?210\.000 ₫ \/ kg/s);
-  assert.equal((await admin.put('/api/admin/shipping-rates', { special: [{ name: 'X', priceVnd: 0 }] })).status, 400);
-  const r = await admin.put('/api/admin/shipping-rates', { special: [{ name: 'Đồ điện tử (chung)', priceVnd: 215000, keywords: '家電, パソコン、カメラ' }, { name: '', priceVnd: 1 }] });
-  assert.deepEqual(r.data.special, [{ name: 'Đồ điện tử (chung)', priceVnd: 215000, perItemVnd: 0, keywords: ['家電', 'パソコン', 'カメラ'] }]);
-  // Loại tính theo cân thường + phụ thu mỗi chiếc (giá/kg để trống).
-  const ipad = pub.special.find((x) => x.name === 'iPad');
-  assert.equal(ipad.priceVnd, null);
-  assert.equal(ipad.perItemVnd, 450000);
-  const r2 = await admin.put('/api/admin/shipping-rates', { special: [{ name: 'iPad', priceVnd: '', perItemVnd: 480000, keywords: ['iPad'] }] });
-  assert.equal(r2.status, 200);
-  assert.deepEqual(r2.data.special, [{ name: 'iPad', priceVnd: null, perItemVnd: 480000, keywords: ['iPad'] }]);
-  assert.equal((await admin.put('/api/admin/shipping-rates', { special: [{ name: 'Y', priceVnd: 1000, perItemVnd: -5 }] })).status, 400);
-  await admin.put('/api/admin/shipping-rates', { special: pub.special });
+test('admin nhập phí vận chuyển: bắt buộc nhập số tiền (không tự tính theo cân)', async () => {
+  const id = await addBid('completed');
+  assert.equal((await admin.put(`/api/admin/bids/${id}/intl-fee`, { weightKg: 2 })).status, 400);
+  const r = await admin.put(`/api/admin/bids/${id}/intl-fee`, { weightKg: 2, feeVnd: 350000 });
+  assert.equal(r.status, 200);
+  assert.equal(r.data.feeVnd, 350000);
 });

@@ -981,26 +981,6 @@ function bidStepper(min, { placeholder, label = 'Giá tối đa (¥)', onChange 
   return { el, input };
 }
 
-// Loại hàng: priceVnd = giá/kg riêng (null -> theo cân thường), perItemVnd = phụ thu mỗi chiếc.
-function intlFeeFor(kg, rates, groupIdx) {
-  const charged = Math.max(1, Number(kg) || 1);
-  const g = groupIdx >= 0 ? rates.special[groupIdx] : null;
-  let price = g?.priceVnd;
-  if (!price) {
-    const tiers = [...rates.tiers].sort((a, b) => a.minKg - b.minKg);
-    let tier = tiers[0];
-    for (const t of tiers) if (charged >= t.minKg) tier = t;
-    price = tier.priceVnd;
-  }
-  const perItem = Number(g?.perItemVnd) || 0;
-  return { fee: Math.round((charged * price) / 1000) * 1000 + perItem, price, charged, perItem };
-}
-function rateLabel(g) {
-  return `${g.name} – ${g.priceVnd ? `${fmtVnd(g.priceVnd)}/kg` : 'cân thường'}${g.perItemVnd ? ` + ${fmtVnd(g.perItemVnd)}/chiếc` : ''}`;
-}
-function intlFormula(x) {
-  return `${x.charged} kg × ${fmtVnd(x.price)}${x.perItem ? ` + ${fmtVnd(x.perItem)}/chiếc` : ''}`;
-}
 
 // Khung ước tính tiền (dùng chung cho đặt giá và nâng giá):
 // tiền hàng + ship nội địa Nhật + phí đặt hộ = giá dự kiến.
@@ -1238,27 +1218,11 @@ async function renderShipping() {
   } catch (ex) {
     return renderError(ex.message);
   }
-  const kg = h('input', { class: 'dl-input', type: 'number', min: 0, step: 0.1, inputmode: 'decimal', placeholder: 'Cân nặng (kg)', style: 'max-width:160px' });
-  const out = h('div', { class: 'ship-calc-out' });
-  const kind = h('select', { class: 'dl-input', style: 'max-width:260px' },
-    h('option', { value: '' }, 'Hàng thường (theo cân)'),
-    (d.special || []).map((x, i) => h('option', { value: String(i) }, rateLabel(x))));
-  const calc = () => {
-    const w = Number(kg.value);
-    if (!(w > 0)) return setChildren(out, h('span', { class: 'muted' }, 'Nhập cân nặng để ước tính cước bay.'));
-    const x = intlFeeFor(w, d, kind.value === '' ? -1 : Number(kind.value));
-    setChildren(out, `${intlFormula(x)} ≈ `, h('b', { class: 'price' }, fmtVnd(x.fee)),
-      w < 1 ? h('span', { class: 'small muted' }, ' (hàng dưới 1kg tính 1kg)') : null);
-  };
-  kg.addEventListener('input', calc);
-  kind.addEventListener('change', calc);
-  calc();
   setChildren(app, h('article', { class: 'terms-page panel shipping-page' },
     h('div', { class: 'notice ship-explain' },
       h('b', {}, 'Lưu ý: '), 'Phí vận chuyển Nhật–Việt ', h('b', {}, 'không nằm trong tiền thanh toán đơn hàng'),
       '. Hàng được cân khi về kho Việt Nam, tính theo bảng giá dưới đây; bạn thanh toán phí này ',
       d.prepayRequired ? h('b', {}, 'trước khi nhận hàng — thanh toán xong mới hiện mã đơn hàng và địa chỉ kho.') : 'khi nhận hàng.'),
-    h('div', { class: 'ship-calc' }, h('b', {}, '🧮 Ước tính cước bay: '), kind, kg, out),
     h('div', { class: 'terms-body rates-body', html: d.html })));
 }
 
@@ -1413,6 +1377,8 @@ function journeyCard(o) {
   const at = JOURNEY_ORDER.indexOf(j.stage);
   const pickup = o.deliveryMethod === 'pickup';
   const evAt = (kind) => o.events.find((e) => e.kind === kind)?.at;
+  // Đã có phí ship Nhật–Việt mà chưa trả -> luôn hiện ô thanh toán ở đầu thẻ, ở bất kỳ bước nào.
+  const intlDue = !!(o.intl && !o.intl.paid && o.intl.feeVnd !== null && o.intl.feeVnd !== undefined);
   const steps = [
     { key: 'won', idx: 0, title: 'Thắng đấu giá', when: evAt('won') },
     { key: 'paid', idx: 1, title: 'Đã thanh toán', when: evAt('paid'),
@@ -1426,7 +1392,7 @@ function journeyCard(o) {
     { key: 'to_vn', idx: 3, title: at >= 4 ? 'Đã tới kho Nhật · vận chuyển về Việt Nam' : 'Đã tới kho Nhật · đang vận chuyển về kho Việt Nam', when: j.jpArrivedAt,
       cur: h('div', { class: 'small' }, '✈️ Hàng đang trên đường về kho Việt Nam. Chúng tôi sẽ báo ngay khi hàng tới.') },
     { key: 'at_vn', idx: 4, title: 'Đã về kho Việt Nam', when: j.vnArrivedAt,
-      cur: o.intl && !o.intl.paid && o.intl.prepayRequired ? intlBox({ id: o.id, intl: o.intl })
+      cur: o.intl && !o.intl.paid && o.intl.prepayRequired && !intlDue ? intlBox({ id: o.id, status: o.status, intl: o.intl })
         : !o.deliveryMethod
         ? h('div', {}, h('div', { class: 'small' }, 'Hãy chọn cách nhận hàng.'),
             h('button', { class: 'btn btn-sm btn-primary', type: 'button', onclick: () => deliveryDialog({ id: o.id, title: o.title, titleVi: o.titleVi, delivery: null }) }, '🚚 Tùy chọn giao hàng'))
@@ -1445,6 +1411,7 @@ function journeyCard(o) {
     h('div', { class: 'order-body' },
       h('div', { class: 'order-top' }, h('b', { class: 'order-code' }, o.code || `#${o.id}`), h('span', { class: `badge jn-badge st-${j.stage}` }, headline)),
       h('a', { class: 'order-title', href: `/item/${o.auctionId}`, 'data-link': true, title: o.title }, o.titleVi || o.title),
+      intlDue ? intlBox({ id: o.id, status: o.status, intl: o.intl }, () => renderOrders()) : null,
       h('ol', { class: 'jn-steps' }, steps.map((st) => {
         const state = stepState(st.idx);
         return h('li', { class: `jn-step ${state}` },
