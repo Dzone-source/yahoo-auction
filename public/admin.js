@@ -439,7 +439,7 @@ async function termsSettingsPanel() {
 
 // ---- Hành trình: mã vận đơn Nhật, tới kho Nhật, về kho Việt Nam ---------------------------
 const JP_CARRIERS = [['japanpost', 'Japan Post (日本郵便)'], ['yamato', 'Yamato (ヤマト運輸)'], ['sagawa', 'Sagawa (佐川急便)'], ['other', 'Khác']];
-const JOURNEY_LABEL = { won: 'Chờ khách thanh toán', paid: 'Chờ người bán gửi', to_jp: 'Đang tới kho Nhật', to_vn: 'Đang về Việt Nam', at_vn: 'Đã về kho VN', shipping_vn: 'Đang giao cho khách', ready: 'Sẵn sàng lấy tại kho', done: 'Hoàn tất' };
+const JOURNEY_LABEL = { won: 'Chờ khách thanh toán', paid: 'Chờ người bán gửi', to_jp: 'Đang tới kho Nhật', to_vn: 'Đang về Việt Nam', at_vn: 'Đã về kho VN', shipping_vn: 'Đang giao cho khách', ready: 'Sẵn sàng lấy tại kho', done: 'Đã hoàn thành' };
 function adminJourneyBox(b) {
   const j = b.journey || {};
   const carrier = h('select', { class: 'input' }, JP_CARRIERS.map(([v, l]) => h('option', { value: v, selected: (j.carrier?.code || 'yamato') === v }, l)));
@@ -739,7 +739,7 @@ function bidSettingsPanel(settings) {
 const BID_STATUS = {
   pending: ['Chờ đặt giá', 'badge-store'], placed: ['Đã đặt trên Yahoo', 'badge-buy'], won: ['Thắng – chờ thanh toán', 'badge-ship'],
   lost: ['Không thắng', 'badge-closed'], rejected: ['Từ chối', 'badge-closed'], cancelled: ['Khách hủy', 'badge-closed'],
-  completed: ['Hoàn tất', 'badge-ship'], forfeited: ['Mất cọc', 'badge-lost'],
+  completed: ['Đã thanh toán', 'badge-ship'], forfeited: ['Mất cọc', 'badge-lost'],
 };
 const DEPOSIT_STATUS = { held: 'Đang giữ', refunded: 'Đã hoàn', captured: 'Đã trừ vào thanh toán', forfeited: 'Mất cọc' };
 const statusBadge = (st) => h('span', { class: `badge ${BID_STATUS[st]?.[1] || ''}` }, BID_STATUS[st]?.[0] || st);
@@ -836,7 +836,7 @@ function bidActions(b) {
       btn('Từ chối', withNote(`Từ chối đơn #${b.id} (hoàn cọc)`, 'rejected', 'Từ chối đơn'), 'btn-danger'));
   } else if (b.status === 'won') {
     list.push(
-      btn('Đã thanh toán – Hoàn tất', withNote(`Hoàn tất đơn #${b.id}`, 'completed', 'Hoàn tất',
+      btn('Đã thanh toán', withNote(`Xác nhận khách đã thanh toán đơn #${b.id}`, 'completed', 'Xác nhận đã thanh toán',
         [field('Tiền cọc', h('select', { name: 'dep' },
           h('option', { value: 'apply' }, `Trừ cọc ${fmtVnd(b.depositVnd)} vào tiền thanh toán`),
           h('option', { value: 'refund' }, `Hoàn cọc ${fmtVnd(b.depositVnd)} về ví khách`)))],
@@ -861,7 +861,7 @@ async function renderBids() {
   const total = Object.values(c).reduce((a, b) => a + b, 0);
   const tabsDef = [
     ['open', 'Cần xử lý', c.pending + c.placed], ['pending', 'Chờ đặt giá', c.pending], ['placed', 'Đã đặt', c.placed],
-    ['won', 'Thắng – chờ TT', c.won], ['completed', 'Hoàn tất', c.completed], ['to_deliver', '🚚 Chờ giao', data.toDeliver ?? 0], ['forfeited', 'Mất cọc', c.forfeited],
+    ['won', 'Thắng – chờ TT', c.won], ['completed', 'Đã thanh toán', c.completed], ['to_deliver', '🚚 Chờ giao', data.toDeliver ?? 0], ['forfeited', 'Mất cọc', c.forfeited],
     ['lost', 'Không thắng', c.lost], ['rejected', 'Từ chối', c.rejected], ['cancelled', 'Khách hủy', c.cancelled], ['', 'Tất cả', total],
   ];
   const URGENT = ['open', 'pending', 'won', 'to_deliver'];
@@ -913,8 +913,21 @@ async function renderBids() {
         autoLine(b),
         ['won', 'completed'].includes(b.status) ? adminJourneyBox(b) : null,
         ['won', 'completed'].includes(b.status) ? adminIntlBox(b) : null,
-        b.status === 'completed' ? adminDeliveryBox(b) : null,
-        h('div', { class: 'order-actions' }, bidActions(b))));
+        b.status === 'completed' && !b.finishedAt ? adminDeliveryBox(b) : null,
+        b.finishedAt ? h('div', { class: 'order-note finished-note' }, '✅ Đơn đã hoàn thành (khách đã nhận hàng) · ', fmtDate(b.finishedAt)) : null,
+        h('div', { class: 'order-actions' }, bidActions(b),
+          b.status === 'completed' && !b.finishedAt
+            ? h('button', { class: 'btn btn-sm btn-finish', type: 'button', onclick: async () => {
+              if (!confirm(`Đánh dấu đơn ${b.code || `#${b.id}`} đã hoàn thành (khách đã nhận hàng)?\nSản phẩm sẽ được bỏ khỏi giỏ hàng của khách và khách nhận thông báo.`)) return;
+              try {
+                await api(`/api/admin/bids/${b.id}/finish`, { method: 'POST', json: {} });
+                toast('Đã đánh dấu đơn hoàn thành.');
+                renderBids();
+              } catch (ex) {
+                toast(ex.message, true);
+              }
+            } }, '✅ Đánh dấu đã hoàn thành')
+            : null)));
   });
   const autoReady = data.bids.filter((b) => b.status === 'pending' && !['queued', 'running'].includes(b.auto?.status));
   const anyBusy = data.bids.some((b) => ['queued', 'running'].includes(b.auto?.status));

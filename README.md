@@ -367,6 +367,9 @@ Mỗi lần chỉ đặt một đơn, đơn sắp kết thúc được đặt tr
 - Menu **🚚 Bảng giá ship Nhật–Việt** (`/shipping`): bảng giá cước bay theo cân, các mặt hàng phụ thu và lưu ý.
   Nội dung sửa ở **Cài đặt → Vận chuyển Nhật–Việt** trong `/admin`.
 - Phí vận chuyển Nhật–Việt của từng đơn do admin **tự nhập** (cân + số tiền) ở thẻ đơn hàng; không có bảng tự tính.
+- **Hoàn thành đơn**: khi khách đã nhận hàng, bấm **✅ Đánh dấu đã hoàn thành** ở thẻ đơn (đơn "Đã thanh toán"; nếu có phí ship
+  Nhật–Việt thì khách phải trả xong). Đơn chuyển "Đã hoàn thành", khách được báo, sản phẩm tự bỏ khỏi giỏ hàng của khách.
+  Chọn "Đã giao / đã nhận" ở phần giao hàng cũng có tác dụng tương tự.
 - Thứ tự thanh toán: khách trả **tiền hàng trước**; phí vận chuyển Nhật–Việt chỉ thanh toán được khi đơn đã trả tiền hàng.
 - Phí này **không nằm trong tiền thanh toán đơn hàng** (ghi rõ dưới "Giá dự kiến", trong hóa đơn và điều khoản).
 - Hàng về kho Việt Nam: ở **Đơn đặt giá**, nhập **cân nặng** và **phí** (thêm phụ thu/ghi

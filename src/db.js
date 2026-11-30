@@ -312,6 +312,14 @@ async function migrate(p) {
       ADD COLUMN delivery_note VARCHAR(500) NULL, ADD COLUMN delivery_tracking VARCHAR(120) NULL,
       ADD COLUMN delivery_updated_at DATETIME NULL`);
   }
+  // Đơn đã hoàn thành (khách đã nhận hàng) – admin đánh dấu hoặc giao/nhận xong.
+  if (!(await column('bid_requests', 'finished_at'))) {
+    await p.query('ALTER TABLE bid_requests ADD COLUMN finished_at DATETIME NULL');
+    // Đơn đã giao/nhận xong từ trước: coi là hoàn thành, bỏ khỏi giỏ hàng.
+    await p.query("UPDATE bid_requests SET finished_at = COALESCE(delivery_updated_at, UTC_TIMESTAMP()) WHERE delivery_status = 'delivered'");
+    await p.query(`DELETE c FROM cart_items c JOIN bid_requests b ON b.user_id = c.user_id AND b.auction_id = c.auction_id
+      WHERE b.finished_at IS NOT NULL`);
+  }
   if (!(await column('users', 'terms_version'))) {
     await p.query('ALTER TABLE users ADD COLUMN terms_version INT UNSIGNED NULL, ADD COLUMN terms_accepted_at DATETIME NULL');
   }

@@ -98,7 +98,7 @@ export function journeyOf(r) {
   if (r.vn_arrived_at) stage = 'at_vn';
   if (r.delivery_status === 'shipped') stage = 'shipping_vn';
   if (r.delivery_status === 'ready') stage = 'ready';
-  if (r.delivery_status === 'delivered') stage = 'done';
+  if (r.delivery_status === 'delivered' || r.finished_at) stage = 'done';
   return {
     stage,
     carrier,

@@ -27,6 +27,23 @@ function publicWarehouse(w) {
 }
 
 /** Thông tin giao hàng gắn vào đơn (dùng trong publicBid). */
+/** Hoàn thành đơn: ghi thời điểm, đánh dấu đã giao/nhận, bỏ sản phẩm khỏi giỏ hàng của khách, báo khách. */
+export async function finishOrder(bid) {
+  await query(
+    `UPDATE bid_requests SET finished_at = UTC_TIMESTAMP(),
+       delivery_status = IF(delivery_method IS NULL, delivery_status, 'delivered'), delivery_updated_at = UTC_TIMESTAMP()
+     WHERE id = ? AND finished_at IS NULL`,
+    [bid.id],
+  );
+  await query('DELETE FROM cart_items WHERE user_id = ? AND auction_id = ?', [bid.user_id, bid.auction_id]);
+  await addEvent(bid.id, 'finished', 'Đơn hàng đã hoàn thành', 'Khách đã nhận hàng').catch(() => {});
+  const name = (bid.title_vi || bid.title || '').slice(0, 80);
+  await createNotification(bid.user_id, {
+    type: 'delivery', bidId: bid.id, title: `✅ Đơn #${bid.id} đã hoàn thành`,
+    message: `Đơn #${bid.id} "${name}" đã hoàn thành. Cảm ơn bạn đã sử dụng dịch vụ!`, link: '/orders',
+  }).catch(() => {});
+}
+
 export function deliveryOf(r) {
   if (!r.delivery_method) return null;
   return {
@@ -163,6 +180,20 @@ export function deliveryAdminRouter() {
     res.json({ ok: true });
   }));
 
+  // Đánh dấu đơn đã hoàn thành (khách đã nhận hàng). Đơn phải đã thanh toán tiền hàng và (nếu có) phí ship.
+  r.post('/bids/:id/finish', wrap(async (req, res) => {
+    const id = Number(req.params.id);
+    const bid = await one('SELECT * FROM bid_requests WHERE id = ?', [id]);
+    if (!bid) throw new HttpError(404, 'Không tìm thấy đơn.');
+    if (bid.status !== 'completed') throw new HttpError(400, 'Chỉ hoàn thành được đơn đã thanh toán tiền hàng.');
+    if (bid.finished_at) throw new HttpError(409, 'Đơn này đã được đánh dấu hoàn thành.');
+    if (bid.intl_fee_vnd !== null && !bid.intl_paid_at) {
+      throw new HttpError(400, 'Khách chưa thanh toán phí vận chuyển Nhật–Việt. Bấm "Đã thu phí trực tiếp" nếu khách đã trả.');
+    }
+    await finishOrder(bid);
+    res.json({ ok: true });
+  }));
+
   // Cập nhật trạng thái giao hàng (+ mã vận đơn), báo cho khách.
   r.patch('/bids/:id/delivery', wrap(async (req, res) => {
     const id = Number(req.params.id);
@@ -178,6 +209,10 @@ export function deliveryAdminRouter() {
     }
     const tracking = req.body?.tracking !== undefined ? text(req.body.tracking, 120) || null : bid.delivery_tracking;
     await query('UPDATE bid_requests SET delivery_status = ?, delivery_tracking = ?, delivery_updated_at = UTC_TIMESTAMP() WHERE id = ?', [status, tracking, id]);
+    if (status === 'delivered' && !bid.finished_at) {
+      await finishOrder({ ...bid, delivery_status: 'delivered' });
+      return res.json({ delivery: deliveryOf(await one('SELECT * FROM bid_requests WHERE id = ?', [id])) });
+    }
     if (status !== bid.delivery_status && status !== 'requested') {
       await addEvent(id, `dl_${status}`, DELIVERY_LABEL[status], status === 'shipped' && tracking ? `Mã vận đơn: ${tracking}` : null).catch(() => {});
       const name = (bid.title_vi || bid.title || '').slice(0, 80);

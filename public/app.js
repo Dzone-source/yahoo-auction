@@ -871,7 +871,8 @@ const BID_STATUS = {
   lost: ['Không thắng', 'badge-closed'],
   rejected: ['Bị từ chối', 'badge-closed'],
   cancelled: ['Đã hủy', 'badge-closed'],
-  completed: ['Hoàn tất', 'badge-ship'],
+  completed: ['Đã thanh toán', 'badge-ship'],
+  finished: ['Đã hoàn thành', 'badge-won'],
   forfeited: ['Mất cọc (không thanh toán)', 'badge-lost'],
 };
 const DEPOSIT_STATUS = {
@@ -1431,7 +1432,7 @@ function journeyCard(o) {
   // Vị trí hiện tại trên dòng thời gian (0..5); "done" = mọi bước hoàn tất.
   const curIdx = { won: 1, paid: 2, to_jp: 2, to_vn: 3, at_vn: 4, shipping_vn: 5, ready: 5, done: 6 }[j.stage] ?? 1;
   const stepState = (i) => (i < curIdx ? 'done' : i === curIdx ? 'current' : 'todo');
-  const headline = { won: 'Chờ thanh toán', paid: 'Chờ người bán gửi hàng', to_jp: 'Đang giao tới kho Nhật', to_vn: 'Đang vận chuyển về kho Việt Nam', at_vn: 'Đã về kho Việt Nam', shipping_vn: 'Đang giao tới bạn', ready: 'Sẵn sàng lấy tại kho', done: 'Hoàn tất' }[j.stage];
+  const headline = { won: 'Chờ thanh toán', paid: 'Chờ người bán gửi hàng', to_jp: 'Đang giao tới kho Nhật', to_vn: 'Đang vận chuyển về kho Việt Nam', at_vn: 'Đã về kho Việt Nam', shipping_vn: 'Đang giao tới bạn', ready: 'Sẵn sàng lấy tại kho', done: 'Đã hoàn thành' }[j.stage];
   return h('article', { class: 'order-card journey-card' },
     h('a', { class: 'order-img', href: `/item/${o.auctionId}`, 'data-link': true }, o.image ? img(o.image) : null),
     h('div', { class: 'order-body' },
@@ -1514,7 +1515,7 @@ async function renderOrders() {
       h('div', { class: 'order-body' },
         h('div', { class: 'order-top' },
           h('span', { class: 'small muted' }, h('b', { class: 'order-code' }, b.code || `#${b.id}`), ` · ${new Date(b.createdAt).toLocaleString('vi-VN', { dateStyle: 'short', timeStyle: 'short' })}`),
-          statusBadge(b.status)),
+          statusBadge(b.finishedAt ? 'finished' : b.status)),
         h('a', { class: 'order-title', href: `/item/${b.auctionId}`, 'data-link': true, title: b.title }, b.titleVi || b.title),
         h('div', { class: 'order-facts' },
           h('div', {}, h('span', {}, 'Giá tối đa'), h('b', {}, yen(b.maxBidJpy))),
@@ -1528,9 +1529,10 @@ async function renderOrders() {
         ['won', 'completed'].includes(b.status) ? codeStrip(b) : null,
         b.invoice ? invoiceBox(b) : null,
         b.intl ? intlBox(b) : null,
-        b.delivery ? deliveryBox(b.delivery) : b.status === 'completed' ? h('div', { class: 'order-note delivery-todo' }, '🚚 Đơn đã thanh toán. Hãy chọn cách nhận hàng.') : null,
+        b.finishedAt ? h('div', { class: 'order-note finished-note' }, '✅ Đơn hàng đã hoàn thành. Cảm ơn bạn đã sử dụng dịch vụ!')
+          : b.delivery ? deliveryBox(b.delivery) : b.status === 'completed' ? h('div', { class: 'order-note delivery-todo' }, '🚚 Đơn đã thanh toán. Hãy chọn cách nhận hàng.') : null,
         // Chỉ khi hàng đã sẵn sàng lấy tại kho mới hiện phiếu nhận hàng (nổi bật để khách mang tới kho).
-        b.delivery?.status === 'ready' && b.code
+        !b.finishedAt && b.delivery?.status === 'ready' && b.code
           ? h('button', { class: 'slip-cta', type: 'button', onclick: () => slipDialog(b.id) },
               h('span', { class: 'slip-cta-icon', 'aria-hidden': 'true' }, '🧾'),
               h('span', {}, h('b', {}, 'Phiếu nhận hàng'), h('small', {}, 'Hàng đã sẵn sàng – mở phiếu (mã QR) để đưa nhân viên kho'))
@@ -1562,7 +1564,7 @@ async function renderOrders() {
             }
           } }, 'Hủy đơn') : null,
 
-          b.status === 'completed'
+          b.status === 'completed' && !b.finishedAt
             ? (!b.delivery || b.delivery.editable
                 ? h('button', { class: 'btn btn-sm btn-primary', type: 'button', onclick: () => deliveryDialog(b) }, b.delivery ? '🚚 Đổi cách nhận hàng' : '🚚 Tùy chọn giao hàng')
                 : null)

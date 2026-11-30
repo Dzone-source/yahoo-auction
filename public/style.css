@@ -1205,3 +1205,4 @@ textarea.dl-input { resize: vertical; }
 @media (prefers-reduced-motion: reduce) { .slip-cta { animation: none; } }
 .won-box { display: grid; gap: 8px; padding: 12px; border-radius: 10px; border: 1px solid color-mix(in srgb, var(--ok) 45%, transparent); background: color-mix(in srgb, var(--ok) 10%, var(--surface)); }
 .won-title { font-weight: 800; color: var(--ok); }
+.order-note.finished-note { border-left: 3px solid var(--ok); background: color-mix(in srgb, var(--ok) 10%, var(--surface)); font-weight: 600; }

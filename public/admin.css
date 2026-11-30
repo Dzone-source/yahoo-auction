@@ -172,3 +172,6 @@ table.data .actions { display: flex; gap: 4px; justify-content: flex-end; }
   .logo-text { font-size: 14px; }
 }
 .mini-field { display: flex; flex-direction: column; gap: 2px; font-size: 11px; color: var(--muted, #667); }
+.btn.btn-finish { background: #16a34a; border-color: #16a34a; color: #fff; font-weight: 700; }
+.btn.btn-finish:hover { filter: brightness(1.08); }
+.order-note.finished-note { border-left: 3px solid #16a34a; font-weight: 600; }

@@ -125,6 +125,7 @@ export function publicBid(r, live = null) {
     depositVnd: Number(r.deposit_vnd),
     depositStatus: r.deposit_status,
     status: r.status,
+    finishedAt: r.finished_at ? new Date(r.finished_at).toISOString() : null,
     customerNote: r.customer_note,
     adminNote: r.admin_note,
     createdAt: iso(r.created_at),
@@ -414,7 +415,7 @@ export function adminBidsRouter() {
     const params = [];
     const status = String(req.query.status || '');
     if (status === 'open') where.push("b.status IN ('pending','placed')");
-    else if (status === 'to_deliver') where.push("b.status = 'completed' AND (b.delivery_status IS NULL OR b.delivery_status <> 'delivered')");
+    else if (status === 'to_deliver') where.push("b.status = 'completed' AND b.finished_at IS NULL");
     else if (STATUSES.includes(status)) {
       where.push('b.status = ?');
       params.push(status);
@@ -442,7 +443,7 @@ export function adminBidsRouter() {
     const countRows = await query('SELECT status, COUNT(*) AS n FROM bid_requests GROUP BY status');
     const counts = Object.fromEntries(STATUSES.map((st) => [st, 0]));
     for (const c of countRows) counts[c.status] = Number(c.n);
-    const toDeliver = Number((await one("SELECT COUNT(*) AS n FROM bid_requests WHERE status = 'completed' AND (delivery_status IS NULL OR delivery_status <> 'delivered')")).n);
+    const toDeliver = Number((await one("SELECT COUNT(*) AS n FROM bid_requests WHERE status = 'completed' AND finished_at IS NULL")).n);
     res.json({ bids: rows.map((b) => publicBid(b, live.get(b.auction_id) ?? null)), total, page, pageSize, counts, toDeliver });
   }));
 

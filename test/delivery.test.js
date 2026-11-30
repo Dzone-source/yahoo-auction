@@ -173,3 +173,30 @@ test('admin nhập phí vận chuyển: bắt buộc nhập số tiền (không 
   const r3 = await admin.put(`/api/admin/bids/${id}/intl-fee`, { weightKg: 2, feeVnd: 350000, surchargeVnd: '' });
   assert.equal(r3.data.feeVnd, 350000);
 });
+
+test('admin đánh dấu đơn đã hoàn thành: bỏ khỏi giỏ hàng, báo khách, hành trình "hoàn thành"', async () => {
+  const id = await addBid('completed');
+  await query("UPDATE bid_requests SET auction_id = 'x77' WHERE id = ?", [id]);
+  await query("INSERT INTO cart_items (user_id, auction_id, title, price_jpy, created_at) VALUES (?, 'x77', 'テスト', 1000, UTC_TIMESTAMP())", [custId]);
+  // Chưa trả phí ship Nhật–Việt -> chưa hoàn thành được
+  await admin.put(`/api/admin/bids/${id}/intl-fee`, { weightKg: 1, feeVnd: 175000 });
+  assert.equal((await admin.post(`/api/admin/bids/${id}/finish`)).status, 400);
+  await admin.post(`/api/admin/bids/${id}/intl-paid`);
+  // Khách không tự hoàn thành được
+  assert.equal((await cust.post(`/api/admin/bids/${id}/finish`)).status, 403);
+  const r = await admin.post(`/api/admin/bids/${id}/finish`);
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.equal((await admin.post(`/api/admin/bids/${id}/finish`)).status, 409, 'không hoàn thành hai lần');
+  assert.ok(!(await cust.get('/api/cart/ids')).data.ids.includes('x77'), 'đã bỏ khỏi giỏ hàng');
+  const mine = (await cust.get('/api/bids?live=0')).data.bids.find((x) => x.id === id);
+  assert.ok(mine.finishedAt);
+  assert.equal(mine.journey.stage, 'done');
+  const notes = (await cust.get('/api/notifications')).data.notifications;
+  assert.ok(notes.some((n) => n.title.includes(`Đơn #${id} đã hoàn thành`)));
+  // Không còn trong danh sách "Chờ giao"
+  const toDeliver = (await admin.get('/api/admin/bids?status=to_deliver')).data.bids.map((x) => x.id);
+  assert.ok(!toDeliver.includes(id));
+  // Đơn chưa thanh toán tiền hàng thì không hoàn thành được
+  const won = await addBid('won');
+  assert.equal((await admin.post(`/api/admin/bids/${won}/finish`)).status, 400);
+});
