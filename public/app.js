@@ -1403,7 +1403,10 @@ function journeyCard(o) {
             h('button', { class: 'btn btn-sm btn-primary', type: 'button', onclick: () => deliveryDialog({ id: o.id, title: o.title, titleVi: o.titleVi, delivery: null }) }, '🚚 Tùy chọn giao hàng'))
         : h('div', { class: 'small' }, pickup ? `Chuẩn bị để bạn tới lấy tại ${o.deliveryAddress}.` : `Chuẩn bị giao tới ${o.deliveryAddress}.`) },
     { key: 'final', idx: 5, title: pickup ? 'Nhận hàng tại kho' : o.deliveryMethod === 'ship' ? 'Giao hàng tới bạn' : 'Giao / nhận hàng', when: evAt('dl_delivered'),
-      cur: j.stage === 'ready' ? h('div', { class: 'small' }, '🏬 Hàng đã sẵn sàng. Mời bạn tới lấy tại ', h('b', {}, o.deliveryAddress), '.')
+      cur: j.stage === 'ready' ? h('div', {}, h('div', { class: 'small' }, '🏬 Hàng đã sẵn sàng. Mời bạn tới lấy tại ', h('b', {}, o.deliveryAddress), '.'),
+          o.code ? h('button', { class: 'slip-cta', type: 'button', onclick: () => slipDialog(o.id) },
+            h('span', { class: 'slip-cta-icon', 'aria-hidden': 'true' }, '🧾'),
+            h('span', {}, h('b', {}, 'Phiếu nhận hàng'), h('small', {}, 'Mở phiếu (mã QR) để đưa nhân viên kho'))) : null)
         : j.stage === 'shipping_vn' ? h('div', { class: 'small' }, '🚚 Đang giao tới ', h('b', {}, o.deliveryAddress), o.deliveryTracking ? [' · mã vận đơn ', h('b', {}, o.deliveryTracking)] : null)
         : null },
   ];
@@ -1508,6 +1511,13 @@ async function renderOrders() {
         b.invoice ? invoiceBox(b) : null,
         b.intl ? intlBox(b) : null,
         b.delivery ? deliveryBox(b.delivery) : b.status === 'completed' ? h('div', { class: 'order-note delivery-todo' }, '🚚 Đơn đã thanh toán. Hãy chọn cách nhận hàng.') : null,
+        // Chỉ khi hàng đã sẵn sàng lấy tại kho mới hiện phiếu nhận hàng (nổi bật để khách mang tới kho).
+        b.delivery?.status === 'ready' && b.code
+          ? h('button', { class: 'slip-cta', type: 'button', onclick: () => slipDialog(b.id) },
+              h('span', { class: 'slip-cta-icon', 'aria-hidden': 'true' }, '🧾'),
+              h('span', {}, h('b', {}, 'Phiếu nhận hàng'), h('small', {}, 'Hàng đã sẵn sàng – mở phiếu (mã QR) để đưa nhân viên kho'))
+            )
+          : null,
         b.adminNote ? h('div', { class: 'order-note' }, 'Ghi chú từ chúng tôi: ', b.adminNote) : null,
         h('div', { class: 'order-actions' },
           OPEN_BID.includes(b.status) ? h('button', { class: 'btn btn-sm', type: 'button', onclick: async () => {
@@ -1533,9 +1543,7 @@ async function renderOrders() {
               toast(ex.message, true);
             }
           } }, 'Hủy đơn') : null,
-          ['won', 'completed'].includes(b.status) && b.code
-            ? h('button', { class: 'btn btn-sm', type: 'button', onclick: () => slipDialog(b.id) }, '🧾 Phiếu nhận hàng')
-            : null,
+
           b.status === 'completed'
             ? (!b.delivery || b.delivery.editable
                 ? h('button', { class: 'btn btn-sm btn-primary', type: 'button', onclick: () => deliveryDialog(b) }, b.delivery ? '🚚 Đổi cách nhận hàng' : '🚚 Tùy chọn giao hàng')

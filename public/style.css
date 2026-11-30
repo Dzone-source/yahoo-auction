@@ -1186,3 +1186,18 @@ textarea.dl-input { resize: vertical; }
 .bid-box .bid-est .est-select, .bid-box .bid-est .est-kg { background: rgba(255, 255, 255, .08); border-color: rgba(255, 255, 255, .25); color: #fff; }
 .bid-box .bid-est .est-select option { color: #111; }
 .bid-box .bid-est .est-intl { color: #aab4c5; }
+
+/* Phiếu nhận hàng: chỉ hiện khi đơn sẵn sàng lấy tại kho, làm nổi bật */
+.slip-cta {
+  display: flex; align-items: center; gap: 12px; width: 100%; margin-top: 8px; padding: 12px 16px;
+  border: 0; border-radius: 12px; cursor: pointer; text-align: left; font: inherit; color: #fff;
+  background: linear-gradient(135deg, #16a34a, #0d9488); box-shadow: 0 6px 18px rgba(22, 163, 74, .35);
+  animation: slip-pulse 2.2s ease-in-out infinite;
+}
+.slip-cta:hover { filter: brightness(1.08); }
+.slip-cta:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+.slip-cta-icon { font-size: 26px; line-height: 1; }
+.slip-cta b { display: block; font-size: 16px; }
+.slip-cta small { display: block; opacity: .9; font-size: 12px; }
+@keyframes slip-pulse { 0%, 100% { box-shadow: 0 6px 18px rgba(22, 163, 74, .35); } 50% { box-shadow: 0 6px 26px rgba(22, 163, 74, .7); } }
+@media (prefers-reduced-motion: reduce) { .slip-cta { animation: none; } }
