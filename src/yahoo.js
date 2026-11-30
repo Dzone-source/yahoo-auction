@@ -155,7 +155,9 @@ export function parseSearchHtml(html) {
   if (!listing) throw new YahooError('Không tìm thấy danh sách sản phẩm trong trang Yahoo.', 502);
 
   const items = (listing.items || [])
-    .filter((it) => it && it.auctionId)
+    // Bỏ hàng Yahoo!フリマ (PayPayフリマ) và Yahoo!ショッピング lẫn trong kết quả: không phải phiên đấu giá,
+    // không có trang /jp/auction/ (bấm vào báo không tồn tại) và thời gian "kết thúc" rất xa.
+    .filter((it) => it && it.auctionId && !it.isFleamarketItem && !it.isShoppingItem)
     .map((it) => ({
       id: it.auctionId,
       title: it.title ?? '',

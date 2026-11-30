@@ -161,3 +161,17 @@ test('estimate: tiền hàng + ship + phí (phí % chỉ tính trên tiền hàn
   assert.deepEqual(estimate(10000, 170, 5, 30000, 910), { goodsVnd: 1700000, shipVnd: 154700, feeVnd: 115000, totalVnd: 1969700 });
   assert.equal(estimate(10000, 170, 5, 30000, null).shipVnd, 0);
 });
+
+test('parseSearchHtml bỏ hàng Yahoo!フリマ / ショッピング (không phải đấu giá, không có trang sản phẩm)', () => {
+  const html = fs.readFileSync(new URL('./fixtures/search.html', import.meta.url), 'utf8')
+    .replace(/(<script id="__NEXT_DATA__"[^>]*>)(.*?)(<\/script>)/s, (m, a, json, c) => {
+      const d = JSON.parse(json);
+      const items = d.props.pageProps.initialState.search.items.listing.items;
+      items[1].isFleamarketItem = true;
+      items[2].isShoppingItem = true;
+      return a + JSON.stringify(d) + c;
+    });
+  const r = parseSearchHtml(html);
+  assert.equal(r.items.length, 3);
+  assert.ok(!r.items.some((it) => ['1254156799', 'r1253738404'].includes(it.id)));
+});

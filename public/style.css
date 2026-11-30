@@ -2,6 +2,7 @@
    Đấu Giá Nhật – giao diện theo bố cục chợ đấu giá (tham khảo Yahoo! Auctions)
    ===================================================================== */
 :root {
+  --font: "Be Vietnam Pro", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", "Hiragino Sans", "Noto Sans JP", "Noto Sans CJK JP", sans-serif;
   --bg: #f4f4f4;
   --surface: #ffffff;
   --surface-2: #f5f5f3;
@@ -73,7 +74,11 @@ body {
   margin: 0;
   background: var(--bg);
   color: var(--text);
-  font: 14px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", "Noto Sans", "Hiragino Sans", "Noto Sans JP", sans-serif;
+  font: 14px/1.6 var(--font);
+  font-feature-settings: "ss01", "cv11";
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  letter-spacing: -.005em;
 }
 a { color: var(--link); text-decoration: none; }
 a:hover { text-decoration: underline; }
@@ -877,3 +882,20 @@ body.has-mobile-bar .fab-tr { bottom: calc(84px + env(safe-area-inset-bottom)); 
   .bs-quick { gap: 4px; flex-wrap: nowrap; }
   .bs-quick button { flex: 1 1 0; padding: 4px 2px; font-size: 11px; white-space: nowrap; }
 }
+
+/* Khung ước tính trong ô đặt giá: nền tối, nổi khối */
+.bid-box .bid-est {
+  background: linear-gradient(160deg, #1b2436, #0f1522); color: #e8ecf3; border-radius: 12px;
+  padding: 12px 14px; font-size: 13px; box-shadow: 0 8px 22px rgba(15, 21, 34, .28), inset 0 1px 0 rgba(255, 255, 255, .06);
+}
+.bid-box .bid-est .est-row { padding: 4px 0; }
+.bid-box .bid-est .est-row > span:first-child { color: #aab4c5; }
+.bid-box .bid-est .est-row > span:last-child { color: #fff; font-weight: 600; }
+.bid-box .bid-est .est-row.strong { border-top: 1px dashed rgba(255, 255, 255, .22); margin-top: 6px; padding-top: 8px; font-size: 15px; }
+.bid-box .bid-est .est-row.strong > span:first-child { color: #fff; }
+.bid-box .bid-est .est-row.strong > span:last-child { color: #ff8a3d; font-size: 18px; font-weight: 800; }
+.bid-box .bid-est .est-row:last-child { color: #aab4c5; font-size: 12px; }
+
+/* Chữ: tiêu đề đậm, số dạng bảng cho giá */
+h1, h2, h3, .item-title { letter-spacing: -.015em; }
+.price, .bb-value, .tb-num, .bs-input, .est-row, .vnd { font-variant-numeric: tabular-nums; }
