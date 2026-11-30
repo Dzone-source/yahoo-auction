@@ -232,7 +232,6 @@ function route() {
   if (pathname === '/login') return renderLogin(new URLSearchParams(search));
   if (pathname === '/register') return renderRegister(new URLSearchParams(search));
   if (pathname === '/account') return renderAccount();
-  if (pathname === '/categories') return renderCategories();
   if (pathname === '/orders') return renderOrders();
   if (serverConfig.requireLogin && !currentUser) {
     return navigate(`/login?next=${encodeURIComponent(pathname + search)}`, { replace: true });
@@ -243,53 +242,22 @@ function route() {
 }
 
 // ---- Danh mục, header -----------------------------------------------------------
-// Danh mục cấp 1 giống Yahoo (tên tiếng Việt dịch sẵn). Danh mục con tải từ /api/categories.
-const TOP_FALLBACK = [
-  [23000, 'Thời trang', '👗'], [23140, 'Phụ kiện, đồng hồ', '⌚'], [23632, 'Điện tử, AV, máy ảnh', '📷'],
-  [23336, 'Máy tính', '💻'], [25464, 'Đồ chơi, game', '🎮'], [24242, 'Sở thích, văn hóa', '🎨'],
-  [20000, 'Đồ cổ, sưu tầm', '🏺'], [20060, 'Truyện tranh, đồ anime', '🦸'], [21600, 'Sách, tạp chí', '📚'],
-  [22152, 'Âm nhạc', '🎵'], [21964, 'Phim, video', '🎬'], [24698, 'Thể thao, dã ngoại', '⛳'],
-  [26318, 'Ô tô, xe máy', '🚗'], [42177, 'Làm đẹp, sức khỏe', '💄'], [24198, 'Nhà cửa, nội thất', '🛋'],
-  [24202, 'Đồ cho bé', '🍼'], [23976, 'Thực phẩm, đồ uống', '🍱'], [26086, 'Hoa, cây cảnh', '🌷'],
-  [22896, 'Văn phòng, cửa hàng', '🗂'], [2084043920, 'Vé, phiếu, đặt phòng', '🎫'],
-].map(([id, name, icon]) => ({ id, name, icon, count: null, children: [] }));
-let catTree = (() => {
-  const saved = store.get('catTree', null);
-  return Array.isArray(saved) && saved.length ? saved : TOP_FALLBACK;
-})();
-const isTopCat = (id) => catTree.some((c) => String(c.id) === String(id));
+const CATEGORIES = [
+  [25464, 'Đồ chơi, game', '🎮'], [23632, 'Điện tử, AV, máy ảnh', '📷'], [23336, 'Máy tính', '💻'],
+  [23000, 'Thời trang', '👗'], [23140, 'Phụ kiện, đồng hồ', '⌚'], [20000, 'Đồ cổ, sưu tầm', '🏺'],
+  [24242, 'Sở thích, văn hóa', '🎨'], [22152, 'Âm nhạc', '🎵'], [21600, 'Sách, tạp chí', '📚'],
+  [24698, 'Thể thao, dã ngoại', '⛳'], [42177, 'Làm đẹp, sức khỏe', '💄'], [26318, 'Ô tô, xe máy', '🚗'],
+];
 
 const catSelect = document.getElementById('search-cat');
-function fillCatSelect() {
-  const v = catSelect.value;
-  setChildren(catSelect, h('option', { value: '' }, 'Tất cả danh mục'), catTree.map((c) => h('option', { value: c.id }, c.name)));
-  catSelect.value = v;
-}
-fillCatSelect();
+catSelect.append(...CATEGORIES.map(([id, name]) => h('option', { value: id }, name)));
 const catnav = document.getElementById('catnav');
-let catnavActive = null;
 
 function renderCatnav(activeId) {
-  catnavActive = activeId;
   setChildren(catnav,
     h('a', { href: '/', 'data-link': true, class: location.pathname === '/' ? 'active' : null }, 'Trang chủ'),
-    h('a', { href: '/categories', 'data-link': true, class: `catnav-all${location.pathname === '/categories' ? ' active' : ''}` }, '☰ Tất cả danh mục'),
-    catTree.map((c) =>
-      h('a', { href: `/search?category=${c.id}`, 'data-link': true, class: String(activeId) === String(c.id) ? 'active' : null }, c.name)));
-}
-
-async function loadCategories() {
-  try {
-    const { categories } = await api('/api/categories');
-    if (!Array.isArray(categories) || !categories.length) return;
-    catTree = categories;
-    store.set('catTree', categories);
-    fillCatSelect();
-    renderCatnav(catnavActive);
-    if (location.pathname === '/' || location.pathname === '/categories') route();
-  } catch {
-    /* dùng danh sách đã lưu */
-  }
+    CATEGORIES.map(([id, name]) =>
+      h('a', { href: `/search?category=${id}`, 'data-link': true, class: String(activeId) === String(id) ? 'active' : null }, name)));
 }
 
 function renderRateBadge() {
@@ -300,44 +268,9 @@ function renderRateBadge() {
 const fmtCount = (n) => Number(n).toLocaleString('vi-VN');
 
 // ---- Trang chủ ---------------------------------------------------------------
-const catHref = (id) => `/search?category=${id}`;
-const catCount = (n) => (n ? h('span', { class: 'count' }, fmtCount(n)) : null);
-
-// Ô danh mục trên trang chủ: tên + vài danh mục con (giống khối danh mục của Yahoo).
-function catCard(c, max = 6) {
-  const kids = (c.children || []).slice(0, max);
-  return h('div', { class: 'cat-card' },
-    h('a', { class: 'cat-card-head', href: catHref(c.id), 'data-link': true },
-      h('span', { class: 'cat-icon', 'aria-hidden': 'true' }, c.icon), h('span', { class: 'cat-name' }, c.name)),
-    kids.length
-      ? h('ul', { class: 'cat-kids' }, kids.map((k) => h('li', {}, h('a', { href: catHref(k.id), 'data-link': true, title: k.ja }, k.name))))
-      : null,
-    h('a', { class: 'cat-more', href: kids.length ? `/categories#cat-${c.id}` : catHref(c.id), 'data-link': true }, 'Xem tất cả ›'));
-}
-
-// Trang "Tất cả danh mục" (giống カテゴリ一覧 của Yahoo).
-function renderCategories() {
-  document.title = 'Tất cả danh mục – Đấu Giá Nhật';
-  renderCatnav(null);
-  setChildren(app, h('div', { class: 'cat-page' },
-    h('nav', { class: 'crumbs' }, h('a', { href: '/', 'data-link': true }, 'Trang chủ'), ' › ', 'Tất cả danh mục'),
-    h('h1', {}, 'Tất cả danh mục'),
-    h('div', { class: 'cat-index' }, catTree.map((c) =>
-      h('a', { href: `#cat-${c.id}`, onclick: (e) => {
-        e.preventDefault();
-        document.getElementById(`cat-${c.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      } }, h('span', { 'aria-hidden': 'true' }, c.icon), ' ', c.name))),
-    catTree.map((c) => h('section', { class: 'cat-block', id: `cat-${c.id}` },
-      h('h2', {},
-        h('a', { href: catHref(c.id), 'data-link': true },
-          h('span', { class: 'cat-icon', 'aria-hidden': 'true' }, c.icon), c.name),
-        catCount(c.count)),
-      c.children?.length
-        ? h('ul', { class: 'cat-list' }, c.children.map((k) =>
-            h('li', {}, h('a', { href: catHref(k.id), 'data-link': true, title: k.ja }, h('span', {}, k.name), catCount(k.count)))))
-        : h('p', { class: 'muted small' }, 'Đang tải danh mục con từ Yahoo… ', h('a', { href: catHref(c.id), 'data-link': true }, 'Xem sản phẩm ›'))))));
-  const hash = location.hash;
-  if (hash.startsWith('#cat-')) setTimeout(() => document.getElementById(hash.slice(1))?.scrollIntoView({ block: 'start' }), 0);
+function catLink([id, name, icon]) {
+  return h('a', { href: `/search?category=${id}`, 'data-link': true },
+    h('span', { class: 'cat-icon', 'aria-hidden': 'true' }, icon), h('span', {}, name));
 }
 
 function miniCard(it) {
@@ -360,8 +293,8 @@ function renderHome() {
   const recent = store.get('recent', []);
   setChildren(app, h('div', { class: 'home' },
     h('section', {},
-      h('div', { class: 'section-head' }, h('h2', {}, 'Danh mục'), h('a', { class: 'small', href: '/categories', 'data-link': true }, 'Tất cả danh mục ›')),
-      h('div', { class: 'cat-cards' }, catTree.map((c) => catCard(c)))),
+      h('div', { class: 'section-head' }, h('h2', {}, 'Danh mục')),
+      h('div', { class: 'cat-grid' }, CATEGORIES.map(catLink))),
     recent.length
       ? h('section', { class: 'section' },
           h('div', { class: 'section-head' },
@@ -385,7 +318,7 @@ async function renderSearch(params) {
   const q = params.get('q') || '';
   const category = params.get('category') || '';
   qInput.value = q;
-  catSelect.value = isTopCat(category) ? category : '';
+  catSelect.value = CATEGORIES.some(([id]) => String(id) === category) ? category : '';
   if (params.get('qvi') === '1') qviInput.checked = true;
   renderCatnav(category);
   document.title = `${q || 'Danh mục'} – Đấu Giá Nhật`;
@@ -428,11 +361,7 @@ async function renderSearch(params) {
   // --- Cột bộ lọc ---
   const optionList = (key, options) => h('ul', { class: 'filter-list' }, options.map(([value, label]) =>
     h('li', {}, h('a', { href: setParam(key, value), 'data-link': true, class: (params.get(key) || '') === value ? 'active' : null }, label))));
-  const catName = (c) => c?.nameVi || c?.name;
-  const curCatName = catName(data.currentCategory);
-  // Đường dẫn danh mục hiện tại (cha -> con), bỏ phần tử cuối nếu chính là danh mục hiện tại.
-  const catPath = (data.categoryPath || []).filter((c) => String(c.id) !== String(category));
-  if (data.categoryPath?.[0] && !isTopCat(category)) renderCatnav(data.categoryPath[0].id);
+  const curCatName = data.currentCategory?.name;
   const minIn = h('input', { type: 'number', min: 0, inputmode: 'numeric', placeholder: 'Từ ¥', value: params.get('min') || '', 'aria-label': 'Giá từ (¥)' });
   const maxIn = h('input', { type: 'number', min: 0, inputmode: 'numeric', placeholder: 'Đến ¥', value: params.get('max') || '', 'aria-label': 'Giá đến (¥)' });
 
@@ -444,13 +373,10 @@ async function renderSearch(params) {
       h('h3', {}, 'Danh mục'),
       h('ul', { class: 'filter-list' },
         category ? h('li', {}, h('a', { class: 'back', href: setParam('category', ''), 'data-link': true }, '‹ Tất cả danh mục')) : null,
-        catPath.map((c, i) => h('li', { class: 'cat-up', style: `padding-left:${(i + 1) * 8}px` },
-          h('a', { href: setParam('category', c.id), 'data-link': true, title: c.name }, '‹ ', catName(c)))),
-        category && curCatName ? h('li', { class: 'cat-cur', style: `padding-left:${(catPath.length + 1) * 8}px` },
-          h('a', { class: 'active', href: `/search?${params}`, 'data-link': true, title: data.currentCategory?.name }, curCatName)) : null,
-        data.categories.map((c) => h('li', { class: 'cat-child', style: category ? `padding-left:${(catPath.length + 2) * 8}px` : null },
+        category && curCatName ? h('li', {}, h('a', { class: 'active', href: `/search?${params}`, 'data-link': true }, curCatName)) : null,
+        data.categories.map((c) => h('li', {},
           h('a', { href: setParam('category', c.id), 'data-link': true, title: c.name },
-            h('span', {}, catName(c)), c.count ? h('span', { class: 'count' }, fmtCount(c.count)) : null))))),
+            h('span', {}, c.name), c.count ? h('span', { class: 'count' }, fmtCount(c.count)) : null))))),
     h('div', { class: 'filter' }, h('h3', {}, 'Tình trạng'),
       optionList('condition', [['', 'Tất cả'], ['new', 'Hàng mới / chưa dùng'], ['used', 'Đã qua sử dụng']])),
     h('div', { class: 'filter' }, h('h3', {}, 'Hình thức bán'),
@@ -534,11 +460,6 @@ async function renderSearch(params) {
   setChildren(app, h('div', { class: 'results' },
     sidebar,
     h('div', {},
-      category ? h('nav', { class: 'crumbs', 'aria-label': 'Danh mục' },
-        h('a', { href: '/', 'data-link': true }, 'Trang chủ'), ' › ',
-        h('a', { href: '/categories', 'data-link': true }, 'Danh mục'),
-        catPath.map((c) => [' › ', h('a', { href: setParam('category', c.id), 'data-link': true, title: c.name }, catName(c))]),
-        curCatName ? [' › ', h('span', {}, curCatName)] : null) : null,
       jaBox, qviFailed,
       h('div', { class: 'results-head' },
         h('h1', {}, heading),
@@ -630,7 +551,7 @@ async function renderItem(id) {
   const vi = item.vi || {};
   document.title = `${vi.title || item.title} – Đấu Giá Nhật`;
   const topCat = item.categoryPath[0]?.id;
-  renderCatnav(isTopCat(topCat) ? topCat : null);
+  renderCatnav(CATEGORIES.some(([cid]) => String(cid) === String(topCat)) ? topCat : null);
   const allImages = [...item.images.map((x) => x.url), ...item.descriptionImages.filter((u) => !item.images.some((x) => x.url === u))];
 
   const closed = item.status && item.status !== 'open';
@@ -720,7 +641,7 @@ async function renderItem(id) {
 
   const crumbs = h('nav', { class: 'crumbs', 'aria-label': 'Danh mục' },
     h('a', { href: '/', 'data-link': true }, 'Trang chủ'),
-    item.categoryPath.map((c, i) => [' › ', h('a', { href: `/search?category=${c.id}`, 'data-link': true, title: c.name }, c.nameVi || vi.categoryPath?.[i] || c.name)]));
+    item.categoryPath.map((c, i) => [' › ', h('a', { href: `/search?category=${c.id}`, 'data-link': true, title: c.name }, vi.categoryPath?.[i] || c.name)]));
 
   // --- Mô tả: bản dịch / song ngữ / bản gốc ---
   const descTranslated = vi.description;
@@ -2039,4 +1960,3 @@ const pageTr = (() => {
 })();
 
 loadConfig().finally(route);
-loadCategories();

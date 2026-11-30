@@ -183,15 +183,10 @@ export function parseSearchHtml(html) {
     id: c.id,
     name: c.name,
     count: c.count ?? null,
-    isLeaf: !!c.isLeaf,
   }));
   const currentCategory = catModule?.current
-    ? { id: catModule.current.id, name: catModule.current.name, count: catModule.current.count ?? null, isLeaf: !!catModule.current.isLeaf }
+    ? { id: catModule.current.id, name: catModule.current.name }
     : null;
-  // Đường dẫn danh mục hiện tại (cha -> con), bỏ gốc "すべて".
-  const categoryPath = (listing.metadata?.categories?.[0]?.path || [])
-    .filter((c) => String(c.id) !== '0')
-    .map((c) => ({ id: c.id, name: c.name }));
 
   return {
     total: numOrNull(listing.totalResultsAvailable) ?? items.length,
@@ -199,7 +194,6 @@ export function parseSearchHtml(html) {
     items,
     categories,
     currentCategory,
-    categoryPath,
   };
 }
 

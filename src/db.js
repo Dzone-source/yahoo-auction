@@ -179,18 +179,6 @@ const SCHEMA = [
      CONSTRAINT fk_topups_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
      CONSTRAINT fk_topups_processed_by FOREIGN KEY (processed_by) REFERENCES users(id) ON DELETE SET NULL
    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
-  `CREATE TABLE IF NOT EXISTS categories (
-     id          BIGINT UNSIGNED NOT NULL PRIMARY KEY,
-     parent_id   BIGINT UNSIGNED NULL,
-     name_ja     VARCHAR(200) NOT NULL,
-     name_vi     VARCHAR(200) NULL,
-     vi_manual   TINYINT(1) NOT NULL DEFAULT 0,
-     item_count  INT UNSIGNED NULL,
-     is_leaf     TINYINT(1) NOT NULL DEFAULT 0,
-     children_at DATETIME NULL,
-     updated_at  DATETIME NOT NULL,
-     KEY idx_cat_parent (parent_id)
-   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
   `CREATE TABLE IF NOT EXISTS notifications (
      id         INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
      user_id    INT UNSIGNED NOT NULL,
