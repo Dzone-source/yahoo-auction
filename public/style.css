@@ -894,7 +894,6 @@ body.has-mobile-bar .fab-tr { bottom: calc(84px + env(safe-area-inset-bottom)); 
 .bid-box .bid-est .est-row.strong { border-top: 1px dashed rgba(255, 255, 255, .22); margin-top: 6px; padding-top: 8px; font-size: 15px; }
 .bid-box .bid-est .est-row.strong > span:first-child { color: #fff; }
 .bid-box .bid-est .est-row.strong > span:last-child { color: #ff8a3d; font-size: 18px; font-weight: 800; }
-.bid-box .bid-est .est-row:last-child { color: #aab4c5; font-size: 12px; }
 
 /* Chữ: tiêu đề đậm, số dạng bảng cho giá */
 h1, h2, h3, .item-title { letter-spacing: -.015em; }

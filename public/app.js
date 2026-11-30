@@ -1107,8 +1107,9 @@ async function renderBidBox(box, item, opts = {}) {
       estRow(`Tiền hàng (${yen(v)} × ${st.rateVnd.toLocaleString('vi-VN')})`, fmtVnd(e.goodsVnd)),
       estRow(`Phí ship nội địa (${shipText(ship)})`, shipKnown(ship) ? fmtVnd(e.shipVnd) : 'chưa tính'),
       estRow(`Phí đặt hộ${st.tier ? ` – hạng ${st.tier.label}` : ''} (${feeText(st)})`, fmtVnd(e.feeVnd)),
-      estRow(shipKnown(ship) ? 'Tổng tối đa (gồm ship nội địa)' : 'Tổng tối đa (chưa gồm ship)', fmtVnd(e.totalVnd), true),
-      estRow('Tiền cọc giữ lại ngay', fmtVnd(st.depositVnd)));
+      // Tiền cọc được trừ vào hóa đơn khi thanh toán -> trừ luôn trong giá dự kiến (không âm).
+      st.depositVnd ? estRow('Trừ tiền cọc', `−${fmtVnd(Math.min(st.depositVnd, e.totalVnd))}`) : null,
+      estRow(shipKnown(ship) ? 'Giá dự kiến' : 'Giá dự kiến (chưa gồm ship)', fmtVnd(Math.max(0, e.totalVnd - (st.depositVnd || 0))), true));
   };
   update();
   const err = h('div', { class: 'form-error', hidden: true });
