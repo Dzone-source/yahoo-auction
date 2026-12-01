@@ -1221,3 +1221,4 @@ textarea.dl-input { resize: vertical; }
   }
 }
 .forgot-link { text-align: right; margin: -4px 0 8px; font-size: 13px; }
+.money-input { font-variant-numeric: tabular-nums; font-size: 18px; font-weight: 700; letter-spacing: .3px; }

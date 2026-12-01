@@ -1639,6 +1639,29 @@ function copyBtn(text) {
 }
 
 // Hộp thoại nạp tiền: chọn số tiền -> mã VietQR -> khách báo đã chuyển khoản.
+// Ô nhập số tiền có dấu chấm phân cách hàng nghìn (vd 1.250.000), giữ đúng vị trí con trỏ khi gõ.
+function moneyInput(initial) {
+  const fmt = (n) => (n ? Number(n).toLocaleString('vi-VN') : '');
+  const el = h('input', { type: 'text', inputmode: 'numeric', autocomplete: 'off', required: true, placeholder: 'Số tiền (₫)', class: 'money-input', value: fmt(initial) });
+  const digits = () => el.value.replace(/\D/g, '');
+  el.addEventListener('input', () => {
+    el.setCustomValidity('');
+    const pos = el.selectionStart ?? el.value.length;
+    const digitsBefore = el.value.slice(0, pos).replace(/\D/g, '').length;
+    const d = digits().replace(/^0+(?=\d)/, '').slice(0, 13);
+    el.value = d ? Number(d).toLocaleString('vi-VN') : '';
+    // Đặt lại con trỏ sau đúng số chữ số đã gõ trước đó.
+    let i = 0;
+    let seen = 0;
+    while (i < el.value.length && seen < digitsBefore) {
+      if (/\d/.test(el.value[i])) seen++;
+      i++;
+    }
+    try { el.setSelectionRange(i, i); } catch { /* bỏ qua */ }
+  });
+  return { el, value: () => Number(digits() || 0), set: (n) => { el.value = fmt(n); el.setCustomValidity(''); } };
+}
+
 // opts.amount: số tiền điền sẵn (vd: số còn thiếu để thanh toán đơn), opts.reason: dòng giải thích.
 async function openTopupDialog(onDone, opts = {}) {
   let info;
@@ -1656,11 +1679,18 @@ async function openTopupDialog(onDone, opts = {}) {
   // Làm tròn lên bội số 1.000 ₫ và không dưới mức nạp tối thiểu.
   const suggested = opts.amount > 0 ? Math.max(info.minVnd || 0, Math.ceil(opts.amount / 1000) * 1000) : 0;
   function stepAmount(preset = suggested || undefined) {
-    const input = h('input', { type: 'number', min: info.minVnd, step: 1000, inputmode: 'numeric', required: true, placeholder: 'Số tiền (₫)', value: preset || '' });
-    const chips = TOPUP_PRESETS.map((v) => h('button', { type: 'button', class: 'chip', onclick: () => { input.value = v; } }, fmtVnd(v)));
+    const money = moneyInput(preset);
+    const input = money.el;
+    const chips = TOPUP_PRESETS.map((v) => h('button', { type: 'button', class: 'chip', onclick: () => money.set(v) }, fmtVnd(v)));
     const form = h('form', { onsubmit: (e) => {
       e.preventDefault();
-      stepQr(Number(input.value));
+      const v = money.value();
+      if (!(v >= (info.minVnd || 1))) {
+        input.setCustomValidity(`Số tiền tối thiểu ${fmtVnd(info.minVnd || 1)}.`);
+        input.reportValidity();
+        return;
+      }
+      stepQr(v);
     } },
     h('h2', {}, 'Nạp tiền vào ví'),
     suggested && opts.reason ? h('div', { class: 'notice topup-reason' }, opts.reason, ' Số tiền cần nạp: ', h('b', {}, fmtVnd(suggested)),
