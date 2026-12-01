@@ -160,3 +160,51 @@ test('đăng nhập Yahoo bằng trình duyệt từ xa: xem màn hình, bấm, 
   assert.equal((await admin.post(`/api/admin/yahoo-login/${r.data.id}/close`)).status, 200);
   assert.equal((await admin.get(`/api/admin/yahoo-login/${r.data.id}`)).status, 404);
 });
+
+test('kết nối bằng tiện ích Chrome: mã dùng một lần, nhận cookie từ chrome-extension://, lưu tài khoản; tải tiện ích .zip', async () => {
+  const admin = client();
+  await admin.post('/api/auth/login', { email: 'admin@example.com', password: 'admin-pass-123' });
+  // Tiện ích .zip gắn sẵn địa chỉ website
+  const zip = await admin.get('/api/admin/yahoo-connect/extension.zip');
+  assert.equal(zip.status, 200);
+  assert.match(zip.type, /application\/zip/);
+  const zf = path.join(os.tmpdir(), `ext-${Date.now()}.zip`);
+  fs.writeFileSync(zf, zip.buf);
+  const { execFileSync } = await import('node:child_process');
+  const listing = execFileSync('python3', ['-c', `import zipfile,sys,json;z=zipfile.ZipFile(sys.argv[1]);print(json.dumps({'names':z.namelist(),'m':json.loads(z.read('omise-yahoo-connect/manifest.json')),'bad':z.testzip()}))`, zf]).toString();
+  const info = JSON.parse(listing);
+  assert.equal(info.bad, null, 'zip không lỗi CRC');
+  assert.ok(info.names.includes('omise-yahoo-connect/popup.js') && info.names.includes('omise-yahoo-connect/icon.png'));
+  assert.deepEqual(info.m.permissions, ['cookies']);
+  assert.ok(info.m.host_permissions.includes(`${base}/*`));
+  // Khách không tạo được mã
+  assert.equal((await client().post('/api/admin/yahoo-connect/token', {})).status, 401);
+  const t = (await admin.post('/api/admin/yahoo-connect/token', { label: 'Yahoo phụ' })).data;
+  assert.match(t.code, /^[A-Z2-9]{4}-[A-Z2-9]{4}$/);
+  assert.equal((await admin.get(`/api/admin/yahoo-connect/token/${t.ref}`)).data.used, false);
+  const send = (body) => fetch(`${base}/api/yahoo-connect`, {
+    method: 'POST', headers: { 'content-type': 'application/json', origin: 'chrome-extension://abcdefghijklmnop' }, body: JSON.stringify(body),
+  }).then(async (r) => ({ status: r.status, data: await r.json() }));
+  const cookies = [{ name: 'Y', value: 'abc', domain: '127.0.0.1', path: '/', httpOnly: true, secure: false, sameSite: 'unspecified' }, { name: 'X', value: '1', domain: 'evil.com', path: '/' }];
+  assert.equal((await send({ code: 'AAAA-BBBB', cookies })).status, 400, 'mã sai');
+  let r = await send({ code: t.code.toLowerCase().replace('-', ' '), cookies });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.equal(r.data.loggedIn, true);
+  assert.equal(r.data.cookieCount, 1, 'chỉ giữ cookie yahoo, bỏ tên miền khác');
+  assert.equal((await send({ code: t.code, cookies })).status, 400, 'mã chỉ dùng một lần');
+  const st = (await admin.get(`/api/admin/yahoo-connect/token/${t.ref}`)).data;
+  assert.equal(st.used, true);
+  assert.equal(st.loggedIn, true);
+  const acc = (await admin.get('/api/admin/yahoo-accounts')).data.accounts.find((a) => a.id === st.accountId);
+  assert.equal(acc.label, 'Yahoo phụ');
+  assert.equal(acc.status, 'ok');
+  // Cập nhật đăng nhập cho tài khoản có sẵn
+  const t2 = (await admin.post('/api/admin/yahoo-connect/token', { accountId: acc.id })).data;
+  r = await send({ code: t2.code, cookies: [{ name: 'Y', value: 'abc', domain: '127.0.0.1', path: '/' }, { name: 'T', value: 'new', domain: '127.0.0.1', path: '/' }] });
+  assert.equal(r.data.accountId, acc.id);
+  // Cookie không hợp lệ (chưa đăng nhập) -> lưu nhưng báo chưa đăng nhập được
+  const t3 = (await admin.post('/api/admin/yahoo-connect/token', { accountId: acc.id })).data;
+  r = await send({ code: t3.code, cookies: [{ name: 'Z', value: '1', domain: '127.0.0.1', path: '/' }] });
+  assert.equal(r.status, 200);
+  assert.equal(r.data.loggedIn, false);
+});

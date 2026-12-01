@@ -341,12 +341,16 @@ nền, vào trang sản phẩm, bấm 入札する, nhập giá tối đa của 
 > **Rủi ro:** tự động hóa có thể vi phạm điều khoản của Yahoo. Yahoo có thể yêu cầu xác minh (SMS/CAPTCHA) hoặc khóa
 > tài khoản. Hệ thống **không** lách các bước xác minh này: gặp là dừng và báo để bạn làm tay. Hãy theo dõi kết quả.
 
-1. **Thêm tài khoản Yahoo** (mục **Tài khoản Yahoo** trong `/admin`): bấm **🔐 Đăng nhập Yahoo bằng trình duyệt**.
-   Máy chủ mở một trình duyệt riêng vào trang đăng nhập Yahoo! JAPAN; màn hình hiện ngay trong hộp thoại, bạn bấm và gõ
-   như bình thường (ID → mật khẩu / **mã SMS**, CAPTCHA nếu có – do bạn tự làm). Xong bấm **✅ Lưu đăng nhập**: hệ thống
-   kiểm tra lại rồi lưu cookie đăng nhập (mã hóa bằng `SECRET_KEY`), **không lưu mật khẩu**. Khi hết hạn, bấm
-   **🔐 Đăng nhập lại** ở thẻ tài khoản. Trình duyệt này chỉ tải trang của Yahoo, mỗi lúc một phiên, tự đóng sau 10 phút
-   không thao tác. Cách cũ (dán cookie xuất bằng tiện ích Cookie-Editor) vẫn còn trong mục "Cách khác".
+1. **Kết nối tài khoản Yahoo bằng tiện ích Chrome** (mục **Tài khoản Yahoo** trong `/admin`):
+   - Bấm **⬇️ Tải tiện ích Chrome (.zip)**, giải nén; mở `chrome://extensions`, bật **Chế độ dành cho nhà phát triển** →
+     **Tải tiện ích đã giải nén** → chọn thư mục `omise-yahoo-connect` (chỉ làm một lần). Tiện ích được gắn sẵn địa chỉ
+     website, chỉ có quyền đọc cookie `yahoo.co.jp` và chỉ gửi về website này.
+   - Đăng nhập auctions.yahoo.co.jp trên Chrome đó (tích ログインしたままにする).
+   - Trong admin bấm **🔗 Tạo mã kết nối** (tài khoản mới) hoặc **🔗 Cập nhật đăng nhập** (tài khoản có sẵn), dán mã
+     (dùng một lần, hết hạn 10 phút) vào tiện ích, bấm **Gửi**. Máy chủ mã hóa cookie bằng `SECRET_KEY`, kiểm tra đăng
+     nhập và trang admin tự cập nhật. Website không thấy mật khẩu.
+   - Cách khác (mục "Cách khác"): dán cookie xuất bằng Cookie-Editor, hoặc trình duyệt từ xa (Yahoo có thể chặn đăng
+     nhập từ máy chủ).
 2. Bấm **Kiểm tra đăng nhập**. Có ảnh chụp để xem trang Yahoo máy chủ thấy được.
 3. Bật **"Bật tự đặt giá khi duyệt đơn"**. **Chế độ thử** được bật sẵn: hệ thống chỉ đi tới bước xác nhận cuối rồi
    dừng, **không đặt thật**.

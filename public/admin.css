@@ -265,3 +265,9 @@ table.data .actions { display: flex; gap: 4px; justify-content: flex-end; }
 .rl-status { margin: 4px 0; }
 .cookie-alt { margin-top: 12px; }
 .cookie-alt summary { cursor: pointer; color: var(--muted); }
+.dialog.yc-dialog { width: min(560px, calc(100vw - 24px)); }
+.yc-code-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 10px 0 4px; }
+.yc-code { font: 700 30px/1.2 ui-monospace, monospace; letter-spacing: 4px; padding: 8px 14px; border: 2px dashed var(--border-strong); border-radius: 10px; user-select: all; }
+.yc-state { margin: 12px 0 4px; padding: 10px 12px; border-radius: 8px; background: var(--surface-2); }
+.yc-state.ok { background: color-mix(in srgb, #16a34a 14%, var(--surface)); }
+.yc-state.err { background: color-mix(in srgb, #dc2626 12%, var(--surface)); }

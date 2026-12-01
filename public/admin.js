@@ -1163,6 +1163,61 @@ function cookieField(required = true) {
     h('textarea', { name: 'cookies', rows: 6, required, class: 'input', style: 'height:auto;padding:8px 10px;width:100%;font-family:monospace;font-size:12px', placeholder: '[{"name":"Y","value":"...","domain":".yahoo.co.jp",...}]' }));
 }
 
+// ---- Kết nối Yahoo bằng tiện ích Chrome: tạo mã dùng một lần, tiện ích gửi cookie yahoo.co.jp về ----
+async function connectCodeDialog({ accountId = null, label = '' } = {}) {
+  let t;
+  try {
+    t = await api('/api/admin/yahoo-connect/token', { method: 'POST', json: { accountId, label } });
+  } catch (ex) {
+    return toast(ex.message, true);
+  }
+  let open = true;
+  let timer = null;
+  const left = h('span', {});
+  const state = h('div', { class: 'yc-state' }, '⏳ Đang chờ tiện ích gửi đăng nhập…');
+  const codeEl = h('div', { class: 'yc-code' }, t.code);
+  const tick = async () => {
+    if (!open) return;
+    const ms = new Date(t.expiresAt).getTime() - Date.now();
+    left.textContent = ms > 0 ? `Hết hạn sau ${Math.floor(ms / 60000)}:${String(Math.floor((ms % 60000) / 1000)).padStart(2, '0')}` : 'Mã đã hết hạn';
+    try {
+      const s = await api(`/api/admin/yahoo-connect/token/${t.ref}`);
+      if (s.checking) {
+        state.textContent = '⏳ Đã nhận cookie, máy chủ đang kiểm tra đăng nhập (10–40 giây)…';
+      } else if (s.used) {
+        open = false;
+        state.className = `yc-state ${s.loggedIn ? 'ok' : 'err'}`;
+        state.textContent = s.loggedIn ? '✅ Đã nhận đăng nhập Yahoo – kiểm tra trên máy chủ: OK.' : `⚠️ Đã nhận cookie nhưng máy chủ kiểm tra chưa đăng nhập được: ${s.message || ''}`;
+        renderYahoo();
+        return;
+      }
+      else if (s.expired) {
+        open = false;
+        state.className = 'yc-state err';
+        state.textContent = 'Mã đã hết hạn. Đóng và tạo mã mới.';
+        return;
+      }
+    } catch {
+      /* thử lại */
+    }
+    timer = setTimeout(tick, 2000);
+  };
+  const dlg = h('dialog', { class: 'dialog yc-dialog' },
+    h('h2', {}, accountId ? 'Cập nhật đăng nhập Yahoo' : 'Kết nối tài khoản Yahoo'),
+    h('ol', { class: 'howto' },
+      h('li', {}, 'Trên Chrome đã cài tiện ích ', h('b', {}, 'Omise – Kết nối Yahoo'), ', đăng nhập ', h('a', { href: 'https://auctions.yahoo.co.jp/', target: '_blank', rel: 'noopener' }, 'auctions.yahoo.co.jp'), ' (tích ログインしたままにする).'),
+      h('li', {}, 'Bấm biểu tượng tiện ích, dán mã dưới đây, bấm ', h('b', {}, 'Gửi'), '.')),
+    h('div', { class: 'yc-code-row' }, codeEl,
+      h('button', { class: 'btn btn-primary', type: 'button', onclick: () => navigator.clipboard?.writeText(t.code).then(() => toast('Đã sao chép mã.')) }, 'Sao chép mã')),
+    h('div', { class: 'small muted' }, 'Mã dùng một lần. ', left),
+    state,
+    h('div', { class: 'dialog-actions' }, h('button', { class: 'btn', type: 'button', onclick: () => dlg.close() }, 'Đóng')));
+  dlg.addEventListener('close', () => { open = false; clearTimeout(timer); dlg.remove(); renderYahoo(); });
+  document.body.append(dlg);
+  dlg.showModal();
+  tick();
+}
+
 // ---- Đăng nhập Yahoo bằng trình duyệt từ xa ------------------------------------------------------
 // Máy chủ mở Chromium vào trang đăng nhập Yahoo; admin xem màn hình và bấm/gõ ngay trong hộp thoại này.
 async function remoteLoginDialog({ accountId = null, label = '' } = {}) {
@@ -1371,7 +1426,7 @@ async function renderYahoo() {
         }, 'btn-primary'),
         a.isDefault ? null : act('Đặt mặc định', async () => { await api(`/api/admin/yahoo-accounts/${a.id}`, { method: 'PATCH', json: { isDefault: true } }); renderYahoo(); }),
         act(a.enabled ? 'Tắt' : 'Bật', async () => { await api(`/api/admin/yahoo-accounts/${a.id}`, { method: 'PATCH', json: { enabled: !a.enabled } }); renderYahoo(); }),
-        act('🔐 Đăng nhập lại', async () => remoteLoginDialog({ accountId: a.id }), 'btn-primary'),
+        act('🔗 Cập nhật đăng nhập', async () => connectCodeDialog({ accountId: a.id }), 'btn-primary'),
         act('Cập nhật cookie', async () => openForm(`Cập nhật cookie: ${a.label}`, [cookieField()], 'Lưu', async (f) => {
           await api(`/api/admin/yahoo-accounts/${a.id}`, { method: 'PATCH', json: { cookies: f.cookies.value } });
           toast('Đã cập nhật cookie. Hãy bấm "Kiểm tra đăng nhập".');
@@ -1409,17 +1464,22 @@ async function renderYahoo() {
     h('section', { class: 'section' }, h('div', { class: 'section-head' }, h('h2', {}, `Tài khoản đã lưu (${info.accounts.length})`)),
       info.accounts.length ? h('div', { class: 'order-list' }, info.accounts.map(accountCard)) : h('div', { class: 'empty panel' }, 'Chưa có tài khoản nào.')),
     h('section', { class: 'panel', style: 'margin-top:16px' },
-      h('h2', {}, 'Thêm tài khoản Yahoo'),
-      h('p', {}, 'Đăng nhập Yahoo! JAPAN ngay trong trang này: máy chủ mở trình duyệt vào trang đăng nhập Yahoo, bạn bấm và gõ như bình thường (kể cả mã SMS). Xong bấm "Lưu đăng nhập" – không cần cài tiện ích hay xuất cookie.'),
+      h('h2', {}, 'Thêm / kết nối tài khoản Yahoo'),
+      h('p', {}, 'Đăng nhập Yahoo trên Chrome của bạn như bình thường, rồi bấm tiện ích "Omise – Kết nối Yahoo" để gửi đăng nhập về đây. Không cần xuất/dán cookie, website không thấy mật khẩu.'),
+      h('ol', { class: 'howto' },
+        h('li', {}, h('a', { class: 'btn btn-sm', href: '/api/admin/yahoo-connect/extension.zip', download: '' }, '⬇️ Tải tiện ích Chrome (.zip)'), ' rồi giải nén.'),
+        h('li', {}, 'Mở ', h('code', {}, 'chrome://extensions'), ', bật ', h('b', {}, 'Chế độ dành cho nhà phát triển'), ' (góc phải trên) → ', h('b', {}, 'Tải tiện ích đã giải nén'), ' → chọn thư mục ', h('code', {}, 'omise-yahoo-connect'), '. (Chỉ làm một lần.)'),
+        h('li', {}, 'Đăng nhập ', h('a', { href: 'https://auctions.yahoo.co.jp/', target: '_blank', rel: 'noopener' }, 'auctions.yahoo.co.jp'), ' trên Chrome đó (tích ログインしたままにする).'),
+        h('li', {}, 'Bấm "Tạo mã kết nối" bên dưới, dán mã vào tiện ích và bấm Gửi. Trang này tự cập nhật khi nhận được.')),
       h('div', { class: 'row', style: 'gap:8px;align-items:flex-end;flex-wrap:wrap' },
-        field('Tên gợi nhớ', newLabel),
-        h('button', { class: 'btn btn-primary', type: 'button', disabled: !info.secretKeyConfigured, onclick: () => remoteLoginDialog({ label: newLabel.value }) }, '🔐 Đăng nhập Yahoo bằng trình duyệt')),
-      h('div', { class: 'notice', style: 'margin-top:10px' }, 'Yahoo sẽ coi máy chủ là thiết bị mới nên thường hỏi mã SMS – hãy chuẩn bị điện thoại của tài khoản Yahoo. Đăng nhập có quyền như mật khẩu; tự động hóa có thể vi phạm điều khoản của Yahoo, Yahoo có thể yêu cầu xác minh hoặc khóa tài khoản, nên hãy theo dõi kết quả và ảnh chụp.'),
-      h('details', { class: 'cookie-alt' }, h('summary', {}, 'Cách khác: dán cookie (khi Yahoo không cho đăng nhập từ máy chủ)'),
+        field('Tên gợi nhớ (tài khoản mới)', newLabel),
+        h('button', { class: 'btn btn-primary', type: 'button', disabled: !info.secretKeyConfigured, onclick: () => connectCodeDialog({ label: newLabel.value }) }, '🔗 Tạo mã kết nối')),
+      h('div', { class: 'notice', style: 'margin-top:10px' }, 'Sau khi kết nối, tài khoản được dùng từ máy chủ. Nếu "Kiểm tra đăng nhập" báo Yahoo chặn môi trường máy chủ thì không tự đặt giá được – hãy tắt tự đặt giá và đặt giá trên Yahoo bằng trình duyệt của bạn. Đăng nhập có quyền như mật khẩu; tự động hóa có thể vi phạm điều khoản của Yahoo.'),
+      h('details', { class: 'cookie-alt' }, h('summary', {}, 'Cách khác: dán cookie thủ công, hoặc trình duyệt từ xa'),
         h('ol', { class: 'howto' },
-          h('li', {}, 'Trên máy tính, mở Chrome và đăng nhập ', h('a', { href: 'https://auctions.yahoo.co.jp/', target: '_blank', rel: 'noopener' }, 'auctions.yahoo.co.jp'), ' (chọn "ログインしたままにする").'),
-          h('li', {}, 'Cài tiện ích ', h('b', {}, 'Cookie-Editor'), ', mở khi đang ở trang Yahoo Auctions → ', h('b', {}, 'Export → JSON'), '.'),
-          h('li', {}, 'Dán vào ô dưới đây và lưu (cookie được mã hóa), rồi bấm "Kiểm tra đăng nhập".')),
+          h('li', {}, 'Dán cookie: dùng tiện ích ', h('b', {}, 'Cookie-Editor'), ' trên trang Yahoo Auctions → ', h('b', {}, 'Export → JSON'), ', dán vào ô dưới và lưu.'),
+          h('li', {}, 'Trình duyệt từ xa (máy chủ mở trang đăng nhập Yahoo – Yahoo có thể chặn): ',
+            h('button', { class: 'btn btn-sm', type: 'button', disabled: !info.secretKeyConfigured, onclick: () => remoteLoginDialog({ label: newLabel.value }) }, '🖥️ Mở trình duyệt từ xa'))),
         addForm)));
 }
 

@@ -185,6 +185,20 @@ const SCHEMA = [
      CONSTRAINT fk_topups_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
      CONSTRAINT fk_topups_processed_by FOREIGN KEY (processed_by) REFERENCES users(id) ON DELETE SET NULL
    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+  `CREATE TABLE IF NOT EXISTS yahoo_connect_tokens (
+     token_hash        CHAR(64) NOT NULL PRIMARY KEY,
+     ref               VARCHAR(20) NOT NULL,
+     account_id        INT UNSIGNED NULL,
+     label             VARCHAR(100) NULL,
+     created_by        INT UNSIGNED NOT NULL,
+     expires_at        BIGINT NOT NULL,
+     created_at        BIGINT NOT NULL,
+     used_at           BIGINT NULL,
+     result_account_id INT UNSIGNED NULL,
+     result_ok         TINYINT(1) NULL,
+     result_message    VARCHAR(500) NULL,
+     KEY idx_ycon_ref (ref)
+   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
   `CREATE TABLE IF NOT EXISTS backups (
      id            INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
      started_at    DATETIME NOT NULL,

@@ -27,6 +27,7 @@ import { backupAdminRouter, startBackupScheduler } from './backup.js';
 import { processRouter, processAdminRouter, processConfig } from './process.js';
 import { pagesRouter, landingHtml, LANDING_SLUGS } from './landing.js';
 import { remoteLoginRouter } from './remote-login.js';
+import { yahooConnectPublicRouter, yahooConnectAdminRouter } from './yahoo-connect.js';
 import { securityHeaders, pageMeta, renderHead, baseUrl, robotsTxt, sitemapXml } from './seo.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -83,6 +84,9 @@ export function createApp() {
     }
   });
 
+  // Tiện ích Chrome gửi đăng nhập Yahoo: xác thực bằng mã kết nối dùng một lần (không dùng cookie website),
+  // nên đặt trước lớp chống CSRF (yêu cầu đến từ chrome-extension://).
+  app.use('/api/yahoo-connect', yahooConnectPublicRouter());
   app.use('/api', csrfGuard);
   // Giới hạn tần suất chung theo IP (chống dò quét / lạm dụng); dịch máy chủ và tìm kiếm Yahoo chặt hơn.
   app.use('/api', rateLimit({ windowMs: 60 * 1000, max: Number(process.env.API_RATE_LIMIT) || 300, message: 'Bạn thao tác quá nhanh, vui lòng thử lại sau ít phút.' }));
@@ -95,6 +99,7 @@ export function createApp() {
   app.use('/api/admin', adminBidsRouter());
   app.use('/api/admin', autoBidAdminRouter());
   app.use('/api/admin', remoteLoginRouter());
+  app.use('/api/admin', yahooConnectAdminRouter());
   app.use('/api/topups', topupsRouter());
   app.use('/api/notifications', notificationsRouter());
   app.use('/api/push', pushRouter());
