@@ -206,8 +206,12 @@ table.data .actions { display: flex; gap: 4px; justify-content: flex-end; }
 }
 
 /* ---- Biểu đồ tổng quan ---- */
-.admin { --viz-1: #257de0; --viz-hit: rgba(37, 125, 224, .08); }
-@media (prefers-color-scheme: dark) { .admin { --viz-1: #338ced; --viz-hit: rgba(51, 140, 237, .12); } }
+/* Bảng màu biểu đồ (đã kiểm tra phân biệt được với người mù màu); nền tối dùng bậc màu riêng. */
+.admin { --viz-1: #257de0; --viz-2: #f47230; --viz-3: #00b894; --viz-4: #f2a600; --viz-5: #ee7fac; --viz-6: #008a17; --viz-7: #6a4ce2; --viz-8: #ec4647; --viz-9: #9aa0a6; --viz-hit: rgba(128, 128, 128, .10); }
+@media (prefers-color-scheme: dark) { .admin { --viz-1: #338ced; --viz-2: #e76624; --viz-3: #00a888; --viz-4: #d28e05; --viz-5: #e24d8b; --viz-6: #0aac23; --viz-7: #9887ef; --viz-8: #eb6263; --viz-9: #7c8187; --viz-hit: rgba(255, 255, 255, .07); } }
+.viz-c1 { --viz-c: var(--viz-1); } .viz-c2 { --viz-c: var(--viz-2); } .viz-c3 { --viz-c: var(--viz-3); }
+.viz-c4 { --viz-c: var(--viz-4); } .viz-c5 { --viz-c: var(--viz-5); } .viz-c6 { --viz-c: var(--viz-6); }
+.viz-c7 { --viz-c: var(--viz-7); } .viz-c8 { --viz-c: var(--viz-8); } .viz-c9 { --viz-c: var(--viz-9); }
 .viz-hero { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; }
 .viz-hero .label { color: var(--muted); font-size: 14px; font-weight: 600; }
 .viz-hero .hero-value { font-size: 36px; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1.15; margin: 4px 0; }
@@ -229,7 +233,7 @@ table.data .actions { display: flex; gap: 4px; justify-content: flex-end; }
 .viz-svg .viz-gridline { stroke: var(--border); stroke-width: 1; opacity: .7; }
 .viz-svg .viz-base { stroke: var(--muted); stroke-width: 1; opacity: .6; }
 .viz-svg .viz-tick { fill: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
-.viz-svg .viz-bar { fill: var(--viz-1); }
+.viz-svg .viz-bar { fill: var(--viz-c, var(--viz-1)); }
 .viz-svg .viz-hit { fill: transparent; cursor: default; }
 .viz-svg .viz-hit.on { fill: var(--viz-hit); }
 .viz-tip { position: absolute; transform: translateX(-50%); pointer-events: none; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; box-shadow: 0 4px 14px rgba(0, 0, 0, .12); font-size: 13px; white-space: nowrap; z-index: 2; }
@@ -240,7 +244,10 @@ table.data .actions { display: flex; gap: 4px; justify-content: flex-end; }
 .hbar { display: grid; gap: 8px; }
 .hbar-row { display: grid; grid-template-columns: 170px 1fr 56px; align-items: center; gap: 10px; font-size: 13px; }
 .hbar-track { height: 12px; background: var(--surface-2); border-radius: 4px; overflow: hidden; }
-.hbar-fill { display: block; height: 100%; background: var(--viz-1); border-radius: 0 4px 4px 0; }
+.hbar-fill { display: block; height: 100%; background: var(--viz-c, var(--viz-1)); border-radius: 0 4px 4px 0; }
+.hbar-label { display: inline-flex; align-items: center; gap: 7px; }
+.hbar-dot { width: 10px; height: 10px; border-radius: 3px; background: var(--viz-c, var(--viz-1)); flex-shrink: 0; }
 .hbar-val { text-align: right; font-variant-numeric: tabular-nums; }
 @media (max-width: 520px) { .hbar-row { grid-template-columns: 120px 1fr 40px; } .viz-hero .hero-value { font-size: 28px; } }
 .stat.stat-alert { border-color: var(--price); }
+.viz-head h2 { display: inline-flex; align-items: center; gap: 8px; }

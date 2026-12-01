@@ -147,7 +147,7 @@ const axisLabel = (k, monthly) => (monthly ? `${k.slice(5, 7)}/${k.slice(2, 4)}`
 const longLabel = (k, monthly) => (monthly ? `Tháng ${k.slice(5, 7)}/${k.slice(0, 4)}` : `${k.slice(8, 10)}/${k.slice(5, 7)}/${k.slice(0, 4)}`);
 
 /** Biểu đồ cột một dãy số: cột mảnh bo góc trên, lưới mờ, di chuột xem giá trị, kèm bảng số liệu. */
-function barChart({ labels, values, monthly, fmt = fmtNum, short = fmtNum, unit = '', integer = false }) {
+function barChart({ labels, values, monthly, fmt = fmtNum, short = fmtNum, unit = '', integer = false, color = 1 }) {
   const W = 640;
   const H = 220;
   const pad = { l: 44, r: 8, t: 10, b: 24 };
@@ -157,7 +157,7 @@ function barChart({ labels, values, monthly, fmt = fmtNum, short = fmtNum, unit 
   const ih = H - pad.t - pad.b;
   const step = iw / labels.length;
   const bw = Math.max(2, Math.min(28, step - 2));
-  const svg = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, class: 'viz-svg', role: 'img' });
+  const svg = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, class: `viz-svg viz-c${color}`, role: 'img' });
   for (let i = 0; i <= 4; i++) {
     const y = pad.t + ih - (ih * i) / 4;
     svg.append(svgEl('line', { x1: pad.l, x2: W - pad.r, y1: y, y2: y, class: i === 0 ? 'viz-base' : 'viz-gridline' }));
@@ -210,8 +210,8 @@ function barChart({ labels, values, monthly, fmt = fmtNum, short = fmtNum, unit 
 /** Thanh ngang: so sánh số đơn theo trạng thái (nhãn + số ghi trực tiếp). */
 function hbarChart(rows) {
   const max = Math.max(...rows.map((r) => r.value), 1);
-  return h('div', { class: 'hbar' }, rows.map((r) => h('div', { class: 'hbar-row' },
-    h('span', { class: 'hbar-label' }, r.label),
+  return h('div', { class: 'hbar' }, rows.map((r) => h('div', { class: `hbar-row viz-c${r.color || 1}` },
+    h('span', { class: 'hbar-label' }, h('i', { class: 'hbar-dot', 'aria-hidden': 'true' }), r.label),
     h('span', { class: 'hbar-track' }, h('span', { class: 'hbar-fill', style: `width:${Math.max(r.value ? 2 : 0, (r.value / max) * 100)}%` })),
     h('b', { class: 'hbar-val' }, fmtNum(r.value)))));
 }
@@ -224,11 +224,12 @@ async function renderOverview() {
   const rangeLabel = { 7: '7 ngày', 30: '30 ngày', 90: '90 ngày', 365: '12 tháng' };
   const seg = h('div', { class: 'seg viz-range', role: 'group', 'aria-label': 'Khoảng thời gian' },
     Object.entries(rangeLabel).map(([v, l]) => h('button', { type: 'button', class: Number(v) === overviewRange ? 'active' : '', 'aria-pressed': String(Number(v) === overviewRange), onclick: () => { overviewRange = Number(v); renderOverview(); } }, l)));
-  const card = (title, sub, body) => h('section', { class: 'panel viz-card' }, h('div', { class: 'viz-head' }, h('h2', {}, title), sub ? h('div', { class: 'viz-sub' }, sub) : null), body);
+  const card = (title, sub, body, color) => h('section', { class: `panel viz-card${color ? ` viz-c${color}` : ''}` }, h('div', { class: 'viz-head' }, h('h2', {}, color ? h('i', { class: 'hbar-dot', 'aria-hidden': 'true' }) : null, title), sub ? h('div', { class: 'viz-sub' }, sub) : null), body);
   const sum = (a) => a.reduce((x, y) => x + y, 0);
+  // Mỗi trạng thái một màu cố định (nhãn chữ luôn đi kèm, không phụ thuộc màu).
   const STATUS_ROWS = [
-    ['pending', 'Chờ đặt giá'], ['placed', 'Đã đặt trên Yahoo'], ['won', 'Thắng – chờ thanh toán'], ['completed', 'Đã thanh toán'],
-    ['finished', 'Đã hoàn thành'], ['lost', 'Không thắng'], ['cancelled', 'Đã hủy'], ['rejected', 'Từ chối'], ['forfeited', 'Mất cọc'],
+    ['pending', 'Chờ đặt giá', 4], ['placed', 'Đã đặt trên Yahoo', 1], ['won', 'Thắng – chờ thanh toán', 2], ['completed', 'Đã thanh toán', 3],
+    ['finished', 'Đã hoàn thành', 6], ['lost', 'Không thắng', 9], ['cancelled', 'Đã hủy', 9], ['rejected', 'Từ chối', 5], ['forfeited', 'Mất cọc', 8],
   ];
   show('overview',
     h('h1', {}, `Xin chào, ${me.name}`),
@@ -249,12 +250,12 @@ async function renderOverview() {
       stat('Tổng số dư khách', fmtVnd(stats.balanceTotal))),
     h('div', { class: 'viz-toolbar' }, h('h2', {}, 'Biểu đồ'), seg),
     h('div', { class: 'viz-grid' },
-      card('Phí đặt hộ đã thu', `${fmtVnd(sum(ch.series.fee))} trong ${rangeLabel[ch.range]}`, barChart({ labels: ch.labels, values: ch.series.fee, monthly: ch.monthly, fmt: fmtVnd, short: fmtShortVnd })),
-      card('Đơn đặt giá mới', `${fmtNum(sum(ch.series.orders))} đơn`, barChart({ labels: ch.labels, values: ch.series.orders, monthly: ch.monthly, unit: ' đơn', integer: true })),
-      card('Phí ship Nhật–Việt đã thu', fmtVnd(sum(ch.series.intl)), barChart({ labels: ch.labels, values: ch.series.intl, monthly: ch.monthly, fmt: fmtVnd, short: fmtShortVnd })),
-      card('Khách đăng ký mới', `${fmtNum(sum(ch.series.users))} khách`, barChart({ labels: ch.labels, values: ch.series.users, monthly: ch.monthly, unit: ' khách', integer: true }))),
+      card('Phí đặt hộ đã thu', `${fmtVnd(sum(ch.series.fee))} trong ${rangeLabel[ch.range]}`, barChart({ labels: ch.labels, values: ch.series.fee, monthly: ch.monthly, fmt: fmtVnd, short: fmtShortVnd, color: 1 }), 1),
+      card('Đơn đặt giá mới', `${fmtNum(sum(ch.series.orders))} đơn`, barChart({ labels: ch.labels, values: ch.series.orders, monthly: ch.monthly, unit: ' đơn', integer: true, color: 2 }), 2),
+      card('Phí ship Nhật–Việt đã thu', fmtVnd(sum(ch.series.intl)), barChart({ labels: ch.labels, values: ch.series.intl, monthly: ch.monthly, fmt: fmtVnd, short: fmtShortVnd, color: 3 }), 3),
+      card('Khách đăng ký mới', `${fmtNum(sum(ch.series.users))} khách`, barChart({ labels: ch.labels, values: ch.series.users, monthly: ch.monthly, unit: ' khách', integer: true, color: 7 }), 7)),
     card('Đơn theo trạng thái', `${fmtNum(Object.values(ch.status).reduce((a, b) => a + b, 0))} đơn (toàn thời gian)`,
-      hbarChart(STATUS_ROWS.map(([k, l]) => ({ label: l, value: ch.status[k] || 0 })))),
+      hbarChart(STATUS_ROWS.map(([k, l, c]) => ({ label: l, value: ch.status[k] || 0, color: c })))),
     h('div', { class: 'stats' },
       stat('Tỷ giá hiện tại', `${fmtNum(settings.jpyToVnd, 4)} ₫`, `1 ¥ · cập nhật ${fmtDate(settings.jpyToVndUpdatedAt)}`),
       stat('Tổng người dùng', fmtNum(stats.total), `${fmtNum(stats.admins)} quản trị viên · ${fmtNum(stats.new7d)} mới trong 7 ngày`),
