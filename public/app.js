@@ -24,7 +24,7 @@ const store = {
 };
 
 const settings = {
-  qvi: store.get('qvi', false),
+  qvi: store.get('qvi', true), // mặc định dịch từ khóa sang tiếng Nhật
 };
 let serverConfig = { jpyToVnd: 170, translateProviders: [], allowRegistration: true, requireLogin: false };
 let currentUser = null;
