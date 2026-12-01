@@ -26,6 +26,7 @@ import { notificationsRouter, startOutbidMonitor } from './notify.js';
 import { backupAdminRouter, startBackupScheduler } from './backup.js';
 import { processRouter, processAdminRouter, processConfig } from './process.js';
 import { pagesRouter, landingHtml, LANDING_SLUGS } from './landing.js';
+import { remoteLoginRouter } from './remote-login.js';
 import { securityHeaders, pageMeta, renderHead, baseUrl, robotsTxt, sitemapXml } from './seo.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -93,6 +94,7 @@ export function createApp() {
   app.use('/api/bids', bidsRouter());
   app.use('/api/admin', adminBidsRouter());
   app.use('/api/admin', autoBidAdminRouter());
+  app.use('/api/admin', remoteLoginRouter());
   app.use('/api/topups', topupsRouter());
   app.use('/api/notifications', notificationsRouter());
   app.use('/api/push', pushRouter());

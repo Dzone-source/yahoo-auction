@@ -341,9 +341,12 @@ nền, vào trang sản phẩm, bấm 入札する, nhập giá tối đa của 
 > **Rủi ro:** tự động hóa có thể vi phạm điều khoản của Yahoo. Yahoo có thể yêu cầu xác minh (SMS/CAPTCHA) hoặc khóa
 > tài khoản. Hệ thống **không** lách các bước xác minh này: gặp là dừng và báo để bạn làm tay. Hãy theo dõi kết quả.
 
-1. **Thêm tài khoản Yahoo** (mục **Tài khoản Yahoo** trong `/admin`): trên máy tính, đăng nhập auctions.yahoo.co.jp
-   bằng Chrome (chọn ログインしたままにする), dùng tiện ích **Cookie-Editor** → Export → JSON, dán vào ô cookie, lưu.
-   Cookie được mã hóa bằng `SECRET_KEY` (tự sinh trong `.env`), không hiển thị lại.
+1. **Thêm tài khoản Yahoo** (mục **Tài khoản Yahoo** trong `/admin`): bấm **🔐 Đăng nhập Yahoo bằng trình duyệt**.
+   Máy chủ mở một trình duyệt riêng vào trang đăng nhập Yahoo! JAPAN; màn hình hiện ngay trong hộp thoại, bạn bấm và gõ
+   như bình thường (ID → mật khẩu / **mã SMS**, CAPTCHA nếu có – do bạn tự làm). Xong bấm **✅ Lưu đăng nhập**: hệ thống
+   kiểm tra lại rồi lưu cookie đăng nhập (mã hóa bằng `SECRET_KEY`), **không lưu mật khẩu**. Khi hết hạn, bấm
+   **🔐 Đăng nhập lại** ở thẻ tài khoản. Trình duyệt này chỉ tải trang của Yahoo, mỗi lúc một phiên, tự đóng sau 10 phút
+   không thao tác. Cách cũ (dán cookie xuất bằng tiện ích Cookie-Editor) vẫn còn trong mục "Cách khác".
 2. Bấm **Kiểm tra đăng nhập**. Có ảnh chụp để xem trang Yahoo máy chủ thấy được.
 3. Bật **"Bật tự đặt giá khi duyệt đơn"**. **Chế độ thử** được bật sẵn: hệ thống chỉ đi tới bước xác nhận cuối rồi
    dừng, **không đặt thật**.

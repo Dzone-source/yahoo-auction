@@ -1156,11 +1156,165 @@ async function renderBids() {
 }
 
 // ---- Tài khoản Yahoo & tự đặt giá -------------------------------------------------------
-const ACC_STATUS = { ok: ['Đăng nhập OK', 'badge-ship'], expired: ['Hết hạn – cần cookie mới', 'badge-lost'], error: ['Lỗi kiểm tra', 'badge-lost'], unknown: ['Chưa kiểm tra', 'badge'] };
+const ACC_STATUS = { ok: ['Đăng nhập OK', 'badge-ship'], expired: ['Hết hạn – cần đăng nhập lại', 'badge-lost'], error: ['Lỗi kiểm tra', 'badge-lost'], unknown: ['Chưa kiểm tra', 'badge'] };
 
 function cookieField(required = true) {
   return h('label', { class: 'field' }, h('span', {}, 'Cookie Yahoo (JSON xuất từ tiện ích Cookie-Editor, hoặc chuỗi "a=1; b=2")'),
     h('textarea', { name: 'cookies', rows: 6, required, class: 'input', style: 'height:auto;padding:8px 10px;width:100%;font-family:monospace;font-size:12px', placeholder: '[{"name":"Y","value":"...","domain":".yahoo.co.jp",...}]' }));
+}
+
+// ---- Đăng nhập Yahoo bằng trình duyệt từ xa ------------------------------------------------------
+// Máy chủ mở Chromium vào trang đăng nhập Yahoo; admin xem màn hình và bấm/gõ ngay trong hộp thoại này.
+async function remoteLoginDialog({ accountId = null, label = '' } = {}) {
+  let st;
+  try {
+    st = await api('/api/admin/yahoo-login/start', { method: 'POST', json: { accountId, label } });
+  } catch (ex) {
+    return toast(ex.message, true);
+  }
+  const base = `/api/admin/yahoo-login/${st.id}`;
+  let open = true;
+  let timer = null;
+  let lastUrl = null;
+  const img = h('img', { alt: 'Màn hình trình duyệt Yahoo', draggable: 'false', width: st.width, height: st.height });
+  const screen = h('div', { class: 'rl-screen', tabindex: '0', title: 'Bấm vào màn hình rồi gõ phím như bình thường' }, img);
+  const urlBar = h('div', { class: 'rl-url' }, st.url);
+  const status = h('div', { class: 'rl-status small muted' }, 'Đang tải trang đăng nhập Yahoo…');
+  const send = async (body) => {
+    try {
+      const s = await api(`${base}/input`, { method: 'POST', json: body });
+      urlBar.textContent = s.url;
+    } catch (ex) {
+      toast(ex.message, true);
+    }
+    refresh(250);
+  };
+  async function tick() {
+    if (!open) return;
+    try {
+      const r = await fetch(`${base}/screen?t=${Date.now()}`, { credentials: 'same-origin' });
+      if (r.status === 404 || r.status === 403) {
+        const d = await r.json().catch(() => ({}));
+        status.textContent = d.error || 'Phiên đã đóng.';
+        open = false;
+        return;
+      }
+      if (r.ok) {
+        const blob = await r.blob();
+        const old = img.src;
+        img.src = URL.createObjectURL(blob);
+        if (old.startsWith('blob:')) URL.revokeObjectURL(old);
+        const u = decodeURI(r.headers.get('x-page-url') || '');
+        if (u && u !== lastUrl) {
+          lastUrl = u;
+          urlBar.textContent = u;
+          const onLogin = /login\.|\/login|config\/login/.test(u);
+          status.textContent = onLogin
+            ? 'Đăng nhập Yahoo như bình thường (ID/số điện thoại → mật khẩu hoặc mã SMS). Bấm vào ô trên màn hình rồi gõ.'
+            : '✅ Có vẻ đã đăng nhập xong. Bấm "Lưu đăng nhập" để lưu.';
+          saveBtn.classList.toggle('btn-primary', !onLogin);
+        }
+      }
+    } catch {
+      /* mạng chập chờn – thử lại */
+    }
+    refresh(900);
+  }
+  function refresh(ms) {
+    clearTimeout(timer);
+    if (open) timer = setTimeout(tick, ms);
+  }
+  // Bấm chuột: đổi tọa độ trên ảnh (đã co giãn) về tọa độ thật của trình duyệt.
+  img.addEventListener('click', (e) => {
+    const r = img.getBoundingClientRect();
+    screen.focus();
+    send({ type: 'click', x: Math.round(((e.clientX - r.left) / r.width) * st.width), y: Math.round(((e.clientY - r.top) / r.height) * st.height) });
+  });
+  let wheelAcc = 0;
+  let wheelTimer = null;
+  screen.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    wheelAcc += e.deltaY;
+    clearTimeout(wheelTimer);
+    wheelTimer = setTimeout(() => { send({ type: 'scroll', dy: Math.round(wheelAcc) }); wheelAcc = 0; }, 120);
+  }, { passive: false });
+  // Gõ phím khi màn hình đang được chọn: gom chữ gửi một lần, phím đặc biệt gửi ngay.
+  const SPECIAL = ['Enter', 'Backspace', 'Tab', 'Escape', 'Delete', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End'];
+  let buf = '';
+  let bufTimer = null;
+  const flush = () => {
+    if (buf) send({ type: 'type', text: buf });
+    buf = '';
+  };
+  screen.addEventListener('keydown', (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (SPECIAL.includes(e.key)) {
+      e.preventDefault();
+      clearTimeout(bufTimer);
+      flush();
+      send({ type: 'key', key: e.key });
+    } else if (e.key.length === 1) {
+      e.preventDefault();
+      buf += e.key;
+      clearTimeout(bufTimer);
+      bufTimer = setTimeout(flush, 150);
+    }
+  });
+  screen.addEventListener('paste', (e) => {
+    const t = e.clipboardData?.getData('text');
+    if (t) {
+      e.preventDefault();
+      send({ type: 'type', text: t.slice(0, 500) });
+    }
+  });
+  // Ô gõ chữ (dùng trên điện thoại, hoặc dán mã).
+  const typeIn = h('input', { class: 'input', placeholder: 'Gõ vào ô đang chọn trên màn hình (vd mã SMS)…', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false' });
+  const typeForm = h('form', { class: 'rl-type', onsubmit: (e) => {
+    e.preventDefault();
+    if (typeIn.value) send({ type: 'type', text: typeIn.value });
+    typeIn.value = '';
+  } }, typeIn,
+  h('button', { class: 'btn btn-sm', type: 'submit' }, 'Gửi chữ'),
+  ...[['Enter', '⏎ Enter'], ['Backspace', '⌫ Xóa'], ['Tab', '⇥ Tab']].map(([k, l]) => h('button', { class: 'btn btn-sm', type: 'button', onclick: () => send({ type: 'key', key: k }) }, l)));
+  const saveBtn = h('button', { class: 'btn', type: 'button', onclick: async () => {
+    saveBtn.disabled = true;
+    saveBtn.textContent = '⏳ Đang kiểm tra đăng nhập…';
+    try {
+      const r = await api(`${base}/save`, { method: 'POST', json: {} });
+      toast(r.loggedIn ? `Đã lưu đăng nhập Yahoo (${r.cookieCount} cookie, đã mã hóa).` : `Đã lưu, nhưng chưa kiểm tra được: ${r.message}`, !r.loggedIn);
+      open = false;
+      dlg.close();
+      renderYahoo();
+    } catch (ex) {
+      toast(ex.message, true);
+      saveBtn.disabled = false;
+      saveBtn.textContent = '✅ Lưu đăng nhập';
+    }
+  } }, '✅ Lưu đăng nhập');
+  const dlg = h('dialog', { class: 'dialog rl-dialog' },
+    h('div', { class: 'rl-head' },
+      h('strong', {}, accountId ? 'Đăng nhập lại Yahoo' : 'Đăng nhập tài khoản Yahoo'),
+      h('div', { class: 'rl-nav' },
+        h('button', { class: 'btn btn-sm', type: 'button', title: 'Quay lại', onclick: () => send({ type: 'back' }) }, '←'),
+        h('button', { class: 'btn btn-sm', type: 'button', title: 'Tải lại', onclick: () => send({ type: 'reload' }) }, '⟳'),
+        h('button', { class: 'btn btn-sm', type: 'button', title: 'Về trang đăng nhập', onclick: () => send({ type: 'home' }) }, '🏠')),
+      urlBar),
+    screen, typeForm, status,
+    h('p', { class: 'small muted' }, 'Mật khẩu bạn gõ đi thẳng tới Yahoo, website không lưu mật khẩu – chỉ lưu cookie đăng nhập (mã hóa). Nên chọn "ログインしたままにする" để giữ đăng nhập lâu. Phiên tự đóng sau 10 phút không thao tác.'),
+    h('div', { class: 'dialog-actions' },
+      h('button', { class: 'btn', type: 'button', onclick: () => dlg.close() }, 'Hủy'),
+      saveBtn));
+  dlg.addEventListener('close', () => {
+    open = false;
+    clearTimeout(timer);
+    api(`${base}/close`, { method: 'POST', json: {} }).catch(() => {});
+    if (img.src.startsWith('blob:')) URL.revokeObjectURL(img.src);
+    dlg.remove();
+  });
+  document.body.append(dlg);
+  dlg.showModal();
+  screen.focus();
+  tick();
 }
 
 async function renderYahoo() {
@@ -1217,6 +1371,7 @@ async function renderYahoo() {
         }, 'btn-primary'),
         a.isDefault ? null : act('Đặt mặc định', async () => { await api(`/api/admin/yahoo-accounts/${a.id}`, { method: 'PATCH', json: { isDefault: true } }); renderYahoo(); }),
         act(a.enabled ? 'Tắt' : 'Bật', async () => { await api(`/api/admin/yahoo-accounts/${a.id}`, { method: 'PATCH', json: { enabled: !a.enabled } }); renderYahoo(); }),
+        act('🔐 Đăng nhập lại', async () => remoteLoginDialog({ accountId: a.id }), 'btn-primary'),
         act('Cập nhật cookie', async () => openForm(`Cập nhật cookie: ${a.label}`, [cookieField()], 'Lưu', async (f) => {
           await api(`/api/admin/yahoo-accounts/${a.id}`, { method: 'PATCH', json: { cookies: f.cookies.value } });
           toast('Đã cập nhật cookie. Hãy bấm "Kiểm tra đăng nhập".');
@@ -1229,6 +1384,7 @@ async function renderYahoo() {
         }, 'btn-danger')));
   };
 
+  const newLabel = h('input', { maxlength: 100, placeholder: 'Ví dụ: Yahoo chính (abc***)' });
   const addForm = h('form', { onsubmit: async (e) => {
     e.preventDefault();
     try {
@@ -1254,13 +1410,17 @@ async function renderYahoo() {
       info.accounts.length ? h('div', { class: 'order-list' }, info.accounts.map(accountCard)) : h('div', { class: 'empty panel' }, 'Chưa có tài khoản nào.')),
     h('section', { class: 'panel', style: 'margin-top:16px' },
       h('h2', {}, 'Thêm tài khoản Yahoo'),
-      h('ol', { class: 'howto' },
-        h('li', {}, 'Trên máy tính, mở Chrome và đăng nhập ', h('a', { href: 'https://auctions.yahoo.co.jp/', target: '_blank', rel: 'noopener' }, 'auctions.yahoo.co.jp'), ' (chọn "ログインしたままにする" để giữ đăng nhập lâu).'),
-        h('li', {}, 'Cài tiện ích ', h('b', {}, 'Cookie-Editor'), ' (Chrome Web Store), mở nó khi đang ở trang Yahoo Auctions → ', h('b', {}, 'Export → JSON'), '.'),
-        h('li', {}, 'Dán vào ô dưới đây và lưu. Cookie được mã hóa bằng SECRET_KEY của máy chủ, không hiển thị lại.'),
-        h('li', {}, 'Bấm "Kiểm tra đăng nhập". Khi Yahoo bắt đăng nhập lại (cookie hết hạn), làm lại bước 1–3 và bấm "Cập nhật cookie".')),
-      h('div', { class: 'notice' }, 'Cookie đăng nhập có quyền như mật khẩu: ai có nó là dùng được tài khoản Yahoo của bạn. Không gửi cho người khác. Tự động hóa có thể vi phạm điều khoản của Yahoo; Yahoo có thể yêu cầu xác minh hoặc khóa tài khoản, nên hãy theo dõi kết quả và ảnh chụp.'),
-      addForm));
+      h('p', {}, 'Đăng nhập Yahoo! JAPAN ngay trong trang này: máy chủ mở trình duyệt vào trang đăng nhập Yahoo, bạn bấm và gõ như bình thường (kể cả mã SMS). Xong bấm "Lưu đăng nhập" – không cần cài tiện ích hay xuất cookie.'),
+      h('div', { class: 'row', style: 'gap:8px;align-items:flex-end;flex-wrap:wrap' },
+        field('Tên gợi nhớ', newLabel),
+        h('button', { class: 'btn btn-primary', type: 'button', disabled: !info.secretKeyConfigured, onclick: () => remoteLoginDialog({ label: newLabel.value }) }, '🔐 Đăng nhập Yahoo bằng trình duyệt')),
+      h('div', { class: 'notice', style: 'margin-top:10px' }, 'Yahoo sẽ coi máy chủ là thiết bị mới nên thường hỏi mã SMS – hãy chuẩn bị điện thoại của tài khoản Yahoo. Đăng nhập có quyền như mật khẩu; tự động hóa có thể vi phạm điều khoản của Yahoo, Yahoo có thể yêu cầu xác minh hoặc khóa tài khoản, nên hãy theo dõi kết quả và ảnh chụp.'),
+      h('details', { class: 'cookie-alt' }, h('summary', {}, 'Cách khác: dán cookie (khi Yahoo không cho đăng nhập từ máy chủ)'),
+        h('ol', { class: 'howto' },
+          h('li', {}, 'Trên máy tính, mở Chrome và đăng nhập ', h('a', { href: 'https://auctions.yahoo.co.jp/', target: '_blank', rel: 'noopener' }, 'auctions.yahoo.co.jp'), ' (chọn "ログインしたままにする").'),
+          h('li', {}, 'Cài tiện ích ', h('b', {}, 'Cookie-Editor'), ', mở khi đang ở trang Yahoo Auctions → ', h('b', {}, 'Export → JSON'), '.'),
+          h('li', {}, 'Dán vào ô dưới đây và lưu (cookie được mã hóa), rồi bấm "Kiểm tra đăng nhập".')),
+        addForm)));
 }
 
 const PREFS = { '01': 'Hokkaido', '02': 'Aomori', '03': 'Iwate', '04': 'Miyagi', '05': 'Akita', '06': 'Yamagata', '07': 'Fukushima', '08': 'Ibaraki',

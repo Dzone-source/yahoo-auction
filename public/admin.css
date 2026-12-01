@@ -251,3 +251,17 @@ table.data .actions { display: flex; gap: 4px; justify-content: flex-end; }
 @media (max-width: 520px) { .hbar-row { grid-template-columns: 120px 1fr 40px; } .viz-hero .hero-value { font-size: 28px; } }
 .stat.stat-alert { border-color: var(--price); }
 .viz-head h2 { display: inline-flex; align-items: center; gap: 8px; }
+
+/* ---- Trình duyệt từ xa đăng nhập Yahoo ---- */
+.dialog.rl-dialog { width: min(1060px, calc(100vw - 16px)); max-height: calc(100vh - 16px); overflow: auto; }
+.rl-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+.rl-nav { display: flex; gap: 4px; }
+.rl-url { flex: 1; min-width: 160px; font-size: 12px; color: var(--muted); background: var(--surface-2); border-radius: 6px; padding: 4px 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rl-screen { border: 1px solid var(--border-strong); border-radius: 8px; overflow: hidden; background: #fff; line-height: 0; outline: none; }
+.rl-screen:focus { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent, #e5484d) 40%, transparent); }
+.rl-screen img { width: 100%; height: auto; cursor: pointer; user-select: none; }
+.rl-type { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0 4px; }
+.rl-type .input { flex: 1; min-width: 200px; }
+.rl-status { margin: 4px 0; }
+.cookie-alt { margin-top: 12px; }
+.cookie-alt summary { cursor: pointer; color: var(--muted); }

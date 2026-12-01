@@ -13,7 +13,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { chromium } from 'playwright-core';
 
-const yahooBase = () => (process.env.YAHOO_BASE_URL || 'https://auctions.yahoo.co.jp').replace(/\/+$/, '');
+export const yahooBase = () => (process.env.YAHOO_BASE_URL || 'https://auctions.yahoo.co.jp').replace(/\/+$/, '');
 export const SCREEN_DIR = process.env.SCREENSHOT_DIR || path.join(process.cwd(), 'data', 'screens');
 const NAV_TIMEOUT = 45000;
 
@@ -101,14 +101,14 @@ export function parseCookieInput(input) {
 let browserPromise = null;
 let idleTimer = null;
 
-function launchOptions() {
+export function launchOptions() {
   const opts = { headless: true, args: ['--disable-dev-shm-usage'] };
   if (process.env.CHROMIUM_PATH) opts.executablePath = process.env.CHROMIUM_PATH;
   if (process.getuid?.() === 0) opts.args.push('--no-sandbox');
   return opts;
 }
 
-async function getBrowser() {
+export async function getBrowser() {
   clearTimeout(idleTimer);
   if (!browserPromise) {
     browserPromise = chromium.launch(launchOptions()).catch((err) => {
@@ -125,7 +125,7 @@ async function getBrowser() {
 }
 
 // Đóng trình duyệt khi rảnh 3 phút để tiết kiệm RAM.
-function scheduleIdleClose() {
+export function scheduleIdleClose() {
   clearTimeout(idleTimer);
   idleTimer = setTimeout(() => closeBrowser().catch(() => {}), 3 * 60 * 1000);
   idleTimer.unref?.();
@@ -185,7 +185,7 @@ export function cleanupScreens(days = 30) {
   }
 }
 
-const isLoginUrl = (u) => {
+export const isLoginUrl = (u) => {
   try {
     const url = new URL(u);
     return url.hostname.startsWith('login.') || url.pathname.startsWith('/login') || url.pathname.includes('/config/login');
