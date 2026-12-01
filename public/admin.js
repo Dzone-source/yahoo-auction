@@ -128,23 +128,139 @@ function quickAction({ href, icon, title, sub, count = 0, tone = 'info', externa
     count > 0 ? h('span', { class: 'qa-count' }, count > 99 ? '99+' : String(count)) : h('span', { class: 'qa-arrow', 'aria-hidden': 'true' }, external ? '↗' : '›'));
 }
 
+// ---- Biểu đồ SVG (không dùng thư viện ngoài) ----------------------------------------------------
+const SVGNS = 'http://www.w3.org/2000/svg';
+const svgEl = (tag, attrs = {}) => {
+  const el = document.createElementNS(SVGNS, tag);
+  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+  return el;
+};
+const fmtShortVnd = (n) => (n >= 1e9 ? `${fmtNum(n / 1e9, 1)} tỷ` : n >= 1e6 ? `${fmtNum(n / 1e6, 1)} tr` : n >= 1e3 ? `${fmtNum(n / 1e3, 0)}k` : fmtNum(n));
+const niceMax = (v) => {
+  if (v <= 0) return 4;
+  const p = 10 ** Math.floor(Math.log10(v));
+  const m = [1, 2, 2.5, 5, 10].find((x) => x * p >= v);
+  return m * p;
+};
+// Nhãn trục X: ngày "dd/MM", tháng "MM/yy".
+const axisLabel = (k, monthly) => (monthly ? `${k.slice(5, 7)}/${k.slice(2, 4)}` : `${k.slice(8, 10)}/${k.slice(5, 7)}`);
+const longLabel = (k, monthly) => (monthly ? `Tháng ${k.slice(5, 7)}/${k.slice(0, 4)}` : `${k.slice(8, 10)}/${k.slice(5, 7)}/${k.slice(0, 4)}`);
+
+/** Biểu đồ cột một dãy số: cột mảnh bo góc trên, lưới mờ, di chuột xem giá trị, kèm bảng số liệu. */
+function barChart({ labels, values, monthly, fmt = fmtNum, short = fmtNum, unit = '', integer = false }) {
+  const W = 640;
+  const H = 220;
+  const pad = { l: 44, r: 8, t: 10, b: 24 };
+  // Số đếm (đơn, khách): vạch chia là số nguyên.
+  const max = integer ? Math.max(4, Math.ceil(Math.max(...values, 0) / 4) * 4) : niceMax(Math.max(...values, 0));
+  const iw = W - pad.l - pad.r;
+  const ih = H - pad.t - pad.b;
+  const step = iw / labels.length;
+  const bw = Math.max(2, Math.min(28, step - 2));
+  const svg = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, class: 'viz-svg', role: 'img' });
+  for (let i = 0; i <= 4; i++) {
+    const y = pad.t + ih - (ih * i) / 4;
+    svg.append(svgEl('line', { x1: pad.l, x2: W - pad.r, y1: y, y2: y, class: i === 0 ? 'viz-base' : 'viz-gridline' }));
+    const t = svgEl('text', { x: pad.l - 6, y: y + 4, class: 'viz-tick', 'text-anchor': 'end' });
+    t.textContent = short((max * i) / 4);
+    svg.append(t);
+  }
+  const every = Math.ceil(labels.length / (monthly ? 12 : 8));
+  const tip = h('div', { class: 'viz-tip', hidden: true });
+  const wrapEl = h('div', { class: 'viz-wrap' }, svg, tip);
+  labels.forEach((k, i) => {
+    const x = pad.l + i * step + (step - bw) / 2;
+    const bh = max ? (ih * values[i]) / max : 0;
+    const y = pad.t + ih - bh;
+    if (bh > 0) {
+      const r = Math.min(4, bw / 2, bh);
+      // Cột bo 2 góc trên, đáy vuông nằm trên trục.
+      svg.append(svgEl('path', { class: 'viz-bar', d: `M${x},${pad.t + ih} V${y + r} Q${x},${y} ${x + r},${y} H${x + bw - r} Q${x + bw},${y} ${x + bw},${y + r} V${pad.t + ih} Z` }));
+    }
+    // Nhãn trục X thưa đều; nhãn cuối chỉ hiện nếu không đè nhãn trước.
+    const last = labels.length - 1;
+    if (i === last || (i % every === 0 && last - i >= Math.ceil(every / 2))) {
+      const t = svgEl('text', { x: x + bw / 2, y: H - 6, class: 'viz-tick', 'text-anchor': 'middle' });
+      t.textContent = axisLabel(k, monthly);
+      svg.append(t);
+    }
+    // Vùng di chuột rộng hơn cột để dễ trỏ.
+    const hit = svgEl('rect', { x: pad.l + i * step, y: pad.t, width: step, height: ih, class: 'viz-hit' });
+    const showTip = () => {
+      tip.hidden = false;
+      setChildren(tip, h('div', { class: 'viz-tip-k' }, longLabel(k, monthly)), h('b', {}, `${fmt(values[i])}${unit}`));
+      const box = wrapEl.getBoundingClientRect();
+      const cx = ((pad.l + i * step + step / 2) / W) * box.width;
+      tip.style.left = `${Math.min(Math.max(cx, 60), box.width - 60)}px`;
+      tip.style.top = `${Math.max(0, ((y - 8) / H) * box.height - 46)}px`;
+      hit.classList.add('on');
+    };
+    hit.addEventListener('mouseenter', showTip);
+    hit.addEventListener('touchstart', showTip, { passive: true });
+    hit.addEventListener('mouseleave', () => { tip.hidden = true; hit.classList.remove('on'); });
+    svg.append(hit);
+  });
+  svg.setAttribute('aria-label', `Biểu đồ cột, cao nhất ${fmt(Math.max(...values, 0))}${unit}`);
+  const table = h('details', { class: 'viz-table' }, h('summary', {}, 'Xem bảng số liệu'),
+    h('div', { class: 'table-wrap' }, h('table', { class: 'data' },
+      h('tbody', {}, labels.map((k, i) => (values[i] ? h('tr', {}, h('td', {}, longLabel(k, monthly)), h('td', { class: 'num' }, `${fmt(values[i])}${unit}`)) : null)).filter(Boolean)))));
+  return h('div', {}, wrapEl, table);
+}
+
+/** Thanh ngang: so sánh số đơn theo trạng thái (nhãn + số ghi trực tiếp). */
+function hbarChart(rows) {
+  const max = Math.max(...rows.map((r) => r.value), 1);
+  return h('div', { class: 'hbar' }, rows.map((r) => h('div', { class: 'hbar-row' },
+    h('span', { class: 'hbar-label' }, r.label),
+    h('span', { class: 'hbar-track' }, h('span', { class: 'hbar-fill', style: `width:${Math.max(r.value ? 2 : 0, (r.value / max) * 100)}%` })),
+    h('b', { class: 'hbar-val' }, fmtNum(r.value)))));
+}
+
+let overviewRange = 30;
 async function renderOverview() {
-  const [stats, { settings }] = await Promise.all([api('/api/admin/stats'), api('/api/admin/settings')]);
-  const stat = (label, value, sub) => h('div', { class: 'stat' }, h('div', { class: 'label' }, label), h('div', { class: 'value' }, value), sub ? h('div', { class: 'sub' }, sub) : null);
-  show('overview', 
+  const [stats, { settings }, ch] = await Promise.all([api('/api/admin/stats'), api('/api/admin/settings'), api(`/api/admin/stats/charts?range=${overviewRange}`)]);
+  const stat = (label, value, sub, cls = '') => h('div', { class: `stat ${cls}` }, h('div', { class: 'label' }, label), h('div', { class: 'value' }, value), sub ? h('div', { class: 'sub' }, sub) : null);
+  const t = ch.totals;
+  const rangeLabel = { 7: '7 ngày', 30: '30 ngày', 90: '90 ngày', 365: '12 tháng' };
+  const seg = h('div', { class: 'seg viz-range', role: 'group', 'aria-label': 'Khoảng thời gian' },
+    Object.entries(rangeLabel).map(([v, l]) => h('button', { type: 'button', class: Number(v) === overviewRange ? 'active' : '', 'aria-pressed': String(Number(v) === overviewRange), onclick: () => { overviewRange = Number(v); renderOverview(); } }, l)));
+  const card = (title, sub, body) => h('section', { class: 'panel viz-card' }, h('div', { class: 'viz-head' }, h('h2', {}, title), sub ? h('div', { class: 'viz-sub' }, sub) : null), body);
+  const sum = (a) => a.reduce((x, y) => x + y, 0);
+  const STATUS_ROWS = [
+    ['pending', 'Chờ đặt giá'], ['placed', 'Đã đặt trên Yahoo'], ['won', 'Thắng – chờ thanh toán'], ['completed', 'Đã thanh toán'],
+    ['finished', 'Đã hoàn thành'], ['lost', 'Không thắng'], ['cancelled', 'Đã hủy'], ['rejected', 'Từ chối'], ['forfeited', 'Mất cọc'],
+  ];
+  show('overview',
     h('h1', {}, `Xin chào, ${me.name}`),
+    // Số tiền phí đặt hộ đã thu – con số chính
+    h('section', { class: 'panel viz-hero' },
+      h('div', {}, h('div', { class: 'label' }, '💰 Tổng phí đặt hộ đã thu'), h('div', { class: 'hero-value' }, fmtVnd(t.feeAll)),
+        h('div', { class: 'sub' }, `từ ${fmtNum(t.paidOrders)} đơn đã thanh toán · tiền hàng ${fmtVnd(t.goodsAll)}`)),
+      h('div', { class: 'hero-side' },
+        h('div', {}, h('span', {}, 'Hôm nay'), h('b', {}, fmtVnd(t.feeToday))),
+        h('div', {}, h('span', {}, 'Tháng này'), h('b', {}, fmtVnd(t.feeMonth))),
+        h('div', {}, h('span', {}, `${rangeLabel[ch.range]} qua`), h('b', {}, fmtVnd(t.feeRange))))),
     h('div', { class: 'stats' },
-      stat('Tỷ giá hiện tại', `${fmtNum(settings.jpyToVnd, 4)} ₫`, `1 ¥ · cập nhật ${fmtDate(settings.jpyToVndUpdatedAt)}`),
-      stat('Tổng người dùng', fmtNum(stats.total), `${fmtNum(stats.admins)} quản trị viên`),
-      stat('Mới trong 7 ngày', fmtNum(stats.new7d)),
-      stat('Đăng nhập 24 giờ qua', fmtNum(stats.active24h)),
-      stat('Tài khoản bị khóa', fmtNum(stats.locked)),
-      stat('Đơn chờ đặt giá', fmtNum(stats.bidsPending), stats.bidsPending ? 'Cần xử lý ngay' : 'Không có đơn mới'),
-      stat('Đơn đã đặt trên Yahoo', fmtNum(stats.bidsPlaced)),
-      stat('Đơn thắng chờ thanh toán', fmtNum(stats.bidsWon)),
-      stat('Yêu cầu nạp tiền chờ duyệt', fmtNum(stats.topupsPending), stats.topupsPending ? `tổng ${fmtVnd(stats.topupsPendingVnd)}` : null),
+      stat('Phí ship Nhật–Việt đã thu', fmtVnd(t.intlAll)),
+      stat('Phụ phí đã thu', fmtVnd(t.extraAll)),
+      stat('Tiền cọc bị mất (giữ lại)', fmtVnd(t.forfeitAll)),
+      stat('Tổng nạp tiền đã duyệt', fmtVnd(t.topupAll)),
       stat('Tiền cọc đang giữ', fmtVnd(stats.depositsHeld)),
       stat('Tổng số dư khách', fmtVnd(stats.balanceTotal))),
+    h('div', { class: 'viz-toolbar' }, h('h2', {}, 'Biểu đồ'), seg),
+    h('div', { class: 'viz-grid' },
+      card('Phí đặt hộ đã thu', `${fmtVnd(sum(ch.series.fee))} trong ${rangeLabel[ch.range]}`, barChart({ labels: ch.labels, values: ch.series.fee, monthly: ch.monthly, fmt: fmtVnd, short: fmtShortVnd })),
+      card('Đơn đặt giá mới', `${fmtNum(sum(ch.series.orders))} đơn`, barChart({ labels: ch.labels, values: ch.series.orders, monthly: ch.monthly, unit: ' đơn', integer: true })),
+      card('Phí ship Nhật–Việt đã thu', fmtVnd(sum(ch.series.intl)), barChart({ labels: ch.labels, values: ch.series.intl, monthly: ch.monthly, fmt: fmtVnd, short: fmtShortVnd })),
+      card('Khách đăng ký mới', `${fmtNum(sum(ch.series.users))} khách`, barChart({ labels: ch.labels, values: ch.series.users, monthly: ch.monthly, unit: ' khách', integer: true }))),
+    card('Đơn theo trạng thái', `${fmtNum(Object.values(ch.status).reduce((a, b) => a + b, 0))} đơn (toàn thời gian)`,
+      hbarChart(STATUS_ROWS.map(([k, l]) => ({ label: l, value: ch.status[k] || 0 })))),
+    h('div', { class: 'stats' },
+      stat('Tỷ giá hiện tại', `${fmtNum(settings.jpyToVnd, 4)} ₫`, `1 ¥ · cập nhật ${fmtDate(settings.jpyToVndUpdatedAt)}`),
+      stat('Tổng người dùng', fmtNum(stats.total), `${fmtNum(stats.admins)} quản trị viên · ${fmtNum(stats.new7d)} mới trong 7 ngày`),
+      stat('Đăng nhập 24 giờ qua', fmtNum(stats.active24h), stats.locked ? `${fmtNum(stats.locked)} tài khoản bị khóa` : null),
+      stat('Đơn chờ đặt giá', fmtNum(stats.bidsPending), stats.bidsPending ? 'Cần xử lý ngay' : 'Không có đơn mới', stats.bidsPending ? 'stat-alert' : ''),
+      stat('Yêu cầu nạp tiền chờ duyệt', fmtNum(stats.topupsPending), stats.topupsPending ? `tổng ${fmtVnd(stats.topupsPendingVnd)}` : null, stats.topupsPending ? 'stat-alert' : '')),
     h('section', { class: 'panel' },
       h('h2', {}, 'Trạng thái website'),
       h('p', {}, 'Đăng ký tài khoản mới: ', h('strong', {}, settings.allowRegistration ? 'Đang mở' : 'Đang đóng')),

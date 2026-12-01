@@ -1,6 +1,7 @@
 // API quản trị: /api/admin/*  (chỉ tài khoản role = 'admin').
 import { tierConfig, tierFor, spentByUser, saveTierConfig, isTierKey } from './tiers.js';
 import express from 'express';
+import { estimate } from './bids.js';
 
 const withTiers = (s) => ({ ...s, memberTiers: tierConfig(s) });
 import { query, one, getSettings, setSetting } from './db.js';
@@ -54,6 +55,85 @@ export function adminRouter() {
     const topups = await one("SELECT COUNT(*) AS topupsPending, COALESCE(SUM(amount_vnd), 0) AS topupsPendingVnd FROM topup_requests WHERE status = 'pending'");
     Object.assign(bids, topups);
     res.json(Object.fromEntries(Object.entries({ ...row, ...bids }).map(([k, v]) => [k, Number(v)])));
+  }));
+
+  // ---- Thống kê cho biểu đồ (theo giờ Việt Nam) ---------------------------------------------
+  // range = 7 | 30 | 90 ngày (cột theo ngày) hoặc 365 (cột theo tháng).
+  r.get('/stats/charts', wrap(async (req, res) => {
+    const days = [7, 30, 90, 365].includes(Number(req.query.range)) ? Number(req.query.range) : 30;
+    const monthly = days === 365;
+    const VN = 7 * 3600 * 1000;
+    const now = Date.now();
+    const vnKey = (d) => {
+      const t = new Date(new Date(d).getTime() + VN).toISOString();
+      return monthly ? t.slice(0, 7) : t.slice(0, 10);
+    };
+    // Danh sách mốc (ngày hoặc tháng) liên tục, cũ -> mới.
+    const keys = [];
+    if (monthly) {
+      const v = new Date(now + VN);
+      for (let i = 11; i >= 0; i--) keys.push(new Date(Date.UTC(v.getUTCFullYear(), v.getUTCMonth() - i, 1)).toISOString().slice(0, 7));
+    } else {
+      for (let i = days - 1; i >= 0; i--) keys.push(new Date(now + VN - i * 86400000).toISOString().slice(0, 10));
+    }
+    const since = monthly ? new Date(`${keys[0]}-01T00:00:00Z`).getTime() - VN : new Date(`${keys[0]}T00:00:00Z`).getTime() - VN;
+    const sinceSql = new Date(since).toISOString().slice(0, 19).replace('T', ' ');
+    const zero = () => Object.fromEntries(keys.map((k) => [k, 0]));
+    const fee = zero();
+    const intl = zero();
+    const orders = zero();
+    const users = zero();
+
+    // Phí đặt hộ của đơn đã thanh toán, tính theo thời điểm thanh toán (sự kiện "paid", không có thì lúc cập nhật).
+    const paid = await query(`
+      SELECT b.final_price_jpy, b.rate_vnd, b.fee_percent, b.fee_fixed_vnd, b.extra_fee_vnd,
+             COALESCE((SELECT MIN(e.created_at) FROM order_events e WHERE e.bid_id = b.id AND e.kind = 'paid'), b.updated_at) AS paid_at
+      FROM bid_requests b WHERE b.status = 'completed' AND b.final_price_jpy IS NOT NULL`);
+    const nowVn = new Date(now + VN).toISOString();
+    const totals = { feeAll: 0, feeMonth: 0, feeToday: 0, feeRange: 0, goodsAll: 0, extraAll: 0, paidOrders: paid.length };
+    for (const b of paid) {
+      const e = estimate(b.final_price_jpy, b.rate_vnd, b.fee_percent, b.fee_fixed_vnd);
+      totals.feeAll += e.feeVnd;
+      totals.goodsAll += e.goodsVnd;
+      totals.extraAll += Number(b.extra_fee_vnd || 0);
+      const k = new Date(new Date(b.paid_at).getTime() + VN).toISOString();
+      if (k.slice(0, 7) === nowVn.slice(0, 7)) totals.feeMonth += e.feeVnd;
+      if (k.slice(0, 10) === nowVn.slice(0, 10)) totals.feeToday += e.feeVnd;
+      const key = vnKey(b.paid_at);
+      if (key in fee) {
+        fee[key] += e.feeVnd;
+        totals.feeRange += e.feeVnd;
+      }
+    }
+    for (const x of await query('SELECT intl_fee_vnd, intl_paid_at FROM bid_requests WHERE intl_paid_at IS NOT NULL')) {
+      const key = vnKey(x.intl_paid_at);
+      if (key in intl) intl[key] += Number(x.intl_fee_vnd || 0);
+    }
+    for (const x of await query('SELECT created_at FROM bid_requests WHERE created_at >= ?', [sinceSql])) {
+      const key = vnKey(x.created_at);
+      if (key in orders) orders[key] += 1;
+    }
+    for (const x of await query("SELECT created_at FROM users WHERE created_at >= ? AND role = 'user'", [sinceSql])) {
+      const key = vnKey(x.created_at);
+      if (key in users) users[key] += 1;
+    }
+    const sums = await one(`
+      SELECT COALESCE(SUM(CASE WHEN intl_paid_at IS NOT NULL THEN intl_fee_vnd END), 0) AS intlAll,
+             COALESCE(SUM(CASE WHEN deposit_status = 'forfeited' THEN deposit_vnd END), 0) AS forfeitAll
+      FROM bid_requests`);
+    const topup = await one("SELECT COALESCE(SUM(COALESCE(credited_vnd, amount_vnd)), 0) AS n FROM topup_requests WHERE status = 'approved'");
+    const statusRows = await query('SELECT status, finished_at IS NOT NULL AS fin, COUNT(*) AS n FROM bid_requests GROUP BY status, fin');
+    const status = {};
+    for (const s of statusRows) {
+      const k = s.status === 'completed' && Number(s.fin) ? 'finished' : s.status;
+      status[k] = (status[k] || 0) + Number(s.n);
+    }
+    res.json({
+      range: days, monthly, labels: keys,
+      series: { fee: keys.map((k) => fee[k]), intl: keys.map((k) => intl[k]), orders: keys.map((k) => orders[k]), users: keys.map((k) => users[k]) },
+      totals: { ...totals, intlAll: Number(sums.intlAll), forfeitAll: Number(sums.forfeitAll), topupAll: Number(topup.n) },
+      status,
+    });
   }));
 
   // ---- Cài đặt / tỷ giá -----------------------------------------------------------

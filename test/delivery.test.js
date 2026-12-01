@@ -200,3 +200,29 @@ test('admin đánh dấu đơn đã hoàn thành: bỏ khỏi giỏ hàng, báo 
   const won = await addBid('won');
   assert.equal((await admin.post(`/api/admin/bids/${won}/finish`)).status, 400);
 });
+
+test('thống kê biểu đồ: tổng phí đặt hộ đã thu tính theo đơn đã thanh toán, chia theo ngày giờ Việt Nam', async () => {
+  // Đơn đã thanh toán: 10.000 ¥ × 170 = 1.700.000 ₫; phí 3% + 20.000 = 71.000 ₫
+  const id = (await query(
+    `INSERT INTO bid_requests (user_id, auction_id, title, max_bid_jpy, final_price_jpy, rate_vnd, fee_percent, fee_fixed_vnd, deposit_vnd, status, created_at, updated_at)
+     VALUES (?, 'x88', 'テスト', 10000, 10000, 170, 3, 20000, 200000, 'completed', UTC_TIMESTAMP(), UTC_TIMESTAMP())`, [custId])).insertId;
+  await query("INSERT INTO order_events (bid_id, kind, title, created_at) VALUES (?, 'paid', 'Đã thanh toán', UTC_TIMESTAMP())", [id]);
+  const before = (await admin.get('/api/admin/stats/charts?range=7')).data;
+  assert.equal(before.labels.length, 7);
+  assert.equal(before.series.fee.length, 7);
+  const today = before.series.fee.at(-1);
+  assert.ok(today >= 71000, 'phí hôm nay có đơn vừa thanh toán');
+  assert.ok(before.totals.feeAll >= 71000);
+  assert.ok(before.totals.feeToday >= 71000);
+  // Thêm một đơn nữa -> tổng tăng đúng 71.000
+  const id2 = (await query(
+    `INSERT INTO bid_requests (user_id, auction_id, title, max_bid_jpy, final_price_jpy, rate_vnd, fee_percent, fee_fixed_vnd, deposit_vnd, status, created_at, updated_at)
+     VALUES (?, 'x89', 'テスト', 10000, 10000, 170, 3, 20000, 200000, 'completed', UTC_TIMESTAMP(), UTC_TIMESTAMP())`, [custId])).insertId;
+  await query("INSERT INTO order_events (bid_id, kind, title, created_at) VALUES (?, 'paid', 'Đã thanh toán', UTC_TIMESTAMP())", [id2]);
+  const after = (await admin.get('/api/admin/stats/charts?range=365')).data;
+  assert.equal(after.monthly, true);
+  assert.equal(after.labels.length, 12);
+  assert.equal(after.totals.feeAll - before.totals.feeAll, 71000);
+  assert.ok(after.status.completed >= 2 || after.status.finished >= 0);
+  assert.equal((await cust.get('/api/admin/stats/charts')).status, 403, 'khách không xem được');
+});

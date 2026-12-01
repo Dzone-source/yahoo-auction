@@ -204,3 +204,43 @@ table.data .actions { display: flex; gap: 4px; justify-content: flex-end; }
   .admin-nav a { padding: 7px 9px; font-size: 13.5px; gap: 5px; }
   .admin-nav .nav-sep { margin: 0 2px; }
 }
+
+/* ---- Biểu đồ tổng quan ---- */
+.admin { --viz-1: #257de0; --viz-hit: rgba(37, 125, 224, .08); }
+@media (prefers-color-scheme: dark) { .admin { --viz-1: #338ced; --viz-hit: rgba(51, 140, 237, .12); } }
+.viz-hero { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; }
+.viz-hero .label { color: var(--muted); font-size: 14px; font-weight: 600; }
+.viz-hero .hero-value { font-size: 36px; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1.15; margin: 4px 0; }
+.viz-hero .sub { color: var(--muted); font-size: 13px; }
+.hero-side { display: grid; grid-template-columns: repeat(3, auto); gap: 6px 22px; }
+.hero-side div { display: flex; flex-direction: column; }
+.hero-side span { color: var(--muted); font-size: 12px; }
+.hero-side b { font-size: 17px; font-variant-numeric: tabular-nums; }
+.viz-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin: 6px 0 10px; }
+.viz-toolbar h2 { margin: 0; font-size: 18px; }
+.viz-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 14px; }
+.viz-grid .panel { margin: 0; }
+@media (max-width: 900px) { .viz-grid { grid-template-columns: 1fr; } .hero-side { grid-template-columns: repeat(3, 1fr); width: 100%; } }
+.viz-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
+.viz-head h2 { margin: 0; font-size: 15px; }
+.viz-sub { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.viz-wrap { position: relative; }
+.viz-svg { width: 100%; height: auto; display: block; overflow: visible; }
+.viz-svg .viz-gridline { stroke: var(--border); stroke-width: 1; opacity: .7; }
+.viz-svg .viz-base { stroke: var(--muted); stroke-width: 1; opacity: .6; }
+.viz-svg .viz-tick { fill: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.viz-svg .viz-bar { fill: var(--viz-1); }
+.viz-svg .viz-hit { fill: transparent; cursor: default; }
+.viz-svg .viz-hit.on { fill: var(--viz-hit); }
+.viz-tip { position: absolute; transform: translateX(-50%); pointer-events: none; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; box-shadow: 0 4px 14px rgba(0, 0, 0, .12); font-size: 13px; white-space: nowrap; z-index: 2; }
+.viz-tip-k { color: var(--muted); font-size: 12px; }
+.viz-table { margin-top: 6px; font-size: 13px; }
+.viz-table summary { cursor: pointer; color: var(--muted); }
+.viz-table td.num { text-align: right; font-variant-numeric: tabular-nums; }
+.hbar { display: grid; gap: 8px; }
+.hbar-row { display: grid; grid-template-columns: 170px 1fr 56px; align-items: center; gap: 10px; font-size: 13px; }
+.hbar-track { height: 12px; background: var(--surface-2); border-radius: 4px; overflow: hidden; }
+.hbar-fill { display: block; height: 100%; background: var(--viz-1); border-radius: 0 4px 4px 0; }
+.hbar-val { text-align: right; font-variant-numeric: tabular-nums; }
+@media (max-width: 520px) { .hbar-row { grid-template-columns: 120px 1fr 40px; } .viz-hero .hero-value { font-size: 28px; } }
+.stat.stat-alert { border-color: var(--price); }
