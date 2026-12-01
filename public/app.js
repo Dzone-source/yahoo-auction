@@ -23,13 +23,13 @@ const store = {
   },
 };
 
-const settings = {
-  qvi: store.get('qvi', true), // mặc định dịch từ khóa sang tiếng Nhật
-};
+// "Dịch từ khóa sang tiếng Nhật" luôn được tích sẵn mỗi lần mở website (không nhớ lựa chọn bỏ tích cũ).
+const settings = { qvi: true };
+try { localStorage.removeItem('dgn:qvi'); } catch { /* bỏ qua */ }
 let serverConfig = { jpyToVnd: 170, translateProviders: [], allowRegistration: true, requireLogin: false };
 let currentUser = null;
 qviInput.checked = settings.qvi;
-qviInput.addEventListener('change', () => store.set('qvi', (settings.qvi = qviInput.checked)));
+qviInput.addEventListener('change', () => { settings.qvi = qviInput.checked; });
 
 // Tỷ giá do quản trị viên đặt trên máy chủ.
 const rate = () => serverConfig.jpyToVnd;
@@ -667,7 +667,7 @@ async function renderSearch(params) {
     const tips = [];
     if (activeFilters.length) tips.push(h('li', {}, h('a', { href: without('condition', 'type', 'min', 'max', 'category'), 'data-link': true }, 'Bỏ tất cả bộ lọc'), ' và tìm lại.'));
     if (q && !HAS_JA.test(q) && !params.get('qja') && !params.get('qvi')) {
-      tips.push(h('li', {}, h('a', { href: '#', onclick: (e) => { e.preventDefault(); if (qviInput) qviInput.checked = true; store.set('qvi', true); qInput.value = q; form.requestSubmit(); } }, 'Tìm bằng tiếng Nhật'), ' – dịch từ khóa sang tiếng Nhật (Yahoo là trang Nhật).'));
+      tips.push(h('li', {}, h('a', { href: '#', onclick: (e) => { e.preventDefault(); if (qviInput) qviInput.checked = true; qInput.value = q; form.requestSubmit(); } }, 'Tìm bằng tiếng Nhật'), ' – dịch từ khóa sang tiếng Nhật (Yahoo là trang Nhật).'));
     }
     if (params.get('qja')) tips.push(h('li', {}, 'Sửa từ khóa tiếng Nhật ở ô phía trên, hoặc ', h('a', { href: without('qja', 'qvi', 'qjaBy'), 'data-link': true }, 'tìm bằng từ khóa gốc'), '.'));
     if (q && q.split(/\s+/).length > 2) tips.push(h('li', {}, 'Bớt từ: chỉ giữ tên hãng + loại hàng (vd “Seiko đồng hồ”).'));
