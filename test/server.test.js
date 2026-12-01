@@ -161,7 +161,23 @@ test('trang giao diện được phục vụ cho các đường dẫn SPA', asyn
 
 test('SEO: mỗi trang có tiêu đề/mô tả/canonical riêng; trang riêng tư noindex; robots.txt và sitemap.xml', async () => {
   const home = await (await realFetch(base + '/')).text();
-  assert.match(home, /<title>Omise – Đấu giá Yahoo Nhật Bản bằng tiếng Việt<\/title>/);
+  assert.match(home, /<title>Đấu giá hộ Yahoo Nhật, mua đồ Nhật cũ, xách tay \| Omise<\/title>/);
+  assert.match(home, /class="site-footer"[\s\S]*href="\/dau-gia-ho-yahoo"/, 'chân trang có liên kết tới trang dịch vụ');
+  // Trang đích SEO: nội dung có sẵn trong HTML (không cần JavaScript), FAQ + Service + Breadcrumb
+  for (const [slug, kw] of [['dau-gia-ho-yahoo', /Đấu giá hộ Yahoo/], ['xach-tay-hang-nhat', /Xách tay hàng Nhật/], ['mua-do-nhat-cu', /Mua đồ Nhật cũ/]]) {
+    const lp = await (await realFetch(`${base}/${slug}`)).text();
+    assert.match(lp, new RegExp(`<main id="app"[^>]*><article class="panel landing" data-slug="${slug}">`));
+    assert.match(lp, /<h1>[^<]+<\/h1>/);
+    assert.match(lp.match(/<title>([^<]*)<\/title>/)[1], kw);
+    assert.ok(lp.match(/<title>([^<]*)<\/title>/)[1].length <= 60, `${slug}: tiêu đề ≤ 60`);
+    assert.ok(lp.match(/<meta name="description" content="([^"]*)"/)[1].length <= 160, `${slug}: mô tả ≤ 160`);
+    assert.match(lp, /"@type":"FAQPage"/);
+    assert.match(lp, /"@type":"Service"/);
+    assert.match(lp, new RegExp(`<link rel="canonical" href="[^"]+/${slug}">`));
+    const api = await (await realFetch(`${base}/api/pages/${slug}`)).json();
+    assert.match(api.html, /class="lp-faq"/);
+  }
+  assert.equal((await realFetch(`${base}/api/pages/khong-co`)).status, 404);
   assert.match(home, /<meta property="og:image:width" content="1200">/);
   // Tiêu đề ≤ 60 ký tự, mô tả ≤ 160 ký tự
   assert.ok(home.match(/<title>([^<]*)<\/title>/)[1].length <= 60);
@@ -177,7 +193,10 @@ test('SEO: mỗi trang có tiêu đề/mô tả/canonical riêng; trang riêng t
   assert.match(ship, /<title>Bảng giá ship hàng Nhật về Việt Nam \| Omise<\/title>/);
   const proc = await (await realFetch(base + '/process')).text();
   assert.match(proc, /<title>Quy trình đấu giá Yahoo Nhật Bản/);
-  assert.match(await (await realFetch(base + '/sitemap.xml')).text(), /\/process<\/loc>/);
+  const sm2 = await (await realFetch(base + '/sitemap.xml')).text();
+  assert.match(sm2, /\/process<\/loc>/);
+  assert.match(sm2, /\/dau-gia-ho-yahoo<\/loc>/);
+  assert.match(sm2, /\/mua-do-nhat-cu<\/loc>/);
   for (const p of ['/login', '/account', '/orders', '/cart']) {
     assert.match(await (await realFetch(base + p)).text(), /<meta name="robots" content="noindex, nofollow">/, p);
   }

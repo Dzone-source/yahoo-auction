@@ -388,6 +388,7 @@ function route() {
   if (pathname === '/cart') return renderCart();
   if (pathname === '/shipping') return renderShipping();
   if (pathname === '/process') return renderProcess();
+  if (LANDING_SLUGS.includes(pathname.slice(1))) return renderLanding(pathname.slice(1));
   if (pathname === '/orders') return renderOrders();
   if (serverConfig.requireLogin && !currentUser) {
     return navigate(`/login?next=${encodeURIComponent(pathname + search)}`, { replace: true });
@@ -440,7 +441,7 @@ function miniCard(it) {
 }
 
 function renderHome() {
-  document.title = 'Omise – Đấu giá Yahoo Nhật Bản bằng tiếng Việt';
+  document.title = 'Đấu giá hộ Yahoo Nhật, mua đồ Nhật cũ, xách tay | Omise';
   if (new URLSearchParams(location.search).get('verified') === '1') {
     history.replaceState(null, '', '/');
     setTimeout(() => toast('Email đã được xác minh. Tài khoản của bạn đã được kích hoạt!'), 300);
@@ -450,6 +451,9 @@ function renderHome() {
   renderCatnav(null);
   const recent = store.get('recent', []);
   setChildren(app, h('div', { class: 'home' },
+    h('section', { class: 'home-hero' },
+      h('h1', {}, 'Đấu giá hộ Yahoo Nhật Bản – mua đồ Nhật cũ, xách tay hàng Nhật'),
+      h('p', {}, 'Tìm hàng trên Yahoo! Auctions bằng tiếng Việt, đặt giá hộ, thanh toán VND và ship về Việt Nam.')),
     h('section', {},
       h('div', { class: 'section-head' }, h('h2', {}, 'Danh mục')),
       h('div', { class: 'cat-grid' }, CATEGORIES.map(catLink))),
@@ -459,7 +463,34 @@ function renderHome() {
             h('h2', {}, 'Đã xem gần đây'),
             h('button', { class: 'link-btn small', type: 'button', onclick: () => { store.set('recent', []); renderHome(); } }, 'Xóa lịch sử')),
           h('div', { class: 'hscroll' }, recent.map(miniCard)))
-      : null));
+      : null,
+    // Dịch vụ chính (liên kết tới các trang giới thiệu – tốt cho người đọc lẫn Google).
+    h('section', { class: 'section home-services' },
+      h('div', { class: 'section-head' }, h('h2', {}, 'Dịch vụ của Omise')),
+      h('div', { class: 'svc-grid' }, [
+        ['/dau-gia-ho-yahoo', '🔨', 'Đấu giá hộ Yahoo', 'Đặt giá tối đa, chúng tôi đấu giá thay bạn trên Yahoo! Auctions Nhật Bản.'],
+        ['/xach-tay-hang-nhat', '✈️', 'Xách tay hàng Nhật', 'Mua hộ hàng Nhật (cả "Mua ngay"), gom kho Nhật và ship về Việt Nam.'],
+        ['/mua-do-nhat-cu', '♻️', 'Mua đồ Nhật cũ', 'Săn đồ second-hand Nhật chất lượng tốt, giá rẻ từ người bán Nhật.'],
+        ['/process', '📋', 'Quy trình đấu giá', 'Từng bước từ nạp tiền, đặt giá tới nhận hàng tại kho.'],
+      ].map(([href, ico, t, d]) => h('a', { class: 'svc-card', href, 'data-link': true },
+        h('span', { class: 'svc-ico', 'aria-hidden': 'true' }, ico), h('b', {}, t), h('span', {}, d)))))));
+}
+
+// ---- Trang giới thiệu dịch vụ (SEO) -------------------------------------------------------------
+const LANDING_SLUGS = ['dau-gia-ho-yahoo', 'xach-tay-hang-nhat', 'mua-do-nhat-cu'];
+async function renderLanding(slug) {
+  renderCatnav(null);
+  // Lần tải đầu: máy chủ đã trả sẵn nội dung -> giữ nguyên.
+  if (app.querySelector(`article.landing[data-slug="${slug}"]`)) return;
+  setChildren(app, h('div', { class: 'skeleton', style: 'height:420px' }));
+  try {
+    const d = await api(`/api/pages/${slug}`);
+    document.title = d.title;
+    app.innerHTML = d.html; // HTML do máy chủ soạn sẵn (nội dung cố định)
+    window.scrollTo(0, 0);
+  } catch (ex) {
+    renderError(ex.message);
+  }
 }
 
 // ---- Tìm kiếm ----------------------------------------------------------------

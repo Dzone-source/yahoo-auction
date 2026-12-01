@@ -1,14 +1,15 @@
 // SEO (thẻ meta theo từng trang, robots.txt, sitemap.xml) và header bảo mật HTTP.
 import { getItemCached } from './items.js';
 import * as yahoo from './yahoo.js';
+import { LANDING, landingJsonLd } from './landing.js';
 
 export const SITE_NAME = 'Omise';
 const BRAND = 'Omise';
 // Tiêu đề ≤ 60 ký tự, mô tả ≤ 160 ký tự (độ dài Google hiển thị đủ).
-const DEFAULT_TITLE = 'Omise – Đấu giá Yahoo Nhật Bản bằng tiếng Việt';
+const DEFAULT_TITLE = 'Đấu giá hộ Yahoo Nhật, mua đồ Nhật cũ, xách tay | Omise';
 const DEFAULT_DESC =
-  'Omise giúp bạn đấu giá Yahoo! Auctions Nhật Bản bằng tiếng Việt: dịch mô tả, đặt giá hộ, '
-  + 'thanh toán bằng VND và vận chuyển hàng Nhật về Việt Nam an toàn.';
+  'Omise đấu giá hộ Yahoo Auction, mua đồ Nhật cũ, xách tay hàng Nhật về Việt Nam: '
+  + 'tìm bằng tiếng Việt, thanh toán VND, theo dõi đơn từng bước.';
 
 // Danh mục giống thanh danh mục ở giao diện (public/app.js).
 export const CATEGORIES = [
@@ -43,6 +44,14 @@ export async function pageMeta(req) {
     m.robots = 'noindex, nofollow';
     return m;
   }
+  const lp = LANDING[p.slice(1)];
+  if (lp) {
+    m.title = lp.title;
+    m.description = lp.description;
+    m.type = 'article';
+    m.extraLd = landingJsonLd(p.slice(1), base);
+    return m;
+  }
   if (p === '/shipping') {
     m.title = `Bảng giá ship hàng Nhật về Việt Nam | ${BRAND}`;
     m.description = 'Bảng giá cước vận chuyển hàng Nhật về Việt Nam theo cân nặng, phụ thu theo loại hàng (điện thoại, laptop, đồng hồ…), nhận hàng tại kho hoặc giao tận nơi.';
@@ -56,8 +65,8 @@ export async function pageMeta(req) {
     const q = clip(Array.isArray(req.query.q) ? req.query.q[0] : req.query.q, 80);
     const cat = CATEGORIES.find(([id]) => String(id) === String(req.query.category || ''));
     const label = q || (cat ? cat[1] : 'Sản phẩm');
-    m.title = `${clip(label, 36)} – Đấu giá Yahoo Nhật | ${BRAND}`;
-    m.description = clip(`Đấu giá ${label} hàng Nhật trên Yahoo! Auctions bằng tiếng Việt: xem giá quy đổi VND, dịch mô tả, đặt giá hộ qua Omise và ship về Việt Nam.`, 160);
+    m.title = cat && !q ? `${clip(label, 26)} Nhật cũ & mới – Đấu giá hộ Yahoo | ${BRAND}` : `${clip(label, 36)} – Đấu giá hộ Yahoo Nhật | ${BRAND}`;
+    m.description = clip(`Mua ${label.toLowerCase()} Nhật cũ và mới trên Yahoo Auction qua dịch vụ đấu giá hộ Omise: dịch tiếng Việt, giá quy đổi VND, ship hàng Nhật về Việt Nam.`, 160);
     // Trang tìm kiếm theo từ khóa tự do: không lập chỉ mục (tránh trang mỏng/trùng); trang danh mục thì có.
     if (q) m.robots = 'noindex, follow';
     m.canonical = cat && !q ? `${base}/search?category=${cat[0]}` : `${base}/search`;
@@ -94,6 +103,7 @@ export function renderHead(html, m, base) {
     '@context': 'https://schema.org', '@type': 'Organization', name: SITE_NAME, alternateName: 'Đấu giá co2.vn', url: `${base}/`,
     logo: `${base}/icon-512.png`, description: DEFAULT_DESC,
   }];
+  if (m.extraLd) ld.push(...m.extraLd);
   if (m.product) {
     ld.push({
       '@context': 'https://schema.org', '@type': 'Product', name: m.product.name, image: m.product.image, url: m.canonical,
@@ -140,6 +150,9 @@ export function sitemapXml(req) {
   const base = baseUrl(req);
   const urls = [
     ['/', 'daily', '1.0'],
+    ['/dau-gia-ho-yahoo', 'weekly', '0.9'],
+    ['/xach-tay-hang-nhat', 'weekly', '0.9'],
+    ['/mua-do-nhat-cu', 'weekly', '0.9'],
     ['/process', 'monthly', '0.8'],
     ['/shipping', 'monthly', '0.7'],
     ['/terms', 'yearly', '0.3'],

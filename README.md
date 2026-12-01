@@ -843,6 +843,9 @@ Lưu ý: giữ riêng file `.env` (nhất là `SECRET_KEY`) – thiếu nó thì
   Organization, Product cho trang sản phẩm) cho từng trang. Có `/robots.txt` và `/sitemap.xml` (trang chủ, danh mục,
   bảng giá ship, điều khoản). Trang riêng tư (đăng nhập, tài khoản, đơn hàng, giỏ hàng, quản trị) gắn `noindex`.
   Sau khi go-live: khai báo `https://<tên miền>/sitemap.xml` trong Google Search Console.
+- **Trang đích theo từ khóa** (máy chủ trả sẵn HTML, có FAQ + Service + Breadcrumb dạng JSON-LD, nằm trong sitemap và
+  được liên kết từ trang chủ + chân trang): `/dau-gia-ho-yahoo`, `/xach-tay-hang-nhat`, `/mua-do-nhat-cu`.
+  Nội dung sửa trong `src/landing.js`.
 - **Header bảo mật**: Content-Security-Policy (chỉ chạy script của chính website), chống nhúng khung (clickjacking),
   `nosniff`, `Referrer-Policy`, `Permissions-Policy`, HSTS khi chạy HTTPS.
 - **Chống lạm dụng**: giới hạn tần suất theo IP cho toàn bộ API, tìm kiếm/dịch, ảnh và đăng nhập/đăng ký.

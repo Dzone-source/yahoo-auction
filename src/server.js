@@ -25,6 +25,7 @@ import { topupsRouter, adminTopupsRouter } from './topups.js';
 import { notificationsRouter, startOutbidMonitor } from './notify.js';
 import { backupAdminRouter, startBackupScheduler } from './backup.js';
 import { processRouter, processAdminRouter, processConfig } from './process.js';
+import { pagesRouter, landingHtml, LANDING_SLUGS } from './landing.js';
 import { securityHeaders, pageMeta, renderHead, baseUrl, robotsTxt, sitemapXml } from './seo.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -110,6 +111,7 @@ export function createApp() {
   app.use('/api/admin', adminTopupsRouter());
   app.use('/api/admin', backupAdminRouter());
   app.use('/api/process', processRouter());
+  app.use('/api/pages', pagesRouter());
   app.use('/api/admin', processAdminRouter());
 
   app.get('/api/config', async (req, res, next) => {
@@ -357,9 +359,12 @@ export function createApp() {
     } catch {
       /* lỗi meta không được làm hỏng trang */
     }
+    // Trang đích SEO: trả sẵn nội dung trong <main> để máy tìm kiếm đọc được ngay.
+    const lp = landingHtml(req.path.slice(1));
+    if (lp) html = html.replace('<main id="app" class="wrap" tabindex="-1"></main>', `<main id="app" class="wrap" tabindex="-1">${lp}</main>`);
     res.type('html').send(html);
   };
-  app.get(['/', '/search', '/item/:id', '/login', '/register', '/account', '/orders', '/terms', '/cart', '/shipping', '/process', '/forgot-password', '/reset-password'], sendPage('index.html'));
+  app.get(['/', '/search', '/item/:id', '/login', '/register', '/account', '/orders', '/terms', '/cart', '/shipping', '/process', '/forgot-password', '/reset-password', ...LANDING_SLUGS.map((s) => `/${s}`)], sendPage('index.html'));
   app.get(['/admin', '/admin/*'], sendPage('admin.html'));
 
   app.use('/api', (_req, res) => res.status(404).json({ error: 'Không tìm thấy API.' }));
