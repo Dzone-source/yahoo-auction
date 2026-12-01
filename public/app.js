@@ -136,8 +136,131 @@ async function api(url, opts = {}) {
     /* không phải JSON */
   }
   if (!res.ok) throw Object.assign(new Error(data?.error || `Lỗi ${res.status}`), { status: res.status, code: data?.code });
+  // Có thay đổi (đặt giá, thanh toán, giỏ, đăng nhập…) -> bỏ dữ liệu riêng của tài khoản đã lưu đệm.
+  if (opts.method && opts.method !== 'GET') pageCache.dropUser();
   return data;
 }
+
+// ---- Bộ nhớ đệm dữ liệu trang -------------------------------------------------------
+// Mở lại trang (bấm Back, quay lại từ Yahoo, tải lại) hiện ngay dữ liệu đã có, không chờ skeleton;
+// đồng thời hỏi lại máy chủ ở nền và chỉ vẽ lại khi dữ liệu thật sự đổi. Lưu trong sessionStorage (theo tab).
+const pageCache = (() => {
+  const RULES = [
+    [/^\/api\/(search\?|item\/[^/?]+$)/, 15 * 60e3, false],
+    [/^\/api\/(pages\/|terms$|shipping-rates$|process$)/, 60 * 60e3, false],
+    [/^\/api\/(bids(\?live=0)?|cart|journey)$/, 10 * 60e3, true],
+  ];
+  const PREFIX = 'pc:';
+  const FRESH_MS = 15 * 1000; // mới hỏi máy chủ trong 15 giây -> không hỏi lại
+  const MAX = 40;
+  const mem = new Map();
+  const ss = (() => { try { return window.sessionStorage; } catch { return null; } })();
+  const rule = (url) => RULES.find(([re]) => re.test(url));
+  const keyOf = (url, user) => `${user ? `u${currentUser?.id || 0}` : 'p'}|${url}`;
+  function read(key) {
+    if (mem.has(key)) return mem.get(key);
+    try {
+      const raw = ss?.getItem(PREFIX + key);
+      if (raw) { const e = JSON.parse(raw); mem.set(key, e); return e; }
+    } catch { /* bỏ qua */ }
+    return null;
+  }
+  function write(key, e) {
+    mem.delete(key);
+    mem.set(key, e);
+    while (mem.size > MAX) drop(mem.keys().next().value);
+    for (let i = 0; i < 3; i++) {
+      try { ss?.setItem(PREFIX + key, JSON.stringify(e)); return; } catch { trimStorage(); }
+    }
+  }
+  function drop(key) {
+    mem.delete(key);
+    try { ss?.removeItem(PREFIX + key); } catch { /* bỏ qua */ }
+  }
+  function storedKeys() {
+    const out = [];
+    try { for (let i = 0; i < ss.length; i++) { const k = ss.key(i); if (k?.startsWith(PREFIX)) out.push(k.slice(PREFIX.length)); } } catch { /* bỏ qua */ }
+    return out;
+  }
+  function trimStorage() {
+    // Hết chỗ -> bỏ nửa số mục cũ nhất.
+    const list = storedKeys().map((k) => [k, read(k)?.t || 0]).sort((a, b) => a[1] - b[1]);
+    list.slice(0, Math.max(1, Math.ceil(list.length / 2))).forEach(([k]) => drop(k));
+  }
+  return {
+    rule,
+    // onChange(data): gọi khi dữ liệu mới từ máy chủ khác bản đã hiện.
+    async get(url, onChange) {
+      const r = rule(url);
+      if (!r) return api(url);
+      const key = keyOf(url, r[2]);
+      const hit = read(key);
+      const age = hit ? Date.now() - hit.t : Infinity;
+      if (hit && age < r[1]) {
+        if (age > FRESH_MS) {
+          api(url).then((data) => {
+            const s = JSON.stringify(data);
+            write(key, { t: Date.now(), s });
+            if (s !== hit.s) onChange?.(data);
+          }).catch((err) => { if (err.status === 404 || err.status === 401) drop(key); });
+        }
+        return JSON.parse(hit.s);
+      }
+      const data = await api(url);
+      write(key, { t: Date.now(), s: JSON.stringify(data) });
+      return data;
+    },
+    has(url) {
+      const r = rule(url);
+      const hit = r && read(keyOf(url, r[2]));
+      return !!hit && Date.now() - hit.t < r[1];
+    },
+    dropUser() {
+      for (const k of new Set([...mem.keys(), ...storedKeys()])) if (k.startsWith('u')) drop(k);
+    },
+  };
+})();
+
+// Dữ liệu đổi khi đang xem -> vẽ lại trang hiện tại, giữ nguyên vị trí cuộn,
+// trừ khi khách đang gõ/chọn gì đó hoặc đang mở hộp thoại (để không làm mất thao tác).
+const topProgress = (() => {
+  const el = document.createElement('div');
+  el.className = 'top-progress';
+  el.setAttribute('aria-hidden', 'true');
+  document.body.append(el);
+  let n = 0;
+  let t = null;
+  return {
+    start() { if (n++ === 0) { clearTimeout(t); t = setTimeout(() => el.classList.add('on'), 120); } },
+    end() {
+      if (n > 0 && --n === 0) {
+        clearTimeout(t);
+        if (el.classList.contains('on')) { el.classList.add('done'); t = setTimeout(() => el.classList.remove('on', 'done'), 300); }
+      }
+    },
+  };
+})();
+
+function cachedApi(url) {
+  const at = location.pathname + location.search;
+  if (!pageCache.has(url)) {
+    topProgress.start();
+    const p = pageCache.get(url, null);
+    p.finally(() => topProgress.end()).catch(() => {});
+    return p;
+  }
+  return pageCache.get(url, () => {
+    if (location.pathname + location.search !== at) return;
+    const a = document.activeElement;
+    if (document.querySelector('dialog[open]') || (a && a !== document.body && app.contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))) return;
+    if (appEdited) return;
+    route({ soft: true });
+  });
+}
+// Khách đã gõ/chọn trên trang hiện tại -> không tự vẽ lại trang.
+let appEdited = false;
+app.addEventListener('input', () => { appEdited = true; });
+app.addEventListener('change', () => { appEdited = true; });
 
 
 // ---- Đã xem gần đây ------------------------------------------------------------
@@ -153,9 +276,28 @@ function rememberItem(item) {
 }
 
 // ---- Điều hướng ---------------------------------------------------------------
+// Mỗi mục lịch sử có một mã (history.state.k) để nhớ vị trí cuộn: bấm Back trở lại đúng chỗ đang xem.
+try { history.scrollRestoration = 'manual'; } catch { /* trình duyệt cũ */ }
+const newNavKey = () => Math.random().toString(36).slice(2, 10);
+let navKey = history.state?.k || newNavKey();
+if (!history.state?.k) history.replaceState({ ...(history.state || {}), k: navKey }, '');
+const scrollPos = (() => { try { return JSON.parse(sessionStorage.getItem('dgn:scroll') || '{}'); } catch { return {}; } })();
+function saveScroll() {
+  scrollPos[navKey] = Math.round(window.scrollY);
+  const keys = Object.keys(scrollPos);
+  if (keys.length > 60) keys.slice(0, keys.length - 60).forEach((k) => delete scrollPos[k]);
+  try { sessionStorage.setItem('dgn:scroll', JSON.stringify(scrollPos)); } catch { /* bỏ qua */ }
+}
+window.addEventListener('pagehide', saveScroll);
+document.addEventListener('visibilitychange', () => { if (document.hidden) saveScroll(); });
+
 function navigate(url, { replace = false } = {}) {
-  if (replace) history.replaceState(null, '', url);
-  else history.pushState(null, '', url);
+  saveScroll();
+  if (replace) history.replaceState({ k: navKey }, '', url);
+  else {
+    navKey = newNavKey();
+    history.pushState({ k: navKey }, '', url);
+  }
   route();
 }
 
@@ -165,7 +307,12 @@ document.addEventListener('click', (e) => {
   e.preventDefault();
   navigate(a.getAttribute('href'));
 });
-window.addEventListener('popstate', route);
+window.addEventListener('popstate', () => {
+  saveScroll(); // vị trí của trang vừa rời đi
+  navKey = history.state?.k || newNavKey();
+  if (!history.state?.k) history.replaceState({ ...(history.state || {}), k: navKey }, '');
+  route({ restore: true });
+});
 
 // ---- Dịch từ khóa sang tiếng Nhật ngay trên trình duyệt của khách ------------------------
 // Gọi Google Dịch trực tiếp từ trình duyệt (IP của khách), tránh việc Google chặn IP máy chủ.
@@ -369,14 +516,41 @@ form.addEventListener('submit', async (e) => {
 });
 
 let ticker = null;
-function route() {
+// Cuộn tới vị trí đã lưu; trang chưa đủ dài (ảnh đang tải) thì thử lại trong ~1,5 giây.
+let scrollJob = 0;
+function restoreScroll(y) {
+  const job = ++scrollJob;
+  const t0 = performance.now();
+  const step = () => {
+    if (job !== scrollJob) return;
+    window.scrollTo(0, y);
+    if (Math.abs(window.scrollY - y) > 2 && performance.now() - t0 < 1500) requestAnimationFrame(step);
+  };
+  step();
+  // Khách tự cuộn trong lúc chờ -> thôi.
+  const stop = () => { scrollJob++; };
+  window.addEventListener('wheel', stop, { once: true, passive: true });
+  window.addEventListener('touchstart', stop, { once: true, passive: true });
+}
+
+function route(opts = {}) {
+  if (opts instanceof Event) opts = {};
+  const y = opts.soft ? window.scrollY : opts.restore ? scrollPos[navKey] || 0 : 0;
+  scrollJob++;
+  if (!opts.soft) appEdited = false;
+  const done = renderRoute(opts);
+  if (opts.soft || opts.restore) Promise.resolve(done).finally(() => { if (y > 0) restoreScroll(y); });
+  return done;
+}
+
+function renderRoute(opts) {
   clearInterval(ticker);
   clearInterval(liveTimer);
   closeLightbox();
   document.body.classList.remove('has-mobile-bar');
   const { pathname, search } = location;
   const m = pathname.match(/^\/item\/([^/]+)/);
-  window.scrollTo(0, 0);
+  if (!opts.soft && !opts.restore) window.scrollTo(0, 0);
   renderUserMenu();
   renderCatnav(null);
   if (pathname === '/login') return renderLogin(new URLSearchParams(search));
@@ -484,7 +658,7 @@ async function renderLanding(slug) {
   if (app.querySelector(`article.landing[data-slug="${slug}"]`)) return;
   setChildren(app, h('div', { class: 'skeleton', style: 'height:420px' }));
   try {
-    const d = await api(`/api/pages/${slug}`);
+    const d = await cachedApi(`/api/pages/${slug}`);
     document.title = d.title;
     app.innerHTML = d.html; // HTML do máy chủ soạn sẵn (nội dung cố định)
     window.scrollTo(0, 0);
@@ -523,7 +697,7 @@ async function renderSearch(params) {
   const apiParams = new URLSearchParams(params);
   let data;
   try {
-    data = await api(`/api/search?${apiParams}`);
+    data = await cachedApi(`/api/search?${apiParams}`);
   } catch (err) {
     if (seq === searchSeq) renderError(err.message, null, err.status);
     return;
@@ -832,7 +1006,7 @@ async function renderItem(id) {
   );
   let item;
   try {
-    item = await api(`/api/item/${encodeURIComponent(id)}`);
+    item = await cachedApi(`/api/item/${encodeURIComponent(id)}`);
   } catch (err) {
     if (seq === itemSeq) renderError(err.message, id, err.status);
     return;
@@ -1521,7 +1695,7 @@ async function renderShipping() {
   setChildren(app, h('div', { class: 'terms-page' }, h('div', { class: 'skeleton', style: 'height:300px' })));
   let d;
   try {
-    d = await api('/api/shipping-rates');
+    d = await cachedApi('/api/shipping-rates');
   } catch (ex) {
     return renderError(ex.message);
   }
@@ -1743,7 +1917,7 @@ async function drawJourney(list) {
   setChildren(list, h('div', { class: 'skeleton', style: 'height:160px' }));
   let data;
   try {
-    data = await api('/api/journey');
+    data = await cachedApi('/api/journey');
   } catch (err) {
     return setChildren(list, h('div', { class: 'form-error' }, err.message));
   }
@@ -1761,7 +1935,7 @@ async function renderOrders() {
     Array.from({ length: 4 }, () => h('div', { class: 'skeleton', style: 'height:110px;margin-top:10px' }))));
   let data;
   try {
-    data = await api('/api/bids');
+    data = await cachedApi('/api/bids');
   } catch (err) {
     renderError(err.message, null, err.status);
     return;
@@ -2285,14 +2459,14 @@ async function renderCart() {
   let items;
   if (currentUser) {
     try {
-      items = (await api('/api/cart')).items;
+      items = (await cachedApi('/api/cart')).items;
     } catch (ex) {
       return renderError(ex.message);
     }
     cart.ids = new Set(items.map((x) => x.auctionId));
     renderUserMenu();
     try {
-      const bids = (await api('/api/bids?live=0')).bids;
+      const bids = (await cachedApi('/api/bids?live=0')).bids;
       const byItem = new Map();
       // Mỗi sản phẩm lấy đơn quan trọng nhất: đã thắng/đã thanh toán > đang đấu (đơn mới nhất trước).
       const rank = (st) => (['won', 'completed'].includes(st) ? 2 : OPEN_BID.includes(st) ? 1 : 0);
@@ -3472,4 +3646,4 @@ const pageTr = (() => {
   return { get on() { return on; } };
 })();
 
-loadConfig().finally(route);
+loadConfig().finally(() => route({ restore: true }));

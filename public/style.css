@@ -1312,3 +1312,10 @@ main, .wrap, .card, .order, .orders, .panel { min-width: 0; }
   pre, code { white-space: pre-wrap; word-break: break-word; }
   table { max-width: 100%; }
 }
+
+/* ---- Thanh tiến trình khi đang tải trang ---- */
+.top-progress { position: fixed; top: 0; left: 0; height: 3px; width: 0; z-index: 9999; pointer-events: none; opacity: 0;
+  background: linear-gradient(90deg, var(--bid, #f05a28), var(--price, #d0021b)); box-shadow: 0 0 8px color-mix(in srgb, var(--bid, #f05a28) 60%, transparent); }
+.top-progress.on { opacity: 1; width: 85%; transition: width 8s cubic-bezier(.1, .7, .2, 1), opacity .2s; }
+.top-progress.on.done { width: 100%; opacity: 0; transition: width .2s ease-out, opacity .3s .1s; }
+@media (prefers-reduced-motion: reduce) { .top-progress.on { transition: none; width: 100%; } }
