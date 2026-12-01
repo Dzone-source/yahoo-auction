@@ -1167,7 +1167,11 @@ async function renderBidBox(box, item, opts = {}) {
   est,
   h('div', { class: 'bid-balance' },
     'Số dư: ', h('b', {}, fmtVnd(data.balanceVnd)),
-    enough ? null : [' · ', h('span', { class: 'warn-text' }, `cần tối thiểu ${fmtVnd(need)}`), ' · ', h('a', { href: '/account#wallet', 'data-link': true }, 'Nạp tiền')]),
+    enough ? null : [' · ', h('span', { class: 'warn-text' }, `cần tối thiểu ${fmtVnd(need)}`), ' · ',
+      h('button', { class: 'link-btn', type: 'button', onclick: () => openTopupDialog(() => again(), {
+        amount: need - data.balanceVnd,
+        reason: `Nạp thêm để đủ số dư tối thiểu ${fmtVnd(need)} khi đặt giá (số dư ${fmtVnd(data.balanceVnd)}).`,
+      }) }, 'Nạp tiền')]),
   err,
   submit);
   setChildren(box, head, wonNotice, form);
@@ -1603,8 +1607,11 @@ async function renderOrders() {
                     toast(ex.message, true);
                   }
                 } }, `Thanh toán ${fmtVnd(inv.dueVnd)} bằng số dư`)
-              : [h('span', { class: 'warn-text' }, `Số dư ${fmtVnd(data.balanceVnd)} chưa đủ. `),
-                  h('button', { class: 'btn btn-primary', type: 'button', onclick: () => openTopupDialog(() => {}) }, 'Nạp tiền')],
+              : [h('span', { class: 'warn-text' }, `Số dư ${fmtVnd(data.balanceVnd)} chưa đủ, còn thiếu ${fmtVnd(inv.dueVnd - data.balanceVnd)}. `),
+                  h('button', { class: 'btn btn-primary', type: 'button', onclick: () => openTopupDialog(() => renderOrders(), {
+                    amount: inv.dueVnd - data.balanceVnd,
+                    reason: `Nạp thêm để thanh toán đơn ${b.code || `#${b.id}`} (còn phải trả ${fmtVnd(inv.dueVnd)}, số dư ${fmtVnd(data.balanceVnd)}).`,
+                  }) }, `Nạp ${fmtVnd(Math.ceil((inv.dueVnd - data.balanceVnd) / 1000) * 1000)}`)],
             h('span', { class: 'small muted' }, 'Không thanh toán sẽ mất tiền cọc.'))
         : null);
   }
@@ -1632,7 +1639,8 @@ function copyBtn(text) {
 }
 
 // Hộp thoại nạp tiền: chọn số tiền -> mã VietQR -> khách báo đã chuyển khoản.
-async function openTopupDialog(onDone) {
+// opts.amount: số tiền điền sẵn (vd: số còn thiếu để thanh toán đơn), opts.reason: dòng giải thích.
+async function openTopupDialog(onDone, opts = {}) {
   let info;
   try {
     info = await api('/api/topups');
@@ -1645,7 +1653,9 @@ async function openTopupDialog(onDone) {
   dlg.addEventListener('close', () => dlg.remove());
   const close = () => dlg.close();
 
-  function stepAmount(preset) {
+  // Làm tròn lên bội số 1.000 ₫ và không dưới mức nạp tối thiểu.
+  const suggested = opts.amount > 0 ? Math.max(info.minVnd || 0, Math.ceil(opts.amount / 1000) * 1000) : 0;
+  function stepAmount(preset = suggested || undefined) {
     const input = h('input', { type: 'number', min: info.minVnd, step: 1000, inputmode: 'numeric', required: true, placeholder: 'Số tiền (₫)', value: preset || '' });
     const chips = TOPUP_PRESETS.map((v) => h('button', { type: 'button', class: 'chip', onclick: () => { input.value = v; } }, fmtVnd(v)));
     const form = h('form', { onsubmit: (e) => {
@@ -1653,6 +1663,8 @@ async function openTopupDialog(onDone) {
       stepQr(Number(input.value));
     } },
     h('h2', {}, 'Nạp tiền vào ví'),
+    suggested && opts.reason ? h('div', { class: 'notice topup-reason' }, opts.reason, ' Số tiền cần nạp: ', h('b', {}, fmtVnd(suggested)),
+      suggested > opts.amount ? h('span', { class: 'small muted' }, ` (còn thiếu ${fmtVnd(opts.amount)}, làm tròn${suggested > Math.ceil(opts.amount / 1000) * 1000 ? ' lên mức nạp tối thiểu' : ''})`) : null) : null,
     h('p', { class: 'small muted' }, `Mã khách hàng của bạn: `, h('b', {}, info.customerId), `. Tối thiểu ${fmtVnd(info.minVnd)}.`),
     h('div', { class: 'chips', style: 'margin-bottom:10px' }, chips),
     h('label', { class: 'field' }, h('span', {}, 'Số tiền muốn nạp (₫)'), input),
