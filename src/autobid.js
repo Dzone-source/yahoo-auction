@@ -90,6 +90,11 @@ async function finishJob(job, autoStatus, message, screenshot = null, { placed =
      WHERE id = ?`,
     [autoStatus, String(message || '').slice(0, 1000), screenshot, job.id],
   );
+  if (placed) {
+    const { notifyOrderStatus } = await import('./bids.js');
+    const bid = await one('SELECT * FROM bid_requests WHERE id = ?', [job.id]);
+    if (bid) await notifyOrderStatus(bid, 'placed');
+  }
 }
 
 async function processJob(job) {

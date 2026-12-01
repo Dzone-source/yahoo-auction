@@ -79,6 +79,37 @@ export async function sendMail({ to, subject, html }) {
   }
 }
 
+// Loại thông báo được gửi kèm email cho khách (tình trạng đơn hàng, phí ship, giao hàng, nạp tiền, bị vượt giá).
+export const EMAIL_NOTIFY_TYPES = new Set(['order', 'intl', 'delivery', 'journey', 'topup', 'outbid']);
+
+/** Địa chỉ website cho link trong email chạy nền (không có req): cài đặt "Địa chỉ website" hoặc PUBLIC_URL. */
+function baseSiteUrl(s) {
+  const u = s.siteUrl || process.env.PUBLIC_URL || '';
+  return /^https?:\/\//i.test(u) ? u.replace(/\/+$/, '') : '';
+}
+
+/**
+ * Gửi email thông báo tình trạng đơn hàng cho khách (nếu admin bật, đã cấu hình SMTP và khách không tắt).
+ * Trả về true nếu đã gửi. Lỗi gửi mail không làm hỏng thao tác chính.
+ */
+export async function sendNotificationEmail(userId, { type, title, message, link }) {
+  if (!EMAIL_NOTIFY_TYPES.has(type)) return false;
+  const s = await getSettings();
+  if (!s.orderEmailEnabled || !smtpConfigured(s)) return false;
+  const u = await one('SELECT name, email, status, email_notify FROM users WHERE id = ?', [userId]);
+  if (!u || u.status !== 'active' || !Number(u.email_notify)) return false;
+  const site = s.smtp.fromName || 'Đấu Giá Nhật';
+  const base = baseSiteUrl(s);
+  const url = base ? `${base}${link && link.startsWith('/') ? link : '/orders'}` : '';
+  const html = `<p>Xin chào <b>${escapeHtml(u.name)}</b>,</p>
+<p style="font-size:17px"><b>${escapeHtml(title)}</b></p>
+<p>${escapeHtml(message).replace(/\n/g, '<br>')}</p>
+${url ? `<p style="margin:22px 0"><a href="${escapeHtml(url)}" style="background:#e5484d;color:#fff;text-decoration:none;padding:11px 20px;border-radius:6px;font-weight:bold;display:inline-block">Xem đơn hàng</a></p>` : ''}
+<p style="color:#888;font-size:12px">Bạn nhận email này vì có đơn hàng tại ${escapeHtml(site)}. Có thể tắt email thông báo ở trang Tài khoản${base ? ` (${escapeHtml(base)}/account)` : ''}.</p>`;
+  await sendMail({ to: { name: u.name, address: u.email }, subject: `${title} – ${site}`, html });
+  return true;
+}
+
 export function siteUrl(s, req) {
   if (s.siteUrl) return s.siteUrl.replace(/\/+$/, '');
   return `${req.protocol}://${req.get('host')}`;
@@ -126,6 +157,7 @@ export function emailAdminRouter() {
       siteUrl: s.siteUrl,
       siteUrlDetected: `${req.protocol}://${req.get('host')}`,
       emailVerifyRequired: s.emailVerifyRequired,
+      orderEmailEnabled: s.orderEmailEnabled,
       verifyTemplate: s.verifyTemplate,
       configured: smtpConfigured(s),
       secretKeyConfigured: hasSecretKey(),
@@ -163,13 +195,14 @@ export function emailAdminRouter() {
       if (!body.includes('{{link}}')) throw new HttpError(400, 'Nội dung email phải chứa {{link}} (link kích hoạt).');
       await setSetting('verify_body', body, by);
     }
+    if (b.orderEmailEnabled !== undefined) await setSetting('order_email_enabled', b.orderEmailEnabled ? '1' : '0', by);
     if (b.emailVerifyRequired !== undefined) {
       const s = await getSettings();
       if (b.emailVerifyRequired && !smtpConfigured(s)) throw new HttpError(400, 'Cần cấu hình và lưu SMTP trước khi bật xác minh email.');
       await setSetting('email_verify_required', b.emailVerifyRequired ? '1' : '0', by);
     }
     const s = await getSettings();
-    res.json({ smtp: s.smtp, siteUrl: s.siteUrl, emailVerifyRequired: s.emailVerifyRequired, verifyTemplate: s.verifyTemplate, configured: smtpConfigured(s) });
+    res.json({ smtp: s.smtp, siteUrl: s.siteUrl, emailVerifyRequired: s.emailVerifyRequired, orderEmailEnabled: s.orderEmailEnabled, verifyTemplate: s.verifyTemplate, configured: smtpConfigured(s) });
   }));
 
   // Gửi email thử (mẫu xác minh với link ví dụ) tới địa chỉ admin nhập.

@@ -34,6 +34,7 @@ const DEFAULT_SETTINGS = {
   smtp_from_name: 'Đấu Giá Nhật',
   site_url: '',
   email_verify_required: '0',
+  order_email_enabled: '1',
   verify_subject: 'Kích hoạt tài khoản {{site}}',
   verify_body: `<p>Xin chào <b>{{name}}</b>,</p>
 <p>Cảm ơn bạn đã đăng ký tài khoản tại <b>{{site}}</b>. Bấm nút bên dưới để kích hoạt tài khoản:</p>
@@ -290,6 +291,10 @@ async function migrate(p) {
   if (!(await column('sessions', 'remember'))) {
     await p.query('ALTER TABLE sessions ADD COLUMN remember TINYINT(1) NOT NULL DEFAULT 1');
   }
+  // Khách chọn nhận email thông báo tình trạng đơn hàng (mặc định có).
+  if (!(await column('users', 'email_notify'))) {
+    await p.query('ALTER TABLE users ADD COLUMN email_notify TINYINT(1) NOT NULL DEFAULT 1');
+  }
   // Số điện thoại khách (đối soát khi nhận hàng, in trên phiếu nhận hàng).
   if (!(await column('users', 'phone'))) {
     await p.query('ALTER TABLE users ADD COLUMN phone VARCHAR(20) NULL');
@@ -487,6 +492,7 @@ export async function getSettings() {
     },
     siteUrl: map.site_url || '',
     emailVerifyRequired: map.email_verify_required === '1',
+    orderEmailEnabled: (map.order_email_enabled ?? DEFAULT_SETTINGS.order_email_enabled) === '1',
     verifyTemplate: { subject: map.verify_subject ?? DEFAULT_SETTINGS.verify_subject, body: map.verify_body ?? DEFAULT_SETTINGS.verify_body },
     autoBidEnabled: map.auto_bid_enabled === '1',
     autoBidDryRun: map.auto_bid_dry_run !== '0',

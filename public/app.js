@@ -2673,7 +2673,7 @@ function renderAccount() {
     showFormError(pErr, '');
     pOk.hidden = true;
     try {
-      const data = await api('/api/auth/profile', { method: 'POST', json: { name: profile.name.value, phone: profile.phone.value } });
+      const data = await api('/api/auth/profile', { method: 'POST', json: { name: profile.name.value, phone: profile.phone.value, emailNotify: profile.emailNotify.checked } });
       currentUser = { ...currentUser, ...data.user };
       renderUserMenu();
       pOk.textContent = 'Đã lưu.';
@@ -2687,6 +2687,8 @@ function renderAccount() {
   field('Tên hiển thị', { name: 'name', value: currentUser.name, required: true, maxlength: 60 }),
   field('Số điện thoại (đối soát khi nhận hàng)', { name: 'phone', type: 'tel', inputmode: 'tel', value: currentUser.phone || '', required: true, maxlength: 20, autocomplete: 'tel', placeholder: '0912345678' }),
   !currentUser.phone ? h('div', { class: 'notice' }, '☎ Vui lòng bổ sung số điện thoại để kho đối soát khi bạn nhận hàng.') : null,
+  h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'emailNotify', checked: currentUser.emailNotify !== false }),
+    h('span', {}, '📧 Nhận email thông báo tình trạng đơn hàng (thắng/thua, thanh toán, vận chuyển, nhận hàng…)')),
   h('button', { class: 'btn btn-primary', type: 'submit' }, 'Lưu'));
 
   const wErr = formError();

@@ -1,6 +1,7 @@
 // Thông báo cho khách (hiện popup trên website) và bộ theo dõi "bị vượt giá":
 // định kỳ so giá hiện tại trên Yahoo với giá tối đa của các đơn đang xử lý; giá vượt -> báo khách một lần
 // (báo lại nếu khách nâng giá rồi lại bị vượt).
+import { sendNotificationEmail } from './mailer.js';
 import { sendPush } from './push.js';
 import express from 'express';
 import { query, one } from './db.js';
@@ -11,6 +12,11 @@ const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).cat
 const iso = (d) => (d ? new Date(d).toISOString() : null);
 const yen = (n) => `${Number(n).toLocaleString('ja-JP')} ¥`;
 
+// Gửi email lần lượt (tránh mở quá nhiều kết nối SMTP cùng lúc).
+let emailQueue = Promise.resolve();
+/** Chờ các email đang gửi xong (dùng trong kiểm thử). */
+export const flushEmails = () => emailQueue;
+
 export async function createNotification(userId, { type, bidId = null, title, message, link = null }) {
   const r = await query(
     'INSERT INTO notifications (user_id, type, bid_id, title, message, link, created_at) VALUES (?, ?, ?, ?, ?, ?, UTC_TIMESTAMP())',
@@ -18,6 +24,9 @@ export async function createNotification(userId, { type, bidId = null, title, me
   );
   // Đẩy thông báo tới trình duyệt của khách (kể cả khi không mở website).
   await sendPush(userId, { title, body: message, url: link || '/orders', tag: `n-${r.insertId}` });
+  // Email cho khách về tình trạng đơn hàng: chạy nền, lỗi SMTP không ảnh hưởng thao tác.
+  emailQueue = emailQueue.then(() => sendNotificationEmail(userId, { type, title, message, link }))
+    .catch((err) => console.error('notify-email:', err.message));
   return r.insertId;
 }
 

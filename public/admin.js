@@ -1380,6 +1380,16 @@ async function renderEmail() {
     }
   } });
 
+  const orderToggle = h('input', { type: 'checkbox', checked: cfg.orderEmailEnabled, disabled: !cfg.configured, onchange: async (e) => {
+    try {
+      await api('/api/admin/email', { method: 'PUT', json: { orderEmailEnabled: e.target.checked } });
+      toast(e.target.checked ? 'Đã bật email thông báo đơn hàng cho khách.' : 'Đã tắt email thông báo đơn hàng.');
+    } catch (ex) {
+      e.target.checked = !e.target.checked;
+      toast(ex.message, true);
+    }
+  } });
+
   show('email',
     h('h1', {}, 'Email (SMTP) & xác minh tài khoản'),
     cfg.secretKeyConfigured ? null : h('div', { class: 'notice' }, 'Máy chủ chưa có SECRET_KEY nên chưa lưu được mật khẩu SMTP. Chạy lại deploy/update.sh.'),
@@ -1388,6 +1398,11 @@ async function renderEmail() {
         h('div', {}, h('strong', {}, 'Bắt buộc xác minh email khi đăng ký')),
         h('div', { class: 'desc' }, cfg.configured
           ? 'Khách đăng ký xong sẽ nhận email kích hoạt; bấm link trong email thì tài khoản được kích hoạt và đăng nhập ngay. Chưa xác minh thì không đăng nhập được.'
+          : 'Cần cấu hình SMTP bên dưới trước khi bật.'))),
+      h('label', { class: 'switch' }, orderToggle, h('div', {},
+        h('div', {}, h('strong', {}, 'Gửi email thông báo tình trạng đơn hàng cho khách')),
+        h('div', { class: 'desc' }, cfg.configured
+          ? 'Khách nhận email khi: đã đặt giá, thắng/không thắng, đã nhận thanh toán, có phí ship Nhật–Việt, hàng tới kho Nhật/về Việt Nam, sẵn sàng lấy/đã gửi, đơn hoàn thành, nạp tiền được duyệt, bị vượt giá. Khách có thể tự tắt ở trang Tài khoản. Nên điền "Địa chỉ website" bên dưới để email có nút "Xem đơn hàng".'
           : 'Cần cấu hình SMTP bên dưới trước khi bật.')))),
     h('section', { class: 'panel' }, h('h2', {}, 'Máy chủ gửi mail (SMTP)'),
       h('p', { class: 'small muted' }, 'Gmail: bật xác minh 2 bước rồi tạo "Mật khẩu ứng dụng" (App password) để dùng làm mật khẩu SMTP. Mật khẩu được mã hóa trước khi lưu.'),

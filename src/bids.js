@@ -18,6 +18,28 @@ import express from 'express';
 import { query, one, withTransaction, getSettings } from './db.js';
 import { HttpError, requireUser, requireAdmin, publicUser } from './auth.js';
 import { addItem as addCartItem, cartCount } from './cart.js';
+import { createNotification } from './notify.js';
+
+const fmtJpy = (n) => `${Number(n || 0).toLocaleString('ja-JP')} ¥`;
+const fmtVnd = (n) => `${Number(n || 0).toLocaleString('vi-VN')} ₫`;
+
+/** Báo khách (trên web + trình duyệt + email) khi trạng thái đơn đổi. */
+export async function notifyOrderStatus(bid, status, { note = null } = {}) {
+  const name = (bid.title_vi || bid.title || '').slice(0, 80);
+  const ref = `Đơn #${bid.id}`;
+  const why = note ? `\nGhi chú: ${note}` : '';
+  const m = {
+    placed: [`${ref}: đã đặt giá trên Yahoo`, `Chúng tôi đã đặt giá cho "${name}" với giá tối đa ${fmtJpy(bid.max_bid_jpy)}. Bạn sẽ được báo khi phiên kết thúc.`],
+    won: [`🎉 ${ref}: bạn đã thắng đấu giá`, `Chúc mừng! Bạn đã thắng "${name}" với giá ${fmtJpy(bid.final_price_jpy)}. Vui lòng thanh toán ở mục Đơn đấu giá để chúng tôi xử lý tiếp.`],
+    lost: [`${ref}: không thắng đấu giá`, `Rất tiếc, "${name}" đã có người trả giá cao hơn. Tiền cọc ${fmtVnd(bid.deposit_vnd)} đã được hoàn về ví của bạn.`],
+    rejected: [`${ref}: đơn không được thực hiện`, `Đơn đặt giá "${name}" không được thực hiện. Tiền cọc ${fmtVnd(bid.deposit_vnd)} đã được hoàn về ví của bạn.`],
+    completed: [`${ref}: đã nhận thanh toán`, `Chúng tôi đã nhận thanh toán cho "${name}". Hàng sẽ được chuyển về kho Nhật rồi về Việt Nam; bạn có thể theo dõi ở tab Hành trình đơn hàng.`],
+    forfeited: [`${ref}: quá hạn thanh toán`, `Đơn "${name}" không được thanh toán đúng hạn nên tiền cọc ${fmtVnd(bid.deposit_vnd)} không được hoàn lại theo điều khoản.`],
+  }[status];
+  if (!m) return;
+  await createNotification(bid.user_id, { type: 'order', bidId: bid.id, title: m[0], message: m[1] + why, link: '/orders' })
+    .catch((err) => console.error('notify-order:', err.message));
+}
 import { parseAuctionId } from './yahoo.js';
 import { getItemCached, getShippingCached, liveInfo } from './items.js';
 import { translateMany } from './translate.js';
@@ -70,6 +92,7 @@ export function invoiceOf(r) {
 export async function payFromWallet(bidId, opts) {
   const bid = await payFromWalletTx(bidId, opts);
   await addEvent(bid.id, 'paid', 'Đã thanh toán', 'Trừ từ số dư ví');
+  await notifyOrderStatus(bid, 'completed');
   return bid;
 }
 
@@ -500,6 +523,7 @@ export function adminBidsRouter() {
     });
     if (next === 'won') await addEvent(id, 'won', 'Thắng đấu giá', `Giá thắng ${Number(result.final_price_jpy).toLocaleString('ja-JP')} ¥`);
     if (next === 'completed') await addEvent(id, 'paid', 'Đã thanh toán');
+    await notifyOrderStatus(result, next, { note: ['rejected', 'forfeited'].includes(next) ? adminNote || null : null });
     res.json({ bid: publicBid(result) });
   }));
 

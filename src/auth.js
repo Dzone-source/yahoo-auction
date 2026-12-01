@@ -88,6 +88,7 @@ export function publicUser(u) {
     email: u.email,
     name: u.name,
     phone: u.phone ?? null,
+    emailNotify: u.email_notify === undefined || u.email_notify === null ? true : !!Number(u.email_notify),
     role: u.role,
     status: u.status,
     balanceVnd: Number(u.balance_vnd ?? 0),
@@ -374,8 +375,9 @@ export function authRouter() {
     try {
       const name = validateName(req.body?.name);
       const phone = validatePhone(req.body?.phone);
-      await query('UPDATE users SET name = ?, phone = ? WHERE id = ?', [name, phone, req.user.id]);
-      res.json({ user: publicUser({ ...req.user, name, phone }) });
+      const emailNotify = req.body?.emailNotify === undefined ? Number(req.user.email_notify ?? 1) : (req.body.emailNotify ? 1 : 0);
+      await query('UPDATE users SET name = ?, phone = ?, email_notify = ? WHERE id = ?', [name, phone, emailNotify, req.user.id]);
+      res.json({ user: publicUser({ ...req.user, name, phone, email_notify: emailNotify }) });
     } catch (err) {
       next(err);
     }

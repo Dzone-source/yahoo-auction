@@ -175,3 +175,55 @@ test('tắt xác minh: đăng ký là đăng nhập ngay như trước', async (
   assert.equal(r.data.user.status, 'active');
   assert.equal((await c.get('/api/auth/me')).data.user.email, 'c@example.com');
 });
+
+test('email thông báo tình trạng đơn hàng: thắng -> gửi email; khách tắt hoặc admin tắt -> không gửi', async () => {
+  const { query } = await import('../src/db.js');
+  const { flushEmails } = await import('../src/notify.js');
+  await admin.put('/api/admin/email', { siteUrl: 'https://daugia.example' });
+  const c = client();
+  await c.post('/api/auth/login', { email: 'c@example.com', password: 'secret123' });
+  const me = (await c.get('/api/auth/me')).data.user;
+  assert.equal(me.emailNotify, true, 'mặc định nhận email');
+  const addBid = async () => (await query(
+    `INSERT INTO bid_requests (user_id, auction_id, title, max_bid_jpy, rate_vnd, deposit_vnd, deposit_status, status, created_at, updated_at)
+     VALUES (?, ?, 'カメラ', 5000, 170, 200000, 'held', 'placed', UTC_TIMESTAMP(), UTC_TIMESTAMP())`, [me.id, `e${Date.now()}`])).insertId;
+
+  // 1) Thắng -> email tới khách, có nút xem đơn hàng
+  let id = await addBid();
+  let n = inbox.length;
+  assert.equal((await admin.post(`/api/admin/bids/${id}/status`, { status: 'won', finalPriceJpy: 4800 })).status, 200);
+  await flushEmails();
+  assert.equal(inbox.length, n + 1);
+  const mail = inbox.at(-1);
+  assert.deepEqual(mail.to, ['c@example.com']);
+  const body = qp(mail.raw);
+  assert.match(body, new RegExp(`Đơn #${id}: bạn đã thắng đấu giá`));
+  assert.match(body, /4,800 ¥/);
+  assert.match(body, /https:\/\/daugia\.example\/orders/);
+
+  // 2) Khách tắt email -> vẫn có thông báo trên web nhưng không có email
+  assert.equal((await c.post('/api/auth/profile', { name: 'C', phone: '0912345678', emailNotify: false })).data.user.emailNotify, false);
+  n = inbox.length;
+  await admin.post(`/api/admin/bids/${id}/status`, { status: 'completed' });
+  await flushEmails();
+  assert.equal(inbox.length, n, 'khách đã tắt email');
+  assert.ok((await c.get('/api/notifications')).data.notifications.some((x) => x.title.includes(`Đơn #${id}: đã nhận thanh toán`)));
+
+  // 3) Khách bật lại nhưng admin tắt tính năng -> không gửi
+  await c.post('/api/auth/profile', { name: 'C', phone: '0912345678', emailNotify: true });
+  assert.equal((await admin.put('/api/admin/email', { orderEmailEnabled: false })).data.orderEmailEnabled, false);
+  id = await addBid();
+  n = inbox.length;
+  await admin.post(`/api/admin/bids/${id}/status`, { status: 'lost' });
+  await flushEmails();
+  assert.equal(inbox.length, n, 'admin đã tắt email đơn hàng');
+
+  // 4) Bật lại -> không thắng cũng có email (kèm hoàn cọc)
+  await admin.put('/api/admin/email', { orderEmailEnabled: true });
+  id = await addBid();
+  n = inbox.length;
+  await admin.post(`/api/admin/bids/${id}/status`, { status: 'rejected', adminNote: 'Hàng cấm vận chuyển' });
+  await flushEmails();
+  assert.equal(inbox.length, n + 1);
+  assert.match(qp(inbox.at(-1).raw), /Hàng cấm vận chuyển/);
+});
