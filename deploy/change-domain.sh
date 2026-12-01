@@ -2,6 +2,7 @@
 # Chuyển website sang tên miền mới (vĩnh viễn). Tên miền cũ tự chuyển hướng 301 về tên miền mới.
 #   sudo bash deploy/change-domain.sh omise.vn
 #   sudo NO_REDIRECT=1 bash deploy/change-domain.sh omise.vn   # bỏ hẳn tên miền cũ (không chuyển hướng)
+#   sudo SKIP_DNS_CHECK=1 bash deploy/change-domain.sh omise.vn # bỏ qua bước kiểm tra DNS
 #
 # Việc script làm:
 #   1. Ghi DOMAIN, PUBLIC_URL, OLD_DOMAINS vào .env
@@ -34,12 +35,24 @@ main() {
 
   # Kiểm tra DNS: tên miền mới phải trỏ về VPS này thì mới xin được chứng chỉ HTTPS.
   ip="$(curl -fsS4 --max-time 5 https://api.ipify.org 2>/dev/null || hostname -I | awk '{print $1}')"
-  resolved="$(getent ahostsv4 "$new" | awk '{print $1; exit}' || true)"
-  if [ -z "$resolved" ]; then
+  # Hỏi DNS công cộng trước (máy chủ DNS của VPS có thể còn nhớ nameserver cũ tới vài giờ sau khi đổi).
+  resolve() {
+    local r=""
+    if command -v dig >/dev/null 2>&1; then
+      for ns in 1.1.1.1 8.8.8.8; do
+        r="$(dig +short +time=3 +tries=1 A "$1" @"$ns" 2>/dev/null | grep -E '^[0-9.]+$' | head -n1 || true)"
+        [ -n "$r" ] && break
+      done
+    fi
+    [ -n "$r" ] || r="$(getent ahostsv4 "$1" 2>/dev/null | awk '{print $1; exit}' || true)"
+    printf '%s' "$r"
+  }
+  resolved="$(resolve "$new")"
+  if [ -z "$resolved" ] && [ "${SKIP_DNS_CHECK:-0}" != "1" ]; then
     echo "!! $new chưa có bản ghi DNS. Tạo bản ghi A: $new -> $ip rồi chạy lại." >&2
     exit 1
   fi
-  if [ "$resolved" != "$ip" ]; then
+  if [ -n "$resolved" ] && [ "$resolved" != "$ip" ]; then
     echo "!! $new đang trỏ về $resolved, không phải IP của VPS này ($ip)."
     echo "   - Dùng Cloudflare: để Let's Encrypt cấp chứng chỉ, hãy TẠM chuyển bản ghi $new sang 'DNS only' (đám mây xám),"
     echo "     chạy lại script này, cấp xong mới bật lại đám mây cam với SSL/TLS = Full (strict)."
@@ -57,7 +70,7 @@ main() {
       d="$(printf '%s' "$d" | tr -d ' ')"
       [ -n "$d" ] && [ "$d" != "$new" ] && [[ ! " ${list[*]-} " == *" $d "* ]] && list+=("$d")
     done
-    if getent ahostsv4 "www.$new" >/dev/null 2>&1 && [[ ! " ${list[*]-} " == *" www.$new "* ]]; then list+=("www.$new"); fi
+    if [ -n "$(resolve "www.$new")" ] && [[ ! " ${list[*]-} " == *" www.$new "* ]]; then list+=("www.$new"); fi
     olds="$(IFS=','; echo "${list[*]-}" | sed 's/,/, /g')"
   fi
 
