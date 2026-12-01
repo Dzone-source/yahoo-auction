@@ -182,6 +182,18 @@ const SCHEMA = [
      CONSTRAINT fk_topups_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
      CONSTRAINT fk_topups_processed_by FOREIGN KEY (processed_by) REFERENCES users(id) ON DELETE SET NULL
    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+  `CREATE TABLE IF NOT EXISTS backups (
+     id            INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+     started_at    DATETIME NOT NULL,
+     finished_at   DATETIME NULL,
+     status        VARCHAR(10) NOT NULL,
+     trigger_kind  VARCHAR(10) NOT NULL,
+     file_name     VARCHAR(200) NULL,
+     size_bytes    BIGINT NULL,
+     drive_file_id VARCHAR(200) NULL,
+     message       VARCHAR(500) NULL,
+     created_by    INT UNSIGNED NULL
+   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
   `CREATE TABLE IF NOT EXISTS warehouses (
      id         INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
      name       VARCHAR(100) NOT NULL,

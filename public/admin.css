@@ -192,3 +192,15 @@ table.data .actions { display: flex; gap: 4px; justify-content: flex-end; }
   .topbar .logo-text { display: none; }
   .topbar .logo-img { height: 30px; }
 }
+.gd-status { padding: 10px 12px; border-radius: 8px; background: var(--surface-2); margin-bottom: 10px; }
+.gd-status.ok { background: color-mix(in srgb, #16a34a 12%, var(--surface)); }
+.gd-guide { margin: 6px 0 12px; font-size: 14px; }
+.gd-guide ol { padding-left: 20px; line-height: 1.7; }
+.gd-uri { word-break: break-all; background: var(--surface-2); padding: 2px 6px; border-radius: 4px; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+@media (max-width: 760px) { .grid2 { grid-template-columns: 1fr; } }
+.ok-notice { border-left: 3px solid #16a34a; }
+@media (min-width: 761px) and (max-width: 1360px) {
+  .admin-nav a { padding: 7px 9px; font-size: 13.5px; gap: 5px; }
+  .admin-nav .nav-sep { margin: 0 2px; }
+}

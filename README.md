@@ -790,6 +790,28 @@ Yahoo hiện dựng trang bằng Next.js, nên dữ liệu được đọc từ 
 HTML. Nếu Yahoo đổi đường dẫn bên trong JSON, mã có cơ chế dò tìm dự phòng. Nếu cấu trúc thay đổi hoàn toàn, API sẽ
 trả về thông báo lỗi rõ ràng.
 
+## Sao lưu lên Google Drive
+
+Mục **💾 Sao lưu** trong `/admin`:
+
+1. **Kết nối Google Drive** (làm một lần): tạo OAuth client loại *Web application* trong Google Cloud Console (bật Google
+   Drive API, OAuth consent screen loại External và bấm *Publish app*), thêm **Authorized redirect URI** đúng như trang
+   hiển thị (`https://<tên miền>/api/admin/backup/google/callback`), dán Client ID + Client secret rồi bấm **Lưu & kết nối**.
+   Quyền xin là `drive.file`: website chỉ thấy file do chính nó tạo, không đọc được file khác trong Drive.
+2. **Lịch**: tắt / mỗi 6 giờ / mỗi 12 giờ / hằng ngày / hằng tuần (chọn giờ Việt Nam), giữ lại N bản mới nhất (bản cũ vào
+   Thùng rác của Drive). Sao lưu tự động thất bại thì admin nhận thông báo.
+3. **Sao lưu lên Drive ngay** hoặc **Tải bản sao lưu về máy** (không cần Drive).
+
+Mỗi bản là 1 file `daugia-backup-YYYYMMDD-HHMM.tar.gz` gồm `source/` (toàn bộ mã nguồn, bỏ `node_modules`, `.git`;
+không kèm `.env` trừ khi bật tùy chọn), `database.sql` (toàn bộ cơ sở dữ liệu) và `KHOI-PHUC.txt` (hướng dẫn khôi phục).
+Khôi phục dữ liệu:
+
+```bash
+sudo docker compose exec -T db sh -c 'mariadb -uroot -p"$MARIADB_ROOT_PASSWORD" yahoo_auction' < database.sql
+```
+
+Lưu ý: giữ riêng file `.env` (nhất là `SECRET_KEY`) – thiếu nó thì cookie Yahoo, mật khẩu SMTP đã mã hóa không giải mã được.
+
 ## SEO và bảo mật
 
 - **SEO**: máy chủ chèn sẵn `<title>`, mô tả, `canonical`, Open Graph/Twitter và dữ liệu có cấu trúc (WebSite + tìm kiếm,

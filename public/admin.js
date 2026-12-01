@@ -95,7 +95,7 @@ function openForm(title, fields, submitLabel, onSubmit) {
 function show(tab, ...children) {
   if (currentTab() === tab) setChildren(main, ...children);
 }
-const TABS = { overview: renderOverview, bids: renderBids, finance: renderFinance, yahoo: renderYahoo, email: renderEmail, warehouses: renderWarehouses, rate: renderRate, users: renderUsers, settings: renderSettings };
+const TABS = { overview: renderOverview, bids: renderBids, finance: renderFinance, yahoo: renderYahoo, email: renderEmail, warehouses: renderWarehouses, rate: renderRate, users: renderUsers, settings: renderSettings, backup: renderBackup };
 function currentTab() {
   const t = location.hash.replace('#', '').split('?')[0];
   return TABS[t] ? t : 'overview';
@@ -103,7 +103,14 @@ function currentTab() {
 async function route() {
   const tab = currentTab();
   document.querySelectorAll('.admin-nav a').forEach((a) => a.classList.toggle('active', a.dataset.tab === tab));
-  document.querySelector('.admin-nav a.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); // điện thoại: đưa mục đang mở vào tầm nhìn
+  // Điện thoại: đưa mục đang mở vào giữa thanh menu (chờ bố cục/phông chữ ổn định).
+  const centerTab = () => {
+    const nav = document.querySelector('.admin-nav');
+    const a = nav?.querySelector('a.active');
+    if (nav && a && nav.scrollWidth > nav.clientWidth) nav.scrollLeft = a.offsetLeft - (nav.clientWidth - a.offsetWidth) / 2;
+  };
+  requestAnimationFrame(centerTab);
+  document.fonts?.ready.then(centerTab);
   setChildren(main, h('div', { class: 'skeleton loading-line', style: 'width:200px;height:24px' }));
   try {
     await TABS[tab]();
@@ -1277,6 +1284,133 @@ const PRESET_VALUES = {
   zoho: { host: 'smtp.zoho.com', port: 465, secure: true },
   outlook: { host: 'smtp.office365.com', port: 587, secure: false },
 };
+
+// ---- Sao lưu lên Google Drive ----------------------------------------------------------------
+const fmtBytes = (n) => (n === null || n === undefined ? '—' : n < 1024 * 1024 ? `${(n / 1024).toFixed(0)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
+const SCHEDULE_LABEL = { off: 'Tắt (chỉ sao lưu khi bấm)', every6h: 'Mỗi 6 giờ', every12h: 'Mỗi 12 giờ', daily: 'Hằng ngày', weekly: 'Hằng tuần' };
+const WEEKDAYS = ['Chủ nhật', 'Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7'];
+
+async function renderBackup() {
+  const cfg = await api('/api/admin/backup');
+  const flash = new URLSearchParams(location.search).get('gdrive');
+  if (flash) history.replaceState(null, '', '/admin#backup');
+  const flashMsg = {
+    ok: ['ok', '✅ Đã kết nối Google Drive.'],
+    denied: ['err', 'Bạn đã từ chối cấp quyền Google Drive.'],
+    state: ['err', 'Phiên kết nối hết hạn hoặc không hợp lệ, vui lòng bấm Kết nối lại.'],
+    norefresh: ['err', 'Google không trả mã làm mới. Vào https://myaccount.google.com/permissions gỡ quyền của ứng dụng rồi kết nối lại.'],
+    error: ['err', 'Không kết nối được Google Drive (kiểm tra Client ID/secret và Redirect URI).'],
+  }[flash];
+
+  // 1) Kết nối Google
+  const cid = h('input', { class: 'input', value: cfg.clientId, placeholder: '…apps.googleusercontent.com', style: 'width:100%' });
+  const csec = h('input', { class: 'input', type: 'password', placeholder: cfg.clientSecretSet ? '•••••••• (đã lưu – nhập để thay)' : 'Client secret', autocomplete: 'off', style: 'width:100%' });
+  const saveKeys = async () => {
+    await api('/api/admin/backup', { method: 'PUT', json: { clientId: cid.value, ...(csec.value ? { clientSecret: csec.value } : {}) } });
+  };
+  const connectPanel = h('section', { class: 'panel' }, h('h2', {}, '1. Kết nối Google Drive'),
+    cfg.connected
+      ? h('div', { class: 'gd-status ok' }, '✅ Đã kết nối', cfg.account ? [' với ', h('b', {}, cfg.account)] : '',
+          ' · bản sao lưu nằm trong thư mục ', h('b', {}, '"Đấu Giá Nhật – Sao lưu"'), ' trên Drive. ',
+          h('button', { class: 'btn btn-sm', type: 'button', onclick: async () => {
+            if (!confirm('Ngắt kết nối Google Drive? Sao lưu tự động sẽ dừng cho tới khi kết nối lại.')) return;
+            await api('/api/admin/backup/google/disconnect', { method: 'POST', json: {} });
+            toast('Đã ngắt kết nối.');
+            renderBackup();
+          } }, 'Ngắt kết nối'))
+      : h('div', { class: 'gd-status' }, '⚪ Chưa kết nối.'),
+    h('details', { class: 'gd-guide', open: !cfg.connected },
+      h('summary', {}, 'Hướng dẫn lấy Client ID / Client secret (làm một lần)'),
+      h('ol', {},
+        h('li', {}, 'Mở ', h('a', { href: 'https://console.cloud.google.com/apis/library/drive.googleapis.com', target: '_blank', rel: 'noopener' }, 'Google Cloud Console → Google Drive API'), ', tạo project (nếu chưa có) và bấm ', h('b', {}, 'Enable'), '.'),
+        h('li', {}, 'Vào ', h('a', { href: 'https://console.cloud.google.com/auth/branding', target: '_blank', rel: 'noopener' }, 'OAuth consent screen'), ': loại ', h('b', {}, 'External'), ', điền tên ứng dụng và email. Ở mục Audience bấm ', h('b', {}, 'Publish app'), ' (để kết nối không hết hạn sau 7 ngày).'),
+        h('li', {}, 'Vào ', h('a', { href: 'https://console.cloud.google.com/apis/credentials', target: '_blank', rel: 'noopener' }, 'Credentials'), ' → ', h('b', {}, 'Create credentials → OAuth client ID'), ' → loại ', h('b', {}, 'Web application'), '.'),
+        h('li', {}, 'Ở ', h('b', {}, 'Authorized redirect URIs'), ' thêm đúng địa chỉ: ', h('code', { class: 'gd-uri' }, cfg.redirectUri), ' ',
+          h('button', { class: 'btn btn-sm', type: 'button', onclick: () => navigator.clipboard?.writeText(cfg.redirectUri).then(() => toast('Đã sao chép.')) }, 'Sao chép')),
+        h('li', {}, 'Dán Client ID và Client secret vào bên dưới, bấm ', h('b', {}, 'Lưu & kết nối'), ', đăng nhập Google và đồng ý.')),
+      cfg.siteUrl ? null : h('p', { class: 'small warn-text' }, 'Lưu ý: nên điền "Địa chỉ website" ở mục Email (vd https://daugia.co2.vn) để Redirect URI dùng đúng tên miền HTTPS.')),
+    h('div', { class: 'grid2' },
+      h('label', { class: 'mini-field' }, h('span', {}, 'Client ID'), cid),
+      h('label', { class: 'mini-field' }, h('span', {}, 'Client secret'), csec)),
+    h('div', { class: 'row', style: 'gap:8px;margin-top:10px' },
+      h('button', { class: 'btn btn-primary', type: 'button', onclick: async () => {
+        try {
+          await saveKeys();
+          location.href = '/api/admin/backup/google/connect';
+        } catch (ex) {
+          toast(ex.message, true);
+        }
+      } }, cfg.connected ? 'Lưu & kết nối lại' : 'Lưu & kết nối Google Drive')));
+
+  // 2) Lịch
+  const sched = h('select', { class: 'input' }, Object.entries(SCHEDULE_LABEL).map(([v, l]) => h('option', { value: v, selected: cfg.schedule === v }, l)));
+  const time = h('input', { class: 'input', type: 'time', value: cfg.time, style: 'width:120px' });
+  const wd = h('select', { class: 'input' }, WEEKDAYS.map((l, i) => h('option', { value: String(i), selected: cfg.weekday === i }, l)));
+  const keep = h('input', { class: 'input', type: 'number', min: 1, max: 365, value: cfg.keep, style: 'width:90px' });
+  const env = h('input', { type: 'checkbox', checked: cfg.includeEnv });
+  const timeWrap = h('label', { class: 'mini-field' }, h('span', {}, 'Lúc (giờ Việt Nam)'), time);
+  const wdWrap = h('label', { class: 'mini-field' }, h('span', {}, 'Vào'), wd);
+  const syncVis = () => {
+    timeWrap.hidden = !['daily', 'weekly'].includes(sched.value);
+    wdWrap.hidden = sched.value !== 'weekly';
+  };
+  sched.addEventListener('change', syncVis);
+  syncVis();
+  const schedPanel = h('section', { class: 'panel' }, h('h2', {}, '2. Lịch sao lưu tự động'),
+    h('div', { class: 'row', style: 'gap:10px;flex-wrap:wrap;align-items:flex-end' },
+      h('label', { class: 'mini-field' }, h('span', {}, 'Tần suất'), sched), wdWrap, timeWrap,
+      h('label', { class: 'mini-field' }, h('span', {}, 'Giữ lại (bản mới nhất)'), keep)),
+    h('label', { class: 'check', style: 'margin-top:10px' }, env,
+      h('span', {}, 'Kèm file ', h('code', {}, '.env'), ' (chứa SECRET_KEY, mật khẩu DB) – cần để khôi phục cookie Yahoo/mật khẩu SMTP đã mã hóa. ', h('b', {}, 'Chỉ bật nếu Drive của bạn được bảo vệ tốt (bật xác minh 2 bước).'))),
+    h('p', { class: 'small muted' }, 'Bản cũ hơn số "giữ lại" được chuyển vào Thùng rác của Drive. ',
+      cfg.lastAt ? `Lần sao lưu gần nhất: ${fmtDate(cfg.lastAt)}.` : 'Chưa sao lưu lần nào.'),
+    h('button', { class: 'btn btn-primary', type: 'button', onclick: async () => {
+      try {
+        await api('/api/admin/backup', { method: 'PUT', json: { schedule: sched.value, time: time.value, weekday: Number(wd.value), keep: Number(keep.value), includeEnv: env.checked } });
+        toast('Đã lưu lịch sao lưu.');
+        renderBackup();
+      } catch (ex) {
+        toast(ex.message, true);
+      }
+    } }, 'Lưu lịch'));
+
+  // 3) Sao lưu ngay + lịch sử
+  const runBtn = h('button', { class: 'btn btn-bid', type: 'button', disabled: !cfg.connected || cfg.running, onclick: async () => {
+    runBtn.disabled = true;
+    runBtn.textContent = '⏳ Đang sao lưu…';
+    try {
+      const r = await api('/api/admin/backup/run', { method: 'POST', json: {} });
+      toast(`Đã sao lưu ${r.name} (${fmtBytes(r.size)}) lên Google Drive.`);
+    } catch (ex) {
+      toast(ex.message, true);
+    }
+    renderBackup();
+  } }, cfg.running ? '⏳ Đang sao lưu…' : '☁️ Sao lưu lên Drive ngay');
+  const status = { ok: ['Thành công', 'badge-won'], failed: ['Thất bại', 'badge-lost'], running: ['Đang chạy', ''] };
+  const runPanel = h('section', { class: 'panel' }, h('h2', {}, '3. Sao lưu & lịch sử'),
+    h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' }, runBtn,
+      h('a', { class: 'btn', href: '/api/admin/backup/download', download: '' }, '⬇️ Tải bản sao lưu về máy'),
+      cfg.connected ? null : h('span', { class: 'small muted' }, 'Kết nối Google Drive để sao lưu lên Drive.')),
+    h('p', { class: 'small muted' }, 'Mỗi bản là 1 file .tar.gz gồm: thư mục ', h('code', {}, 'source/'), cfg.fullSource ? ' (toàn bộ mã nguồn)' : ' (mã nguồn trong container – cập nhật bằng deploy/update.sh để có đủ deploy/, docker-compose.yml)',
+      ', ', h('code', {}, 'database.sql'), ' (toàn bộ cơ sở dữ liệu) và ', h('code', {}, 'KHOI-PHUC.txt'), ' (hướng dẫn khôi phục).'),
+    cfg.history.length
+      ? h('div', { class: 'table-wrap' }, h('table', { class: 'data' },
+          h('thead', {}, h('tr', {}, ['Thời gian', 'Kiểu', 'Trạng thái', 'File', 'Dung lượng', 'Ghi chú'].map((x) => h('th', {}, x)))),
+          h('tbody', {}, cfg.history.map((b) => h('tr', {},
+            h('td', { class: 'nowrap' }, fmtDate(b.startedAt)),
+            h('td', {}, b.trigger === 'schedule' ? 'Tự động' : 'Bấm tay'),
+            h('td', {}, h('span', { class: `badge ${status[b.status]?.[1] || ''}` }, status[b.status]?.[0] || b.status)),
+            h('td', { class: 'wrap' }, b.driveUrl ? h('a', { href: b.driveUrl, target: '_blank', rel: 'noopener' }, b.fileName) : b.fileName || '—'),
+            h('td', { class: 'nowrap' }, fmtBytes(b.sizeBytes)),
+            h('td', { class: 'wrap small' }, b.message || ''))))))
+      : h('p', { class: 'muted' }, 'Chưa có bản sao lưu nào.'));
+
+  show('backup',
+    h('h1', {}, 'Sao lưu (Google Drive)'),
+    flashMsg ? h('div', { class: flashMsg[0] === 'ok' ? 'notice ok-notice' : 'form-error' }, flashMsg[1]) : null,
+    cfg.secretKeyConfigured ? null : h('div', { class: 'notice' }, 'Máy chủ chưa có SECRET_KEY nên chưa lưu được Client secret. Chạy lại deploy/update.sh.'),
+    connectPanel, schedPanel, runPanel);
+}
 
 async function renderEmail() {
   const cfg = await api('/api/admin/email');

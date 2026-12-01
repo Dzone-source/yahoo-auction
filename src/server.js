@@ -23,6 +23,7 @@ import { bidsRouter, adminBidsRouter, changeBalance } from './bids.js';
 import { autoBidAdminRouter, startAutoBidWorker } from './autobid.js';
 import { topupsRouter, adminTopupsRouter } from './topups.js';
 import { notificationsRouter, startOutbidMonitor } from './notify.js';
+import { backupAdminRouter, startBackupScheduler } from './backup.js';
 import { securityHeaders, pageMeta, renderHead, baseUrl, robotsTxt, sitemapXml } from './seo.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -97,6 +98,7 @@ export function createApp() {
   app.use('/api/terms', termsRouter());
   app.get('/verify-email', verifyEmailHandler);
   app.use('/api/admin', adminTopupsRouter());
+  app.use('/api/admin', backupAdminRouter());
 
   app.get('/api/config', async (req, res, next) => {
     try {
@@ -368,6 +370,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     await ensureAdminFromEnv();
     if (process.env.AUTO_BID_WORKER !== '0') await startAutoBidWorker();
     if (process.env.OUTBID_MONITOR !== '0') startOutbidMonitor();
+    if (process.env.BACKUP_SCHEDULER !== '0') startBackupScheduler();
     if (process.env.TRACKING_CHECK !== '0') startTrackingPoller();
   } catch (err) {
     console.error(err.message);
