@@ -62,17 +62,19 @@ const ADMIN_TRANSITIONS = {
 };
 
 /** Ước tính: tiền hàng + ship nội địa Nhật (quy ra ₫) + phí đặt hộ (tính trên tiền hàng). */
-export function estimate(jpy, rate, feePercent, feeFixedVnd, shipJpy = 0) {
+export function estimate(jpy, rate, feePercent, feeFixedVnd, shipJpy = 0, payFeeJpy = 0) {
   const goodsVnd = Math.round(Number(jpy) * Number(rate));
   const shipVnd = Math.round(Number(shipJpy || 0) * Number(rate));
   const feeVnd = Math.round((goodsVnd * Number(feePercent)) / 100) + Number(feeFixedVnd);
-  return { goodsVnd, shipVnd, feeVnd, totalVnd: goodsVnd + shipVnd + feeVnd };
+  // Phí thanh toán: số Yên cố định mỗi đơn, quy đổi theo tỷ giá của đơn.
+  const payFeeVnd = Math.round(Number(payFeeJpy || 0) * Number(rate));
+  return { goodsVnd, shipVnd, feeVnd, payFeeJpy: Number(payFeeJpy || 0), payFeeVnd, totalVnd: goodsVnd + shipVnd + feeVnd + payFeeVnd };
 }
 
 /** Hóa đơn của đơn thắng: tiền hàng + phí đặt hộ + phụ phí − cọc (nếu còn giữ). */
 export function invoiceOf(r) {
   if (!r.final_price_jpy) return null;
-  const est = estimate(r.final_price_jpy, r.rate_vnd, r.fee_percent, r.fee_fixed_vnd, r.ship_fee_jpy);
+  const est = estimate(r.final_price_jpy, r.rate_vnd, r.fee_percent, r.fee_fixed_vnd, r.ship_fee_jpy, r.payment_fee_jpy);
   const extraFeeVnd = Number(r.extra_fee_vnd || 0);
   const totalVnd = est.totalVnd + extraFeeVnd;
   // Cọc chỉ được trừ tối đa bằng tổng hóa đơn; phần dư hoàn về ví khi thanh toán.
@@ -145,6 +147,7 @@ export function publicBid(r, live = null) {
     rateVnd: Number(r.rate_vnd),
     feePercent: Number(r.fee_percent),
     feeFixedVnd: Number(r.fee_fixed_vnd),
+    paymentFeeJpy: Number(r.payment_fee_jpy || 0),
     depositVnd: Number(r.deposit_vnd),
     depositStatus: r.deposit_status,
     status: r.status,
@@ -159,7 +162,7 @@ export function publicBid(r, live = null) {
     delivery: r.user_email ? deliveryOf(r) : maskDelivery(deliveryOf(r), r),
     intl: intlOf(r),
     journey: journeyOf(r),
-    estimate: estimate(jpy, r.rate_vnd, r.fee_percent, r.fee_fixed_vnd, r.ship_fee_jpy),
+    estimate: estimate(jpy, r.rate_vnd, r.fee_percent, r.fee_fixed_vnd, r.ship_fee_jpy, r.payment_fee_jpy),
     live,
     user: r.user_email ? { id: r.user_id, email: r.user_email, name: r.user_name, phone: r.user_phone || null } : undefined,
     // Thông tin tự đặt giá: chỉ trả cho quản trị viên (truy vấn admin có kèm user_email).
@@ -243,6 +246,7 @@ function bidSettings(s, tier) {
     minBalanceVnd: s.bidMinBalanceVnd,
     feePercent: tier.feePercent,
     feeFixedVnd: tier.feeFixedVnd,
+    paymentFeeJpy: s.paymentFeeJpy,
     tier,
     rateVnd: s.jpyToVnd,
     topupInstructions: s.topupInstructions,
@@ -334,12 +338,13 @@ export function bidsRouter() {
       if (wonDup) throw new HttpError(409, `Bạn đã thắng sản phẩm này (đơn #${wonDup.id}). Vui lòng xem ở mục Đơn đấu giá.`);
       const ins = await c.q(
         `INSERT INTO bid_requests (user_id, auction_id, title, title_vi, image_url, end_time, price_at_request_jpy, max_bid_jpy,
-           rate_vnd, fee_percent, fee_fixed_vnd, deposit_vnd, ship_fee_jpy, ship_status, status, customer_note, created_at, updated_at, updated_by)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, UTC_TIMESTAMP(), UTC_TIMESTAMP(), ?)`,
+           rate_vnd, fee_percent, fee_fixed_vnd, deposit_vnd, ship_fee_jpy, ship_status, status, customer_note, created_at, updated_at, updated_by, payment_fee_jpy)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, UTC_TIMESTAMP(), UTC_TIMESTAMP(), ?, ?)`,
         [
           req.user.id, auctionId, item.title.slice(0, 500), titleVi ? titleVi.slice(0, 500) : null,
           item.images[0]?.thumb?.slice(0, 1000) || null, toMysqlDate(item.endTime), item.price, maxBid,
           s.jpyToVnd, tier.feePercent, tier.feeFixedVnd, s.bidDepositVnd, ship?.feeJpy ?? null, ship?.status ?? 'unknown', note, req.user.id,
+          s.paymentFeeJpy,
         ],
       );
       await changeBalance(c, req.user.id, -s.bidDepositVnd, 'deposit_hold', {

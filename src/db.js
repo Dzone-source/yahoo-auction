@@ -10,6 +10,7 @@ const DEFAULT_SETTINGS = {
   require_login: '0',
   bids_enabled: '1',
   bid_deposit_vnd: '200000',
+  payment_fee_jpy: '330', // phí thanh toán mỗi đơn (¥), cộng vào hóa đơn
   bid_min_balance_vnd: '200000',
   bid_fee_percent: '0',
   bid_fee_fixed_vnd: '0',
@@ -301,6 +302,10 @@ async function migrate(p) {
       ADD COLUMN intl_note VARCHAR(255) NULL, ADD COLUMN intl_paid_at DATETIME NULL`);
   }
   // Phụ phí thu thêm khi giao hàng (vd: hàng cồng kềnh, đóng gói lại) + lý do; intl_fee_vnd là tổng phải trả.
+  // Phí thanh toán (¥) chốt theo từng đơn lúc đặt; đơn cũ để NULL = không tính.
+  if (!(await column('bid_requests', 'payment_fee_jpy'))) {
+    await p.query('ALTER TABLE bid_requests ADD COLUMN payment_fee_jpy INT NULL');
+  }
   // Phiên đăng nhập: có "ghi nhớ đăng nhập" (60 ngày) hay không.
   if (!(await column('sessions', 'remember'))) {
     await p.query('ALTER TABLE sessions ADD COLUMN remember TINYINT(1) NOT NULL DEFAULT 1');
@@ -482,6 +487,7 @@ export async function getSettings() {
     requireLogin: map.require_login === '1',
     bidsEnabled: map.bids_enabled !== '0',
     bidDepositVnd: Number(map.bid_deposit_vnd ?? DEFAULT_SETTINGS.bid_deposit_vnd),
+    paymentFeeJpy: Number(map.payment_fee_jpy ?? DEFAULT_SETTINGS.payment_fee_jpy) || 0,
     bidMinBalanceVnd: Number(map.bid_min_balance_vnd ?? DEFAULT_SETTINGS.bid_min_balance_vnd),
     bidFeePercent: Number(map.bid_fee_percent ?? 0),
     bidFeeFixedVnd: Number(map.bid_fee_fixed_vnd ?? 0),

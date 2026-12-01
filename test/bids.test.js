@@ -82,7 +82,8 @@ let custId;
 test('chuẩn bị: admin cài phí, khách đăng ký', async () => {
   admin = client();
   assert.equal((await admin.post('/api/auth/login', { email: 'admin@example.com', password: 'admin-pass-123' })).status, 200);
-  const r = await admin.put('/api/admin/settings', { jpyToVnd: 170, bidFeePercent: 5, bidFeeFixedVnd: 30000, topupInstructions: 'CK Vietcombank 0123' });
+  // Các phép tính tiền trong file này không gồm phí thanh toán (test riêng ở cuối file).
+  const r = await admin.put('/api/admin/settings', { jpyToVnd: 170, bidFeePercent: 5, bidFeeFixedVnd: 30000, paymentFeeJpy: 0, topupInstructions: 'CK Vietcombank 0123' });
   assert.equal(r.status, 200);
   assert.equal(r.data.settings.bidDepositVnd, 200000);
   assert.equal(r.data.settings.bidMinBalanceVnd, 200000);
@@ -119,7 +120,7 @@ test('admin nạp tiền, khách đặt giá: trừ cọc 200.000 ₫, ước t�
   assert.equal(bid.depositStatus, 'held');
   assert.equal(bid.depositVnd, 200000);
   // 20.000 ¥ × 170 = 3.400.000; phí 5% = 170.000 + 30.000 = 200.000
-  assert.deepEqual(bid.estimate, { goodsVnd: 3400000, shipVnd: 0, feeVnd: 200000, totalVnd: 3600000 });
+  assert.deepEqual(bid.estimate, { goodsVnd: 3400000, shipVnd: 0, feeVnd: 200000, payFeeJpy: 0, payFeeVnd: 0, totalVnd: 3600000 });
   assert.equal(bid.shipStatus, 'unknown'); // test không giả lập API ship của Yahoo
 
   // Đơn trùng sản phẩm -> 409 (sau khi nạp thêm cho đủ số dư)
@@ -269,4 +270,30 @@ test('khách hủy đơn đã thắng chưa thanh toán: phải xác nhận, m�
   const notes = (await admin.get('/api/notifications')).data.notifications;
   assert.ok(notes.some((n) => n.title.includes(`Khách hủy đơn đã thắng #${id}`)));
   assert.equal((await cust.post(`/api/bids/${id}/cancel`, { confirmForfeit: true })).status, 400, 'không hủy lần hai');
+});
+
+test('phí thanh toán 330 ¥/đơn: chốt theo đơn lúc đặt, cộng vào ước tính và hóa đơn', async () => {
+  assert.equal((await admin.put('/api/admin/settings', { paymentFeeJpy: -1 })).status, 400);
+  let r = await admin.put('/api/admin/settings', { paymentFeeJpy: 330 });
+  assert.equal(r.data.settings.paymentFeeJpy, 330);
+  await admin.post(`/api/admin/users/${custId}/wallet`, { amountVnd: 5000000 });
+  await dbQuery("UPDATE bid_requests SET status = 'cancelled' WHERE user_id = ? AND status IN ('pending','placed')", [custId]);
+  // Khung đặt giá nhận được mức phí thanh toán hiện tại
+  const box = (await cust.get('/api/bids?auctionId=u1253589055')).data;
+  assert.equal(box.settings.paymentFeeJpy, 330);
+  r = await cust.post('/api/bids', { auctionId: 'u1253589055', maxBidJpy: 20000 });
+  assert.equal(r.status, 201, JSON.stringify(r.data));
+  const id = r.data.bid.id;
+  assert.equal(r.data.bid.paymentFeeJpy, 330);
+  assert.equal(r.data.bid.estimate.payFeeVnd, 330 * 170);
+  // Admin đổi phí sau khi khách đặt -> đơn này vẫn giữ 330 ¥
+  await admin.put('/api/admin/settings', { paymentFeeJpy: 500 });
+  await admin.post(`/api/admin/bids/${id}/status`, { status: 'placed' });
+  r = await admin.post(`/api/admin/bids/${id}/status`, { status: 'won', finalPriceJpy: 11000, shipFeeJpy: 0 });
+  const inv = r.data.bid.invoice;
+  assert.equal(inv.goodsVnd, 1870000);
+  assert.equal(inv.payFeeJpy, 330);
+  assert.equal(inv.payFeeVnd, 56100);
+  assert.equal(inv.totalVnd, inv.goodsVnd + inv.shipVnd + inv.feeVnd + 56100);
+  await admin.put('/api/admin/settings', { paymentFeeJpy: 0 });
 });

@@ -158,7 +158,11 @@ test('getShipping: miễn phí / báo sau / trả khi nhận / lỗi', async () 
 
 test('estimate: tiền hàng + ship + phí (phí % chỉ tính trên tiền hàng)', () => {
   // 10.000 ¥ × 170 = 1.700.000; ship 910 ¥ = 154.700; phí 5% = 85.000 + 30.000
-  assert.deepEqual(estimate(10000, 170, 5, 30000, 910), { goodsVnd: 1700000, shipVnd: 154700, feeVnd: 115000, totalVnd: 1969700 });
+  assert.deepEqual(estimate(10000, 170, 5, 30000, 910), { goodsVnd: 1700000, shipVnd: 154700, feeVnd: 115000, payFeeJpy: 0, payFeeVnd: 0, totalVnd: 1969700 });
+  // Phí thanh toán 330 ¥/đơn: 330 × 170 = 56.100 ₫ cộng vào tổng
+  const e = estimate(10000, 170, 5, 30000, 910, 330);
+  assert.equal(e.payFeeVnd, 56100);
+  assert.equal(e.totalVnd, 1969700 + 56100);
   assert.equal(estimate(10000, 170, 5, 30000, null).shipVnd, 0);
 });
 

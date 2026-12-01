@@ -879,6 +879,7 @@ function bidSettingsPanel(settings) {
     try {
       await api('/api/admin/settings', { method: 'PUT', json: {
         bidDepositVnd: Number(form.deposit.value),
+        paymentFeeJpy: Number(form.payFee.value),
         bidMinBalanceVnd: Number(form.minBalance.value),
         topupInstructions: instr.value,
       } });
@@ -889,7 +890,8 @@ function bidSettingsPanel(settings) {
   } },
   h('div', { class: 'grid-2' },
     num('deposit', settings.bidDepositVnd, 'Tiền cọc giữ mỗi đơn (₫)', { step: 1000 }),
-    num('minBalance', settings.bidMinBalanceVnd, 'Số dư tối thiểu để được đặt giá (₫)', { step: 1000 })),
+    num('minBalance', settings.bidMinBalanceVnd, 'Số dư tối thiểu để được đặt giá (₫)', { step: 1000 }),
+    num('payFee', settings.paymentFeeJpy ?? 330, 'Phí thanh toán mỗi đơn (¥) – cộng vào hóa đơn, áp dụng cho đơn mới', { step: 1 })),
   h('label', { class: 'field' }, h('span', {}, 'Hướng dẫn nạp tiền (hiện cho khách trong trang Tài khoản)'), instr),
   h('button', { class: 'btn btn-primary', type: 'submit' }, 'Lưu cài đặt đặt giá hộ'));
   return h('section', { class: 'panel' }, h('h2', {}, 'Đặt giá hộ & tiền cọc'),
@@ -1063,7 +1065,7 @@ async function renderBids() {
           h('div', {}, h('span', {}, `Ship nội địa (${{ free: 'miễn phí', fixed: 'có giá', later: 'báo sau', arrival: 'trả khi nhận', unknown: 'chưa rõ' }[b.shipStatus] || 'chưa rõ'})`),
             h('b', {}, b.shipFeeJpy !== null ? yen(b.shipFeeJpy) : '—')),
           h('div', {}, h('span', {}, `${b.finalPriceJpy ? 'Khách cần trả' : 'Tổng tối đa'} ${b.shipFeeJpy !== null ? '(gồm ship)' : '(chưa ship)'}`), h('b', {}, fmtVnd(b.estimate.totalVnd)),
-            h('div', { class: 'small muted' }, `hàng ${fmtVnd(b.estimate.goodsVnd)} + phí ${fmtVnd(b.estimate.feeVnd)}`)),
+            h('div', { class: 'small muted' }, `hàng ${fmtVnd(b.estimate.goodsVnd)} + phí ${fmtVnd(b.estimate.feeVnd)}${b.estimate.payFeeVnd ? ` + phí TT ${fmtVnd(b.estimate.payFeeVnd)}` : ''}`)),
           h('div', {}, h('span', {}, 'Tiền cọc'), h('b', {}, fmtVnd(b.depositVnd)), h('div', { class: 'small muted' }, DEPOSIT_STATUS[b.depositStatus])),
           b.invoice
             ? h('div', {}, h('span', {}, b.invoice.paid ? 'Đã thu' : 'Còn phải thu'), h('b', { class: 'price' }, fmtVnd(b.invoice.dueVnd)),

@@ -108,6 +108,7 @@ let custId;
 test('chuẩn bị', async () => {
   admin = client();
   await admin.post('/api/auth/login', { email: 'admin@example.com', password: 'admin-pass-123' });
+  await admin.put('/api/admin/settings', { paymentFeeJpy: 0 }); // hóa đơn trong file này không gồm phí thanh toán
   cust = client();
   const r = await cust.post('/api/auth/register', { name: 'Khách', email: 'k@example.com', password: 'secret123', phone: '0912345678', acceptTerms: true });
   custId = r.data.user.id;

@@ -184,6 +184,11 @@ export function adminRouter() {
       await setSetting(key, n, req.user.id);
     };
     await vndSetting('bidDepositVnd', 'bid_deposit_vnd', 'Tiền cọc mỗi đơn');
+    if (body.paymentFeeJpy !== undefined) {
+      const n = Number(body.paymentFeeJpy);
+      if (!Number.isInteger(n) || n < 0 || n > 100000) throw new HttpError(400, 'Phí thanh toán phải là số nguyên ¥ từ 0 đến 100.000.');
+      await setSetting('payment_fee_jpy', n, req.user.id);
+    }
     await vndSetting('bidMinBalanceVnd', 'bid_min_balance_vnd', 'Số dư tối thiểu');
     await vndSetting('bidFeeFixedVnd', 'bid_fee_fixed_vnd', 'Phí cố định');
     if (body.bidFeePercent !== undefined) {

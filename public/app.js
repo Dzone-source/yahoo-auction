@@ -1142,7 +1142,10 @@ function estimateLocal(jpy, st, shipJpy = 0) {
   const goodsVnd = Math.round(jpy * st.rateVnd);
   const shipVnd = Math.round((shipJpy || 0) * st.rateVnd);
   const feeVnd = Math.round((goodsVnd * st.feePercent) / 100) + st.feeFixedVnd;
-  return { goodsVnd, shipVnd, feeVnd, totalVnd: goodsVnd + shipVnd + feeVnd };
+  // Phí thanh toán: số Yên cố định mỗi đơn (giống cách máy chủ tính hóa đơn).
+  const payFeeJpy = Number(st.paymentFeeJpy || 0);
+  const payFeeVnd = Math.round(payFeeJpy * st.rateVnd);
+  return { goodsVnd, shipVnd, feeVnd, payFeeJpy, payFeeVnd, totalVnd: goodsVnd + shipVnd + feeVnd + payFeeVnd };
 }
 
 // Mô tả phí ship nội địa Nhật tới tỉnh nhận (mặc định Osaka).
@@ -1247,6 +1250,7 @@ function bidEstimate(st, ship) {
       estRow(`Tiền hàng (${yen(v)} × ${Number(st.rateVnd).toLocaleString('vi-VN')})`, fmtVnd(e.goodsVnd)),
       estRow(`Phí ship nội địa (${shipText(ship)})`, shipKnown(ship) ? fmtVnd(e.shipVnd) : 'chưa tính'),
       estRow(`Phí đặt hộ${st.tier ? ` – hạng ${st.tier.label}` : ''} (${feeText(st)})`, fmtVnd(e.feeVnd)),
+      e.payFeeJpy ? estRow(`Phí thanh toán (${yen(e.payFeeJpy)})`, fmtVnd(e.payFeeVnd)) : null,
       estRow(shipKnown(ship) ? 'Giá dự kiến' : 'Giá dự kiến (chưa gồm ship nội địa)', fmtVnd(e.totalVnd), true));
   };
   return { el, update };
@@ -1318,7 +1322,7 @@ async function renderBidBox(box, item, opts = {}) {
   if (open) {
     const raiseMin = Math.max(minRaise(open.maxBidJpy), minBid);
     // Ước tính theo tỷ giá và phí đã chốt khi tạo đơn.
-    const raiseEst = bidEstimate({ rateVnd: open.rateVnd, feePercent: open.feePercent, feeFixedVnd: open.feeFixedVnd, tier: st.tier }, item.shipping);
+    const raiseEst = bidEstimate({ rateVnd: open.rateVnd, feePercent: open.feePercent, feeFixedVnd: open.feeFixedVnd, paymentFeeJpy: open.paymentFeeJpy, tier: st.tier }, item.shipping);
     const raise = bidStepper(raiseMin, { placeholder: `Từ ${yen(raiseMin)}`, label: 'Giá tối đa mới (¥)',
       onChange: () => raiseEst.update(Number(raiseIn.value) >= raiseMin ? Number(raiseIn.value) : raiseMin) });
     const raiseIn = raise.input;
@@ -1851,6 +1855,7 @@ async function renderOrders() {
       row(`Tiền hàng (${yen(b.finalPriceJpy)} × ${b.rateVnd.toLocaleString('vi-VN')})`, fmtVnd(inv.goodsVnd)),
       row(`Ship nội địa Nhật${inv.shipFeeJpy !== null && inv.shipFeeJpy !== undefined ? ` (${yen(inv.shipFeeJpy)})` : ''}`, inv.shipPending ? 'chưa có' : fmtVnd(inv.shipVnd)),
       row('Phí đặt hộ', fmtVnd(inv.feeVnd)),
+      inv.payFeeJpy ? row(`Phí thanh toán (${yen(inv.payFeeJpy)})`, fmtVnd(inv.payFeeVnd)) : null,
       inv.extraFeeVnd ? row('Phụ phí (ship nội địa…)', fmtVnd(inv.extraFeeVnd)) : null,
       row('Tổng', fmtVnd(inv.totalVnd), 'strong'),
       inv.depositAppliedVnd ? row('Trừ tiền cọc', `−${fmtVnd(inv.depositAppliedVnd)}`) : null,
