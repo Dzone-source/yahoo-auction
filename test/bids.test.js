@@ -248,3 +248,25 @@ test('đặt giá đồng thời không làm số dư âm', async () => {
   const w = await cust.get('/api/bids/wallet');
   assert.equal(w.data.balanceVnd, 0);
 });
+
+test('khách hủy đơn đã thắng chưa thanh toán: phải xác nhận, mất cọc, admin được báo', async () => {
+  const id = (await dbQuery(
+    `INSERT INTO bid_requests (user_id, auction_id, title, max_bid_jpy, rate_vnd, deposit_vnd, deposit_status, status, created_at, updated_at)
+     VALUES (?, 'x5555555555', 'テスト', 30000, 170, 200000, 'held', 'placed', UTC_TIMESTAMP(), UTC_TIMESTAMP())`, [custId])).insertId;
+  let r;
+  assert.equal((await cust.post(`/api/bids/${id}/cancel`)).status, 400, 'đã đặt trên Yahoo thì không rút được');
+  await admin.post(`/api/admin/bids/${id}/status`, { status: 'won', finalPriceJpy: 29000 });
+  const before = (await cust.get('/api/bids/wallet')).data.balanceVnd;
+  r = await cust.post(`/api/bids/${id}/cancel`);
+  assert.equal(r.status, 400);
+  assert.equal(r.data.code, 'confirm_forfeit');
+  r = await cust.post(`/api/bids/${id}/cancel`, { confirmForfeit: true });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.equal(r.data.kind, 'forfeited');
+  assert.equal(r.data.bid.status, 'forfeited');
+  assert.equal(r.data.bid.depositStatus, 'forfeited');
+  assert.equal(r.data.balanceVnd, before, 'không hoàn cọc, không trừ thêm');
+  const notes = (await admin.get('/api/notifications')).data.notifications;
+  assert.ok(notes.some((n) => n.title.includes(`Khách hủy đơn đã thắng #${id}`)));
+  assert.equal((await cust.post(`/api/bids/${id}/cancel`, { confirmForfeit: true })).status, 400, 'không hủy lần hai');
+});

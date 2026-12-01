@@ -1211,6 +1211,30 @@ async function payIntl(bidId, fee) {
     return false;
   }
 }
+// Nút hủy đơn: đơn chờ đặt giá -> hoàn cọc; đơn đã thắng chưa thanh toán -> bỏ đơn, mất cọc (hỏi xác nhận kỹ).
+// Đơn đã đặt giá trên Yahoo không rút lại được nên không có nút.
+function cancelOrderButton(b) {
+  if (!['pending', 'won'].includes(b.status)) return null;
+  const won = b.status === 'won';
+  return h('button', { class: 'btn btn-sm btn-cancel', type: 'button', onclick: async () => {
+    const ref = b.code || `#${b.id}`;
+    const msg = won
+      ? `Hủy đơn ${ref} đã thắng?\n\nBạn sẽ KHÔNG nhận hàng và MẤT tiền cọc ${fmtVnd(b.depositVnd)} (không hoàn lại).\nThao tác này không thể hoàn tác.`
+      : `Hủy đơn ${ref}? Chúng tôi sẽ không đặt giá cho sản phẩm này và tiền cọc ${fmtVnd(b.depositVnd)} được hoàn về ví.`;
+    if (!confirm(msg)) return;
+    const typed = won ? (prompt('Gõ HUY để xác nhận bỏ đơn và mất tiền cọc:') || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toUpperCase() : '';
+    if (won && typed !== 'HUY') return toast('Đã giữ lại đơn.');
+    try {
+      const r = await api(`/api/bids/${b.id}/cancel`, { method: 'POST', json: won ? { confirmForfeit: true } : {} });
+      setBalance(r.balanceVnd);
+      toast(won ? 'Đã hủy đơn. Tiền cọc không được hoàn lại.' : 'Đã hủy đơn và hoàn cọc về ví.');
+      renderOrders();
+    } catch (ex) {
+      toast(ex.message, true);
+    }
+  } }, won ? '✕ Hủy đơn (mất cọc)' : '✕ Hủy đơn');
+}
+
 function intlBox(b, onPaid = () => renderOrders()) {
   const t = b.intl;
   if (t.paid) {
@@ -1558,17 +1582,7 @@ async function renderOrders() {
               toast(ex.message, true);
             }
           } }, 'Nâng giá') : null,
-          b.status === 'pending' ? h('button', { class: 'btn btn-sm', type: 'button', onclick: async () => {
-            if (!confirm(`Hủy đơn #${b.id}? Tiền cọc sẽ được hoàn về tài khoản.`)) return;
-            try {
-              const r = await api(`/api/bids/${b.id}/cancel`, { method: 'POST', json: {} });
-              setBalance(r.balanceVnd);
-              toast('Đã hủy đơn và hoàn cọc.');
-              renderOrders();
-            } catch (ex) {
-              toast(ex.message, true);
-            }
-          } }, 'Hủy đơn') : null,
+          cancelOrderButton(b),
 
           b.status === 'completed' && !b.finishedAt
             ? (!b.delivery || b.delivery.editable

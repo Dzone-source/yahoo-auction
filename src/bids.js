@@ -18,7 +18,7 @@ import express from 'express';
 import { query, one, withTransaction, getSettings } from './db.js';
 import { HttpError, requireUser, requireAdmin, publicUser } from './auth.js';
 import { addItem as addCartItem, cartCount } from './cart.js';
-import { createNotification } from './notify.js';
+import { createNotification, notifyAdmins } from './notify.js';
 
 const fmtJpy = (n) => `${Number(n || 0).toLocaleString('ja-JP')} ¥`;
 const fmtVnd = (n) => `${Number(n || 0).toLocaleString('vi-VN')} ₫`;
@@ -408,18 +408,33 @@ export function bidsRouter() {
     const result = await withTransaction(async (c) => {
       const bid = await c.one('SELECT * FROM bid_requests WHERE id = ? AND user_id = ? FOR UPDATE', [id, req.user.id]);
       if (!bid) throw new HttpError(404, 'Không tìm thấy đơn.');
+      // Đơn đã thắng mà chưa thanh toán: khách tự hủy = bỏ đơn, mất tiền cọc (theo điều khoản).
+      if (bid.status === 'won') {
+        if (req.body?.confirmForfeit !== true) throw new HttpError(400, 'Hủy đơn đã thắng sẽ mất tiền cọc. Vui lòng xác nhận.', 'confirm_forfeit');
+        await c.q(`UPDATE bid_requests SET status = 'forfeited', deposit_status = IF(deposit_status = 'held', 'forfeited', deposit_status),
+          admin_note = COALESCE(admin_note, 'Khách tự hủy đơn đã thắng'), updated_at = UTC_TIMESTAMP(), updated_by = ? WHERE id = ?`, [req.user.id, id]);
+        return { bid: await c.one('SELECT * FROM bid_requests WHERE id = ?', [id]), kind: 'forfeited', prev: bid };
+      }
       if (bid.status !== 'pending') {
-        throw new HttpError(400, 'Chỉ hủy được đơn đang chờ duyệt. Đơn đã đặt giá trên Yahoo thì không rút lại được.');
+        throw new HttpError(400, bid.status === 'placed'
+          ? 'Đơn đã được đặt giá trên Yahoo nên không rút lại được. Nếu thắng mà không thanh toán thì sẽ mất tiền cọc.'
+          : 'Đơn này không hủy được.');
       }
       if (['queued', 'running'].includes(bid.auto_status)) {
         throw new HttpError(400, 'Đơn đang được hệ thống đặt giá trên Yahoo, không hủy được lúc này.');
       }
       await c.q("UPDATE bid_requests SET status = 'cancelled', updated_at = UTC_TIMESTAMP(), updated_by = ? WHERE id = ?", [req.user.id, id]);
       await refundDeposit(c, bid, req.user.id, 'khách hủy');
-      return c.one('SELECT * FROM bid_requests WHERE id = ?', [id]);
+      return { bid: await c.one('SELECT * FROM bid_requests WHERE id = ?', [id]), kind: 'cancelled', prev: bid };
     });
+    const name = (result.prev.title_vi || result.prev.title || '').slice(0, 80);
+    await notifyAdmins({
+      type: 'admin_cancel', bidId: id, link: '/admin#bids',
+      title: result.kind === 'forfeited' ? `⚠️ Khách hủy đơn đã thắng #${id}` : `Khách hủy đơn #${id}`,
+      message: `${req.user.name} (${req.user.email}) đã hủy "${name}".${result.kind === 'forfeited' ? ' Đơn đã thắng chưa thanh toán: giữ tiền cọc, không cần mua hàng.' : ' Đơn chưa đặt giá, cọc đã hoàn.'}`,
+    }).catch(() => {});
     const u = await one('SELECT balance_vnd FROM users WHERE id = ?', [req.user.id]);
-    res.json({ bid: publicBid(result), balanceVnd: Number(u.balance_vnd) });
+    res.json({ bid: publicBid(result.bid), kind: result.kind, balanceVnd: Number(u.balance_vnd) });
   }));
 
   return r;
