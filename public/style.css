@@ -1018,9 +1018,8 @@ textarea.dl-input { resize: vertical; }
 }
 .seg button[aria-pressed=true] .seg-n { background: rgba(255, 255, 255, .25); color: #fff; box-shadow: none; }
 @media (max-width: 640px) {
-  .seg { gap: 6px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-bottom: 4px; max-width: 100%; }
-  .seg::-webkit-scrollbar { display: none; }
-  .seg button { flex-shrink: 0; min-height: 36px; font-size: 13px; }
+  .seg { gap: 6px; flex-wrap: wrap; max-width: 100%; }
+  .seg button { min-height: 34px; font-size: 13px; padding-left: 11px; padding-right: 11px; }
 }
 
 /* ---- Thẻ nhắc bật thông báo ---- */
@@ -1302,3 +1301,14 @@ textarea.dl-input { resize: vertical; }
 .footer-grid p { margin: 6px 0 0; line-height: 1.6; }
 .footer-copy { padding-bottom: 22px; font-size: 12px; }
 @media (max-width: 760px) { .footer-grid { grid-template-columns: 1fr 1fr; } .footer-grid > div:first-child { grid-column: 1 / -1; } .site-footer { padding-bottom: 76px; } }
+
+/* ---- Vừa khít màn hình điện thoại (freesize) ---- */
+html, body { max-width: 100%; overflow-x: clip; }
+img, video, svg, canvas { max-width: 100%; }
+main, .wrap, .card, .order, .orders, .panel { min-width: 0; }
+@media (max-width: 760px) {
+  /* iOS tự phóng to khi chạm vào ô nhập chữ < 16px và không thu lại -> trang bị lệch sau khi đăng nhập */
+  input:not([type=checkbox]):not([type=radio]):not([type=range]), select, textarea { font-size: 16px !important; }
+  pre, code { white-space: pre-wrap; word-break: break-word; }
+  table { max-width: 100%; }
+}
