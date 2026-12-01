@@ -1206,3 +1206,17 @@ textarea.dl-input { resize: vertical; }
 .won-box { display: grid; gap: 8px; padding: 12px; border-radius: 10px; border: 1px solid color-mix(in srgb, var(--ok) 45%, transparent); background: color-mix(in srgb, var(--ok) 10%, var(--surface)); }
 .won-title { font-weight: 800; color: var(--ok); }
 .order-note.finished-note { border-left: 3px solid var(--ok); background: color-mix(in srgb, var(--ok) 10%, var(--surface)); font-weight: 600; }
+
+/* Thanh danh mục: máy tính xuống dòng để thấy hết mục (không bị cắt chữ);
+   điện thoại cuộn ngang, có lớp mờ ở mép phải báo còn mục phía sau. */
+@media (min-width: 761px) {
+  .catnav-inner { flex-wrap: wrap; overflow: visible; row-gap: 0; }
+  .catnav a { padding: 8px 10px; }
+}
+@media (max-width: 760px) {
+  .catnav { position: relative; }
+  .catnav::after {
+    content: ''; position: absolute; top: 0; right: 0; bottom: 0; width: 28px; pointer-events: none;
+    background: linear-gradient(to right, transparent, var(--catnav-bg));
+  }
+}

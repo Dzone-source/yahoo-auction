@@ -103,6 +103,7 @@ function currentTab() {
 async function route() {
   const tab = currentTab();
   document.querySelectorAll('.admin-nav a').forEach((a) => a.classList.toggle('active', a.dataset.tab === tab));
+  document.querySelector('.admin-nav a.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); // điện thoại: đưa mục đang mở vào tầm nhìn
   setChildren(main, h('div', { class: 'skeleton loading-line', style: 'width:200px;height:24px' }));
   try {
     await TABS[tab]();
@@ -1542,7 +1543,7 @@ function renderHeader() {
   setChildren(document.getElementById('admin-user'),
     h('div', { class: 'bell-wrap' }, bellBtn, notePanel),
     h('a', { class: 'btn btn-ghost btn-sm', href: '/' }, '← Website'),
-    h('a', { class: 'btn btn-ghost btn-sm user-name', href: '/account', title: me.email }, '👤 ', me.name),
+    h('a', { class: 'btn btn-ghost btn-sm user-name', href: '/account', title: `${me.name} – ${me.email}` }, '👤', h('span', { class: 'un-text' }, ` ${me.name}`)),
     h('button', { class: 'btn btn-ghost btn-sm', type: 'button', onclick: async () => {
       await api('/api/auth/logout', { method: 'POST', json: {} }).catch(() => {});
       location.href = '/';
