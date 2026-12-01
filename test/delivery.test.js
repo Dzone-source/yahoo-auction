@@ -226,3 +226,29 @@ test('thống kê biểu đồ: tổng phí đặt hộ đã thu tính theo đơ
   assert.ok(after.status.completed >= 2 || after.status.finished >= 0);
   assert.equal((await cust.get('/api/admin/stats/charts')).status, 403, 'khách không xem được');
 });
+
+test('quy trình đấu giá: trang công khai, popup nhắc mỗi N giờ (admin chỉnh), đánh dấu đã xem', async () => {
+  const pub = (await client().get('/api/process')).data;
+  assert.match(pub.html, /Quy trình đấu giá/);
+  assert.equal(pub.popupEnabled, true);
+  assert.equal(pub.hours, 12);
+  let cfg = (await cust.get('/api/config')).data;
+  assert.deepEqual(cfg.process, { popupEnabled: true, hours: 12 });
+  const seen = await cust.post('/api/process/seen');
+  assert.equal(seen.status, 200);
+  assert.ok((await cust.get('/api/config')).data.user.processSeenAt, 'đã ghi lúc xem');
+  assert.equal((await client().post('/api/process/seen')).status, 401);
+  // Admin đổi nội dung, số giờ; HTML nguy hiểm bị loại bỏ; hiện lại cho mọi người
+  assert.equal((await admin.put('/api/admin/process', { hours: 0 })).status, 400);
+  const r = await admin.put('/api/admin/process', { html: '<h2>Các bước</h2><p>Bước 1: nạp tiền cọc rồi đặt giá</p><script>alert(1)</script>', hours: 24, resetSeen: true });
+  assert.equal(r.status, 200);
+  assert.equal(r.data.hours, 24);
+  const after = (await client().get('/api/process')).data;
+  assert.match(after.html, /Bước 1/);
+  assert.doesNotMatch(after.html, /script/);
+  assert.equal((await cust.get('/api/config')).data.user.processSeenAt, null, 'được hiện lại');
+  assert.equal((await cust.put('/api/admin/process', { hours: 5 })).status, 403);
+  await admin.put('/api/admin/process', { html: r.data.defaultHtml, hours: 12 });
+  cfg = (await client().get('/process'));
+  assert.equal(cfg.status, 200);
+});

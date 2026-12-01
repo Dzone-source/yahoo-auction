@@ -35,6 +35,8 @@ const DEFAULT_SETTINGS = {
   site_url: '',
   email_verify_required: '0',
   order_email_enabled: '1',
+  process_popup_enabled: '1',
+  process_popup_hours: '12',
   verify_subject: 'Kích hoạt tài khoản {{site}}',
   verify_body: `<p>Xin chào <b>{{name}}</b>,</p>
 <p>Cảm ơn bạn đã đăng ký tài khoản tại <b>{{site}}</b>. Bấm nút bên dưới để kích hoạt tài khoản:</p>
@@ -303,6 +305,10 @@ async function migrate(p) {
   if (!(await column('sessions', 'remember'))) {
     await p.query('ALTER TABLE sessions ADD COLUMN remember TINYINT(1) NOT NULL DEFAULT 1');
   }
+  // Lần cuối khách xem popup "Quy trình đấu giá" (nhắc lại sau N giờ).
+  if (!(await column('users', 'process_seen_at'))) {
+    await p.query('ALTER TABLE users ADD COLUMN process_seen_at DATETIME NULL');
+  }
   // Khách chọn nhận email thông báo tình trạng đơn hàng (mặc định có).
   if (!(await column('users', 'email_notify'))) {
     await p.query('ALTER TABLE users ADD COLUMN email_notify TINYINT(1) NOT NULL DEFAULT 1');
@@ -505,6 +511,9 @@ export async function getSettings() {
     siteUrl: map.site_url || '',
     emailVerifyRequired: map.email_verify_required === '1',
     orderEmailEnabled: (map.order_email_enabled ?? DEFAULT_SETTINGS.order_email_enabled) === '1',
+    processHtml: map.process_html || '',
+    processPopupEnabled: (map.process_popup_enabled ?? DEFAULT_SETTINGS.process_popup_enabled) === '1',
+    processPopupHours: Number(map.process_popup_hours ?? DEFAULT_SETTINGS.process_popup_hours) || 12,
     verifyTemplate: { subject: map.verify_subject ?? DEFAULT_SETTINGS.verify_subject, body: map.verify_body ?? DEFAULT_SETTINGS.verify_body },
     autoBidEnabled: map.auto_bid_enabled === '1',
     autoBidDryRun: map.auto_bid_dry_run !== '0',

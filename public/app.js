@@ -231,6 +231,7 @@ function route() {
   if (pathname === '/terms') return renderTerms();
   if (pathname === '/cart') return renderCart();
   if (pathname === '/shipping') return renderShipping();
+  if (pathname === '/process') return renderProcess();
   if (pathname === '/orders') return renderOrders();
   if (serverConfig.requireLogin && !currentUser) {
     return navigate(`/login?next=${encodeURIComponent(pathname + search)}`, { replace: true });
@@ -257,6 +258,7 @@ function renderCatnav(activeId) {
     h('a', { href: '/', 'data-link': true, class: location.pathname === '/' ? 'active' : null }, 'Trang chủ'),
     CATEGORIES.map(([id, name]) =>
       h('a', { href: `/search?category=${id}`, 'data-link': true, class: String(activeId) === String(id) ? 'active' : null }, name)),
+    h('a', { href: '/process', 'data-link': true, class: `catnav-ship${location.pathname === '/process' ? ' active' : ''}` }, '📋 Quy trình đấu giá'),
     h('a', { href: '/shipping', 'data-link': true, class: `catnav-ship${location.pathname === '/shipping' ? ' active' : ''}` }, '🚚 Bảng giá ship Nhật–Việt'));
 }
 
@@ -282,7 +284,7 @@ function miniCard(it) {
 }
 
 function renderHome() {
-  document.title = 'Đấu giá Yahoo Nhật Bản bằng tiếng Việt – Đấu Giá Nhật co2.vn';
+  document.title = 'Omise – Đấu giá Yahoo Nhật Bản bằng tiếng Việt';
   if (new URLSearchParams(location.search).get('verified') === '1') {
     history.replaceState(null, '', '/');
     setTimeout(() => toast('Email đã được xác minh. Tài khoản của bạn đã được kích hoạt!'), 300);
@@ -321,7 +323,7 @@ async function renderSearch(params) {
   catSelect.value = CATEGORIES.some(([id]) => String(id) === category) ? category : '';
   if (params.get('qvi') === '1' && qviInput) qviInput.checked = true;
   renderCatnav(category);
-  document.title = `${q || 'Danh mục'} – Đấu giá Yahoo Nhật Bản | Đấu Giá Nhật`;
+  document.title = `${q || 'Danh mục'} – Đấu giá Yahoo Nhật | Omise`;
 
   setChildren(app, h('div', { class: 'results' },
     h('div', { class: 'skeleton hide-sm', style: 'height:420px' }),
@@ -590,7 +592,7 @@ async function renderItem(id) {
 
   rememberItem(item);
   const vi = item.vi || {};
-  document.title = `${vi.title || item.title} – Đấu giá Yahoo Nhật | Đấu Giá Nhật`;
+  document.title = `${vi.title || item.title} – Đấu giá Nhật | Omise`;
   const topCat = item.categoryPath[0]?.id;
   renderCatnav(CATEGORIES.some(([cid]) => String(cid) === String(topCat)) ? topCat : null);
   const allImages = [...item.images.map((x) => x.url), ...item.descriptionImages.filter((u) => !item.images.some((x) => x.url === u))];
@@ -1016,7 +1018,7 @@ async function renderBidBox(box, item, opts = {}) {
   }
   if (bidsOff) {
     setChildren(box,
-      h('div', { class: 'bid-head' }, h('strong', {}, 'Đặt giá qua Đấu Giá Nhật')),
+      h('div', { class: 'bid-head' }, h('strong', {}, 'Đặt giá qua Omise')),
       h('div', { class: 'notice' }, 'Website đang tạm ngừng nhận đặt giá hộ. Vui lòng quay lại sau.',
         currentUser.role === 'admin'
           ? [h('br'), h('b', {}, 'Quản trị viên: '), 'bật lại ở ', h('a', { href: '/admin#settings' }, 'Quản trị → Cài đặt → “Nhận đặt giá hộ”'), '.']
@@ -1024,7 +1026,7 @@ async function renderBidBox(box, item, opts = {}) {
     return;
   }
   const tooLate = closed || new Date(item.endTime).getTime() - Date.now() < 5 * 60 * 1000;
-  const head = h('div', { class: 'bid-head' }, h('strong', {}, 'Đặt giá qua Đấu Giá Nhật'));
+  const head = h('div', { class: 'bid-head' }, h('strong', {}, 'Đặt giá qua Omise'));
   const need = Math.max(serverConfig.bidMinBalanceVnd, serverConfig.bidDepositVnd);
   const lateNotice = h('div', { class: 'notice' }, closed ? 'Phiên đấu giá đã kết thúc.' : 'Phiên còn dưới 5 phút, không kịp đặt giá hộ.');
 
@@ -1261,7 +1263,7 @@ function intlBox(b, onPaid = () => renderOrders()) {
 
 // Trang "Bảng giá vận chuyển Nhật–Việt" + máy tính ước tính theo cân.
 async function renderShipping() {
-  document.title = 'Bảng giá vận chuyển hàng Nhật về Việt Nam – Đấu Giá Nhật';
+  document.title = 'Bảng giá ship hàng Nhật về Việt Nam | Omise';
   renderCatnav(null);
   setChildren(app, h('div', { class: 'terms-page' }, h('div', { class: 'skeleton', style: 'height:300px' })));
   let d;
@@ -1298,7 +1300,7 @@ async function slipDialog(bidId) {
   const qr = h('div', { class: 'slip-qr', html: s.qrSvg }); // SVG do máy chủ tạo từ mã đơn
   const row = (k, v) => (v ? h('div', { class: 'slip-row' }, h('span', {}, k), h('b', {}, v)) : null);
   const slip = h('div', { class: 'slip slip-print' },
-    h('div', { class: 'slip-head' }, h('img', { src: '/logo.png', alt: 'Đấu giá co2.vn', class: 'slip-logo' }), h('div', {}, h('b', {}, 'PHIẾU NHẬN HÀNG'), h('div', { class: 'small muted' }, 'Xuất trình tại kho để đối chiếu'))),
+    h('div', { class: 'slip-head' }, h('img', { src: '/logo.png', alt: 'Omise', class: 'slip-logo' }), h('div', {}, h('b', {}, 'PHIẾU NHẬN HÀNG'), h('div', { class: 'small muted' }, 'Xuất trình tại kho để đối chiếu'))),
     h('div', { class: 'slip-main' },
       qr,
       h('div', { class: 'slip-codes' },
@@ -1500,7 +1502,7 @@ async function drawJourney(list) {
 // Trang "Đơn đấu giá của tôi".
 let ordersFilter = 'all';
 async function renderOrders() {
-  document.title = 'Đơn đấu giá – Đấu Giá Nhật';
+  document.title = 'Đơn đấu giá – Omise';
   if (!currentUser) return navigate('/login?next=%2Forders', { replace: true });
   setChildren(app, h('div', { class: 'orders' }, h('div', { class: 'skeleton loading-line', style: 'width:220px;height:24px' }),
     Array.from({ length: 4 }, () => h('div', { class: 'skeleton', style: 'height:110px;margin-top:10px' }))));
@@ -2022,7 +2024,7 @@ async function quickBidDialog(auctionId, { onDone } = {}) {
 }
 
 async function renderCart() {
-  document.title = 'Giỏ hàng – Đấu Giá Nhật';
+  document.title = 'Giỏ hàng – Omise';
   renderCatnav(null);
   setChildren(app, h('div', { class: 'orders' }, h('div', { class: 'skeleton', style: 'height:200px' })));
   await cart.loading?.catch(() => {}); // chờ gộp giỏ của khách (sau khi đăng nhập) xong
@@ -2130,6 +2132,64 @@ async function loadConfig() {
   loadCart();
   startNotificationPolling();
   syncPush();
+  maybeShowProcessPopup();
+}
+
+// ---- Quy trình đấu giá: trang riêng + popup nhắc khách đã đăng nhập (mỗi N giờ, admin chỉnh) ----
+let processCache = null;
+const loadProcess = async () => (processCache ||= await api('/api/process'));
+
+async function renderProcess() {
+  document.title = 'Quy trình đấu giá Yahoo Nhật Bản từ A–Z | Omise';
+  renderCatnav(null);
+  setChildren(app, h('div', { class: 'terms-page' }, h('div', { class: 'skeleton', style: 'height:300px' })));
+  try {
+    const d = await loadProcess();
+    setChildren(app, h('article', { class: 'terms-page panel process-page' }, h('div', { class: 'terms-body process-body', html: d.html }),
+      h('div', { class: 'process-cta' },
+        currentUser ? h('a', { class: 'btn btn-bid', href: '/', 'data-link': true }, '🔍 Bắt đầu tìm sản phẩm')
+          : [h('a', { class: 'btn btn-bid', href: '/register', 'data-link': true }, 'Đăng ký ngay'), ' ', h('a', { class: 'btn', href: '/login', 'data-link': true }, 'Đăng nhập')],
+        ' ', h('a', { class: 'btn', href: '/shipping', 'data-link': true }, '🚚 Bảng giá ship'))));
+  } catch (ex) {
+    renderError(ex.message);
+  }
+}
+
+let processPopupBusy = false;
+async function maybeShowProcessPopup() {
+  const cfg = serverConfig.process;
+  if (!currentUser || !cfg?.popupEnabled || processPopupBusy) return;
+  const last = currentUser.processSeenAt ? new Date(currentUser.processSeenAt).getTime() : 0;
+  if (Date.now() - last < cfg.hours * 3600 * 1000) return;
+  processPopupBusy = true;
+  // Chờ trang hiện xong và không chồng lên hộp thoại khác (điều khoản, thông báo…).
+  // (Kiểm tra trang sau khi chờ: vừa đăng nhập xong thì trang đã chuyển khỏi /login.)
+  await new Promise((r) => setTimeout(r, 900));
+  const skip = ['/process', '/login', '/register', '/forgot-password', '/reset-password'].includes(location.pathname);
+  if (skip || !currentUser || document.querySelector('dialog[open]')) { processPopupBusy = false; return; }
+  let d;
+  try {
+    d = await loadProcess();
+  } catch {
+    processPopupBusy = false;
+    return;
+  }
+  const markSeen = () => api('/api/process/seen', { method: 'POST', json: {} })
+    .then((r) => { if (currentUser) currentUser.processSeenAt = r.seenAt; })
+    .catch(() => {});
+  const dlg = h('dialog', { class: 'dialog process-dialog', 'aria-label': 'Quy trình đấu giá' },
+    h('button', { class: 'qb-close', type: 'button', 'aria-label': 'Đóng', onclick: () => dlg.close() }, '×'),
+    h('div', { class: 'terms-body process-body', html: d.html }),
+    h('div', { class: 'dialog-actions' },
+      h('a', { class: 'btn', href: '/process', 'data-link': true, onclick: () => dlg.close() }, 'Mở trang quy trình'),
+      h('button', { class: 'btn btn-primary', type: 'button', onclick: () => dlg.close() }, 'Đã hiểu')));
+  dlg.addEventListener('close', () => {
+    markSeen();
+    dlg.remove();
+    processPopupBusy = false;
+  });
+  document.body.append(dlg);
+  dlg.showModal();
 }
 
 // ---- Tài khoản: menu, đăng nhập, đăng ký, trang cá nhân ---------------------------
@@ -2525,7 +2585,7 @@ function showFormError(el, msg) {
 }
 
 function renderLogin(params) {
-  document.title = 'Đăng nhập – Đấu Giá Nhật';
+  document.title = 'Đăng nhập – Omise';
   if (currentUser) return goNext(params);
   const err = formError();
   const submit = h('button', { class: 'btn btn-primary btn-block', type: 'submit' }, 'Đăng nhập');
@@ -2565,7 +2625,7 @@ function renderLogin(params) {
 
 // ---- Quên mật khẩu / đặt lại mật khẩu ----------------------------------------------------
 function renderForgot() {
-  document.title = 'Quên mật khẩu – Đấu Giá Nhật';
+  document.title = 'Quên mật khẩu – Omise';
   renderCatnav(null);
   const err = formError();
   const ok = h('div', { class: 'form-ok', hidden: true });
@@ -2595,7 +2655,7 @@ function renderForgot() {
 }
 
 async function renderReset(params) {
-  document.title = 'Đặt lại mật khẩu – Đấu Giá Nhật';
+  document.title = 'Đặt lại mật khẩu – Omise';
   renderCatnav(null);
   const token = params.get('token') || '';
   // Ẩn mã khỏi thanh địa chỉ / lịch sử trình duyệt sau khi đã đọc.
@@ -2645,7 +2705,7 @@ async function loadTerms() {
 const termsBody = (t) => h('div', { class: 'terms-body', html: t.html });
 
 async function renderTerms() {
-  document.title = 'Điều khoản sử dụng & Chính sách hoàn tiền – Đấu Giá Nhật';
+  document.title = 'Điều khoản sử dụng & chính sách hoàn tiền | Omise';
   renderCatnav(null);
   setChildren(app, h('div', { class: 'terms-page' }, h('div', { class: 'skeleton', style: 'height:320px' })));
   let t;
@@ -2721,7 +2781,7 @@ async function termsDialog({ title = 'Điều khoản sử dụng & Chính sách
 }
 
 function renderRegister(params) {
-  document.title = 'Đăng ký – Đấu Giá Nhật';
+  document.title = 'Đăng ký – Omise';
   if (currentUser) return goNext(params);
   const nextQ = params.get('next') ? `?next=${encodeURIComponent(params.get('next'))}` : '';
   if (!serverConfig.allowRegistration) {
@@ -2786,7 +2846,7 @@ function resendButton(email) {
 }
 
 function renderCheckEmail(email, sent = true) {
-  document.title = 'Kiểm tra email – Đấu Giá Nhật';
+  document.title = 'Kiểm tra email – Omise';
   setChildren(app, h('div', { class: 'auth' }, h('div', { class: 'panel auth-card check-email' },
     h('div', { class: 'notice-icon', 'aria-hidden': 'true' }, '📧'),
     h('h1', {}, 'Kiểm tra email của bạn'),
@@ -2799,7 +2859,7 @@ function renderCheckEmail(email, sent = true) {
 }
 
 function renderAccount() {
-  document.title = 'Tài khoản – Đấu Giá Nhật';
+  document.title = 'Tài khoản – Omise';
   if (!currentUser) return navigate('/login?next=%2Faccount', { replace: true });
 
   const pErr = formError();

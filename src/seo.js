@@ -2,11 +2,13 @@
 import { getItemCached } from './items.js';
 import * as yahoo from './yahoo.js';
 
-export const SITE_NAME = 'Đấu Giá Nhật – co2.vn';
-const DEFAULT_TITLE = 'Đấu giá Yahoo Nhật Bản bằng tiếng Việt – Đấu Giá Nhật co2.vn';
+export const SITE_NAME = 'Omise';
+const BRAND = 'Omise';
+// Tiêu đề ≤ 60 ký tự, mô tả ≤ 160 ký tự (độ dài Google hiển thị đủ).
+const DEFAULT_TITLE = 'Omise – Đấu giá Yahoo Nhật Bản bằng tiếng Việt';
 const DEFAULT_DESC =
-  'Mua hàng đấu giá Yahoo! Auctions Nhật Bản dễ dàng bằng tiếng Việt: tìm kiếm, dịch mô tả, đặt giá hộ, '
-  + 'thanh toán bằng VND và vận chuyển hàng Nhật về Việt Nam.';
+  'Omise giúp bạn đấu giá Yahoo! Auctions Nhật Bản bằng tiếng Việt: dịch mô tả, đặt giá hộ, '
+  + 'thanh toán bằng VND và vận chuyển hàng Nhật về Việt Nam an toàn.';
 
 // Danh mục giống thanh danh mục ở giao diện (public/app.js).
 export const CATEGORIES = [
@@ -42,17 +44,20 @@ export async function pageMeta(req) {
     return m;
   }
   if (p === '/shipping') {
-    m.title = 'Bảng giá vận chuyển hàng Nhật về Việt Nam – Đấu Giá Nhật';
-    m.description = 'Bảng giá cước vận chuyển Nhật – Việt theo cân nặng, phụ thu theo loại hàng (điện thoại, laptop, đồng hồ…) và cách thanh toán phí khi nhận hàng tại kho.';
+    m.title = `Bảng giá ship hàng Nhật về Việt Nam | ${BRAND}`;
+    m.description = 'Bảng giá cước vận chuyển hàng Nhật về Việt Nam theo cân nặng, phụ thu theo loại hàng (điện thoại, laptop, đồng hồ…), nhận hàng tại kho hoặc giao tận nơi.';
+  } else if (p === '/process') {
+    m.title = `Quy trình đấu giá Yahoo Nhật Bản từ A–Z | ${BRAND}`;
+    m.description = 'Các bước đấu giá Yahoo! Auctions Nhật Bản qua Omise: nạp tiền cọc, đặt giá hộ, thanh toán khi thắng, theo dõi vận chuyển Nhật – Việt và nhận hàng.';
   } else if (p === '/terms') {
-    m.title = 'Điều khoản sử dụng & chính sách hoàn tiền – Đấu Giá Nhật';
-    m.description = 'Điều khoản dịch vụ đấu giá hộ Yahoo! Auctions Nhật Bản, tiền cọc, phí dịch vụ và chính sách hoàn tiền của Đấu Giá Nhật.';
+    m.title = `Điều khoản sử dụng & chính sách hoàn tiền | ${BRAND}`;
+    m.description = 'Điều khoản dịch vụ đấu giá hộ Yahoo! Auctions Nhật Bản của Omise: tiền cọc, phí đặt hộ, thanh toán, vận chuyển và chính sách hoàn tiền.';
   } else if (p === '/search') {
     const q = clip(Array.isArray(req.query.q) ? req.query.q[0] : req.query.q, 80);
     const cat = CATEGORIES.find(([id]) => String(id) === String(req.query.category || ''));
     const label = q || (cat ? cat[1] : 'Sản phẩm');
-    m.title = `${label} – Đấu giá Yahoo Nhật Bản | Đấu Giá Nhật`;
-    m.description = `Đấu giá ${label} từ Yahoo! Auctions Nhật Bản bằng tiếng Việt: xem giá quy đổi VND, dịch mô tả, đặt giá hộ và ship về Việt Nam.`;
+    m.title = `${clip(label, 36)} – Đấu giá Yahoo Nhật | ${BRAND}`;
+    m.description = clip(`Đấu giá ${label} hàng Nhật trên Yahoo! Auctions bằng tiếng Việt: xem giá quy đổi VND, dịch mô tả, đặt giá hộ qua Omise và ship về Việt Nam.`, 160);
     // Trang tìm kiếm theo từ khóa tự do: không lập chỉ mục (tránh trang mỏng/trùng); trang danh mục thì có.
     if (q) m.robots = 'noindex, follow';
     m.canonical = cat && !q ? `${base}/search?category=${cat[0]}` : `${base}/search`;
@@ -66,14 +71,14 @@ export async function pageMeta(req) {
     m.type = 'product';
     try {
       const item = await Promise.race([getItemCached(id), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 3000))]);
-      const name = clip(item.title, 70);
-      m.title = `${name} – Đấu giá Yahoo Nhật | Đấu Giá Nhật`;
+      const name = clip(item.title, 44);
+      m.title = `${name} – Đấu giá Nhật | ${BRAND}`;
       const price = Number(item.price) ? `Giá hiện tại ${Number(item.price).toLocaleString('ja-JP')} ¥. ` : '';
-      m.description = clip(`${price}Đấu giá hộ "${item.title}" từ Yahoo! Auctions Nhật Bản, xem mô tả tiếng Việt và ship về Việt Nam.`, 160);
+      m.description = clip(`${price}Đặt giá hộ "${item.title}" trên Yahoo! Auctions Nhật Bản qua Omise, xem mô tả tiếng Việt, thanh toán VND, ship về Việt Nam.`, 160);
       if (item.images?.[0]) m.image = `${base}/img?url=${encodeURIComponent(item.images[0])}`;
       m.product = { name: item.title, image: item.images?.[0] ? m.image : undefined, price: Number(item.price) || null, open: item.status ? item.status === 'open' : true };
     } catch {
-      m.title = `Sản phẩm ${id} – Đấu giá Yahoo Nhật | Đấu Giá Nhật`;
+      m.title = `Sản phẩm ${id} – Đấu giá Yahoo Nhật | ${BRAND}`;
     }
   }
   return m;
@@ -82,11 +87,12 @@ export async function pageMeta(req) {
 /** Chèn thẻ meta vào HTML của ứng dụng (thay phần giữa <!--seo--> … <!--/seo-->). */
 export function renderHead(html, m, base) {
   const ld = [{
-    '@context': 'https://schema.org', '@type': 'WebSite', name: SITE_NAME, url: `${base}/`,
+    '@context': 'https://schema.org', '@type': 'WebSite', name: SITE_NAME, alternateName: 'Omise – Đấu giá Yahoo Nhật Bản', url: `${base}/`,
     inLanguage: 'vi-VN',
     potentialAction: { '@type': 'SearchAction', target: `${base}/search?q={search_term_string}`, 'query-input': 'required name=search_term_string' },
   }, {
-    '@context': 'https://schema.org', '@type': 'Organization', name: SITE_NAME, url: `${base}/`, logo: `${base}/logo.png`,
+    '@context': 'https://schema.org', '@type': 'Organization', name: SITE_NAME, alternateName: 'Đấu giá co2.vn', url: `${base}/`,
+    logo: `${base}/icon-512.png`, description: DEFAULT_DESC,
   }];
   if (m.product) {
     ld.push({
@@ -107,6 +113,8 @@ export function renderHead(html, m, base) {
     `<meta property="og:description" content="${esc(m.description)}">`,
     `<meta property="og:url" content="${esc(m.canonical)}">`,
     `<meta property="og:image" content="${esc(m.image)}">`,
+    ...(m.image.endsWith('/og-image.jpg') ? ['<meta property="og:image:width" content="1200">', '<meta property="og:image:height" content="630">'] : []),
+    `<meta property="og:image:alt" content="${esc(m.title)}">`,
     `<meta name="twitter:card" content="summary_large_image">`,
     `<meta name="twitter:title" content="${esc(m.title)}">`,
     `<meta name="twitter:description" content="${esc(m.description)}">`,
@@ -132,6 +140,7 @@ export function sitemapXml(req) {
   const base = baseUrl(req);
   const urls = [
     ['/', 'daily', '1.0'],
+    ['/process', 'monthly', '0.8'],
     ['/shipping', 'monthly', '0.7'],
     ['/terms', 'yearly', '0.3'],
     ...CATEGORIES.map(([id]) => [`/search?category=${id}`, 'hourly', '0.8']),

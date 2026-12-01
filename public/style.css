@@ -1224,3 +1224,14 @@ textarea.dl-input { resize: vertical; }
 .money-input { font-variant-numeric: tabular-nums; font-size: 18px; font-weight: 700; letter-spacing: .3px; }
 .btn.btn-cancel { color: var(--price); border-color: color-mix(in srgb, var(--price) 45%, transparent); background: transparent; }
 .btn.btn-cancel:hover { background: color-mix(in srgb, var(--price) 10%, transparent); }
+
+/* Quy trình đấu giá */
+.process-body h2 { margin-top: 0; }
+.process-body h3 { margin: 18px 0 6px; color: var(--bid); }
+.process-body ul { padding-left: 20px; margin: 4px 0; }
+.process-body li { margin: 3px 0; }
+.process-cta { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--border); }
+.dialog.process-dialog { width: min(680px, calc(100vw - 24px)); max-height: calc(100vh - 40px); overflow: auto; position: relative; }
+.dialog.process-dialog .process-body { font-size: 14px; line-height: 1.6; }
+.dialog.process-dialog .process-body h2 { padding-right: 34px; }
+.dialog.process-dialog .dialog-actions { position: sticky; bottom: -1px; background: var(--surface); padding: 10px 0 2px; margin-top: 10px; border-top: 1px solid var(--border); }

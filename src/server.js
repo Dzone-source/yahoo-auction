@@ -24,6 +24,7 @@ import { autoBidAdminRouter, startAutoBidWorker } from './autobid.js';
 import { topupsRouter, adminTopupsRouter } from './topups.js';
 import { notificationsRouter, startOutbidMonitor } from './notify.js';
 import { backupAdminRouter, startBackupScheduler } from './backup.js';
+import { processRouter, processAdminRouter, processConfig } from './process.js';
 import { securityHeaders, pageMeta, renderHead, baseUrl, robotsTxt, sitemapXml } from './seo.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -99,6 +100,8 @@ export function createApp() {
   app.get('/verify-email', verifyEmailHandler);
   app.use('/api/admin', adminTopupsRouter());
   app.use('/api/admin', backupAdminRouter());
+  app.use('/api/process', processRouter());
+  app.use('/api/admin', processAdminRouter());
 
   app.get('/api/config', async (req, res, next) => {
     try {
@@ -119,6 +122,7 @@ export function createApp() {
         termsVersion: await currentTermsVersion(),
         shipDestPref: s.shipDestPref,
         zaloPhone: s.zaloPhone,
+        process: (({ popupEnabled, hours }) => ({ popupEnabled, hours }))(processConfig(s)),
         translateProviders: providerOrder().map((p) => p.name),
         user: req.user ? { ...publicUser(req.user), tier, cartCount: await cartCount(req.user.id) } : null,
       });
@@ -346,7 +350,7 @@ export function createApp() {
     }
     res.type('html').send(html);
   };
-  app.get(['/', '/search', '/item/:id', '/login', '/register', '/account', '/orders', '/terms', '/cart', '/shipping', '/forgot-password', '/reset-password'], sendPage('index.html'));
+  app.get(['/', '/search', '/item/:id', '/login', '/register', '/account', '/orders', '/terms', '/cart', '/shipping', '/process', '/forgot-password', '/reset-password'], sendPage('index.html'));
   app.get(['/admin', '/admin/*'], sendPage('admin.html'));
 
   app.use('/api', (_req, res) => res.status(404).json({ error: 'Không tìm thấy API.' }));

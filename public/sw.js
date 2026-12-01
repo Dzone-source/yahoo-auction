@@ -8,9 +8,9 @@ self.addEventListener('push', (event) => {
   try {
     data = event.data ? event.data.json() : {};
   } catch {
-    data = { title: 'Đấu giá co2.vn', body: event.data ? event.data.text() : '' };
+    data = { title: 'Omise', body: event.data ? event.data.text() : '' };
   }
-  const title = data.title || 'Đấu giá co2.vn';
+  const title = data.title || 'Omise';
   const options = {
     body: data.body || '',
     icon: '/icon-192.png',

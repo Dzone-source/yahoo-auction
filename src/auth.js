@@ -88,6 +88,7 @@ export function publicUser(u) {
     email: u.email,
     name: u.name,
     phone: u.phone ?? null,
+    processSeenAt: u.process_seen_at ? new Date(u.process_seen_at).toISOString() : null,
     emailNotify: u.email_notify === undefined || u.email_notify === null ? true : !!Number(u.email_notify),
     role: u.role,
     status: u.status,

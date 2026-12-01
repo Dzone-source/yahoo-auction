@@ -161,7 +161,11 @@ test('trang giao diện được phục vụ cho các đường dẫn SPA', asyn
 
 test('SEO: mỗi trang có tiêu đề/mô tả/canonical riêng; trang riêng tư noindex; robots.txt và sitemap.xml', async () => {
   const home = await (await realFetch(base + '/')).text();
-  assert.match(home, /<title>Đấu giá Yahoo Nhật Bản bằng tiếng Việt/);
+  assert.match(home, /<title>Omise – Đấu giá Yahoo Nhật Bản bằng tiếng Việt<\/title>/);
+  assert.match(home, /<meta property="og:image:width" content="1200">/);
+  // Tiêu đề ≤ 60 ký tự, mô tả ≤ 160 ký tự
+  assert.ok(home.match(/<title>([^<]*)<\/title>/)[1].length <= 60);
+  assert.ok(home.match(/<meta name="description" content="([^"]*)"/)[1].length <= 160);
   assert.match(home, /<link rel="canonical" href="http:\/\/[^"]+\/">/);
   assert.match(home, /"@type":"WebSite"/);
   assert.equal((home.match(/<title>/g) || []).length, 1, 'chỉ một thẻ title');
@@ -170,7 +174,10 @@ test('SEO: mỗi trang có tiêu đề/mô tả/canonical riêng; trang riêng t
   assert.match(item, /<meta property="og:type" content="product">/);
   assert.match(item, /"@type":"Product"/);
   const ship = await (await realFetch(base + '/shipping')).text();
-  assert.match(ship, /<title>Bảng giá vận chuyển hàng Nhật về Việt Nam/);
+  assert.match(ship, /<title>Bảng giá ship hàng Nhật về Việt Nam \| Omise<\/title>/);
+  const proc = await (await realFetch(base + '/process')).text();
+  assert.match(proc, /<title>Quy trình đấu giá Yahoo Nhật Bản/);
+  assert.match(await (await realFetch(base + '/sitemap.xml')).text(), /\/process<\/loc>/);
   for (const p of ['/login', '/account', '/orders', '/cart']) {
     assert.match(await (await realFetch(base + p)).text(), /<meta name="robots" content="noindex, nofollow">/, p);
   }

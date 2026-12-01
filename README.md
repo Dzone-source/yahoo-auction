@@ -812,6 +812,13 @@ sudo docker compose exec -T db sh -c 'mariadb -uroot -p"$MARIADB_ROOT_PASSWORD" 
 
 Lưu ý: giữ riêng file `.env` (nhất là `SECRET_KEY`) – thiếu nó thì cookie Yahoo, mật khẩu SMTP đã mã hóa không giải mã được.
 
+## Quy trình đấu giá (trang + popup)
+
+- Trang **📋 Quy trình đấu giá** (`/process`, có trên thanh danh mục và trong sitemap).
+- Khách đã đăng nhập thấy **popup quy trình** khi đăng nhập/vào website, nhắc lại sau **12 giờ** (tính theo từng khách,
+  trên mọi thiết bị). Sửa nội dung (HTML, có xem trước), bật/tắt và số giờ ở **Cài đặt → Quy trình đấu giá**; tích
+  "Hiện lại popup cho tất cả khách" khi vừa đổi nội dung quan trọng.
+
 ## SEO và bảo mật
 
 - **SEO**: máy chủ chèn sẵn `<title>`, mô tả, `canonical`, Open Graph/Twitter và dữ liệu có cấu trúc (WebSite + tìm kiếm,

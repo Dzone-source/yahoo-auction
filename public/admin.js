@@ -649,6 +649,42 @@ function adminIntlBox(b) {
       } }, 'Đã thu phí trực tiếp') : null));
 }
 
+// Quy trình đấu giá: nội dung trang /process + popup nhắc khách đã đăng nhập mỗi N giờ.
+async function processSettingsPanel() {
+  const d = await api('/api/admin/process');
+  const enabled = h('input', { type: 'checkbox', checked: d.popupEnabled });
+  const hours = h('input', { class: 'input', type: 'number', min: 1, max: 720, step: 1, value: d.hours, style: 'width:90px' });
+  const reset = h('input', { type: 'checkbox' });
+  const ta = h('textarea', { class: 'input', rows: 16, style: 'height:auto;padding:8px 10px;width:100%;resize:vertical;font-family:ui-monospace,monospace;font-size:12px' });
+  ta.value = d.html;
+  const preview = h('iframe', { class: 'mail-preview', sandbox: '', title: 'Xem trước quy trình' });
+  const paint = () => {
+    preview.srcdoc = `<meta charset="utf-8"><style>body{font:14px/1.6 system-ui,sans-serif;padding:12px;color:#222}h3{color:#b7282e;margin:14px 0 4px}ul{padding-left:20px}</style>${ta.value}`;
+  };
+  ta.addEventListener('input', paint);
+  paint();
+  const save = async () => {
+    try {
+      await api('/api/admin/process', { method: 'PUT', json: { html: ta.value, popupEnabled: enabled.checked, hours: Number(hours.value), resetSeen: reset.checked } });
+      reset.checked = false;
+      toast('Đã lưu quy trình đấu giá.');
+    } catch (ex) {
+      toast(ex.message, true);
+    }
+  };
+  return h('section', { class: 'panel', id: 'process-settings' }, h('h2', {}, 'Quy trình đấu giá (trang & popup)'),
+    h('label', { class: 'switch' }, enabled, h('div', {}, h('div', {}, h('strong', {}, 'Hiện popup quy trình cho khách đã đăng nhập')),
+      h('div', { class: 'desc' }, 'Khách thấy popup khi đăng nhập / vào website, rồi nhắc lại sau số giờ bên dưới (tính riêng từng khách, trên mọi thiết bị).'))),
+    h('div', { class: 'row', style: 'gap:8px;align-items:center;margin:8px 0' }, h('span', {}, 'Nhắc lại sau'), hours, h('span', {}, 'giờ'),
+      h('span', { class: 'small muted' }, '(mặc định 12 giờ)')),
+    h('p', { class: 'muted small' }, 'Nội dung HTML (tiêu đề, danh sách…) dùng chung cho popup và trang ', h('a', { href: '/process', target: '_blank' }, 'Quy trình đấu giá ↗'), '.'),
+    h('div', { class: 'grid2' }, ta, preview),
+    h('label', { class: 'check', style: 'margin-top:8px' }, reset, h('span', {}, 'Hiện lại popup cho tất cả khách ở lần vào tới (dùng khi vừa đổi nội dung quan trọng)')),
+    h('div', { class: 'row', style: 'gap:8px;margin-top:8px' },
+      h('button', { class: 'btn btn-primary', type: 'button', onclick: save }, 'Lưu'),
+      h('button', { class: 'btn', type: 'button', onclick: () => { if (confirm('Khôi phục nội dung quy trình mẫu?')) { ta.value = d.defaultHtml; paint(); } } }, 'Khôi phục nội dung mẫu')));
+}
+
 async function shippingRatesPanel() {
   const d = await api('/api/admin/shipping-rates');
   const prepay = h('input', { type: 'checkbox', checked: d.prepayRequired });
@@ -789,6 +825,7 @@ async function renderSettings() {
       sw('requireLogin', 'Yêu cầu đăng nhập để xem', 'Bật để khách phải đăng nhập mới tìm kiếm và xem sản phẩm được.'),
       sw('bidsEnabled', 'Nhận đặt giá hộ', 'Tắt để tạm ngừng nhận đơn đặt giá mới (đơn cũ vẫn xử lý bình thường).')),
     contactSettingsPanel(settings),
+    await processSettingsPanel(),
     await shippingRatesPanel(),
     tierSettingsPanel(settings),
     await termsSettingsPanel(),
