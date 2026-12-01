@@ -189,19 +189,175 @@ async function googleToJa(text) {
   return ja;
 }
 
+// ---- Từ điển từ khóa mua hàng Việt -> Nhật (chính xác hơn Google Dịch với từ ngắn) ----------------
+// Khóa viết không dấu, chữ thường. Cụm dài được ưu tiên trước.
+// Khóa viết có dấu (hiện trong gợi ý); khi so khớp sẽ bỏ dấu. Cụm dài được ưu tiên trước.
+const VI_JA_RAW = {
+  'máy ảnh film': 'フィルムカメラ', 'máy ảnh cơ': 'フィルムカメラ', 'máy ảnh': 'カメラ', 'ống kính': 'レンズ', 'máy quay': 'ビデオカメラ',
+  'ống nhòm': '双眼鏡', 'đồng hồ cơ': '機械式 腕時計', 'đồng hồ nam': '腕時計 メンズ', 'đồng hồ nữ': '腕時計 レディース', 'đồng hồ': '腕時計',
+  'túi xách': 'バッグ', 'balo': 'リュック', 'ba lô': 'リュック', 'vali': 'スーツケース', 'ví da': '財布 レザー', 'ví': '財布',
+  'giày thể thao': 'スニーカー', 'giày': '靴', 'dép': 'サンダル', 'áo khoác': 'ジャケット', 'áo len': 'ニット', 'áo sơ mi': 'シャツ',
+  'quần jean': 'ジーンズ', 'váy': 'ワンピース', 'kimono': '着物', 'mũ': '帽子', 'kính râm': 'サングラス', 'kính mắt': 'メガネ',
+  'nhẫn': 'リング', 'dây chuyền': 'ネックレス', 'bông tai': 'ピアス', 'vòng tay': 'ブレスレット', 'nước hoa': '香水', 'mỹ phẩm': 'コスメ',
+  'đồ chơi': 'おもちゃ', 'mô hình': 'フィギュア', 'figure': 'フィギュア', 'xe mô hình': 'ミニカー', 'gấu bông': 'ぬいぐるみ', 'búp bê': '人形',
+  'thẻ pokemon': 'ポケモンカード', 'thẻ bài': 'トレーディングカード', 'máy chơi game': 'ゲーム機', 'tay cầm': 'コントローラー', 'băng đĩa game': 'ゲームソフト',
+  'tai nghe chụp tai': 'ヘッドホン', 'tai nghe': 'イヤホン', 'loa': 'スピーカー', 'âm ly': 'アンプ', 'đĩa than': 'レコード', 'máy nghe nhạc': 'オーディオ',
+  'đàn guitar': 'ギター', 'đàn piano': 'ピアノ', 'đàn organ': 'キーボード', 'điện thoại': 'スマートフォン', 'máy tính bảng': 'タブレット',
+  'laptop': 'ノートパソコン', 'máy tính': 'パソコン', 'bàn phím': 'キーボード', 'chuột': 'マウス', 'màn hình': 'モニター',
+  'bộ gậy golf': 'ゴルフクラブセット', 'gậy golf': 'ゴルフクラブ', 'cần câu': '釣り竿', 'máy câu': 'リール', 'xe đạp': '自転車',
+  'xe máy': 'バイク', 'phụ tùng': 'パーツ', 'mũ bảo hiểm': 'ヘルメット', 'lều': 'テント', 'đồ cắm trại': 'キャンプ用品',
+  'nồi cơm điện': '炊飯器', 'nồi': '鍋', 'dao': '包丁', 'chén trà': '茶碗', 'ấm trà': '急須', 'bộ ấm chén': '茶器',
+  'gốm': '陶器', 'sứ': '磁器', 'kiếm nhật': '日本刀', 'bonsai': '盆栽', 'đồ cổ': '骨董品', 'tranh': '絵画', 'tượng phật': '仏像',
+  'sách': '本', 'truyện tranh': '漫画', 'tem': '切手', 'tiền xu': '古銭', 'đồng xu': 'コイン', 'máy khâu': 'ミシン', 'quạt': '扇風機',
+  'hàng mới': '新品', 'mới': '新品', 'chưa dùng': '未使用', 'cũ': '中古', 'chính hãng': '正規品', 'nam': 'メンズ', 'nữ': 'レディース', 'trẻ em': 'キッズ',
+};
+const unaccentEarly = (t) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase();
+const VI_JA = Object.fromEntries(Object.entries(VI_JA_RAW).map(([k, v]) => [unaccentEarly(k), v]));
+const VI_LABEL = Object.fromEntries(Object.keys(VI_JA_RAW).map((k) => [unaccentEarly(k), k]));
+const VI_KEYS = Object.keys(VI_JA).sort((a, b) => b.split(' ').length - a.split(' ').length || b.length - a.length);
+const unaccent = (t) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase();
+const HAS_VI = /[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]/i;
+/**
+ * Dịch bằng từ điển: thay các cụm có trong từ điển; giữ nguyên chữ Latin (tên hãng, mã máy: Seiko, PS5, A7III…).
+ * Trả về chuỗi tiếng Nhật nếu dịch được hết phần tiếng Việt, ngược lại null (để Google Dịch lo).
+ */
+function dictToJa(text) {
+  const words = unaccent(text).split(/\s+/).filter(Boolean);
+  const orig = text.trim().split(/\s+/).filter(Boolean);
+  if (!words.length || words.length !== orig.length) return null;
+  const out = [];
+  let hit = false;
+  for (let i = 0; i < words.length;) {
+    const key = VI_KEYS.find((k) => {
+      const kw = k.split(' ');
+      return kw.every((w, j) => words[i + j] === w);
+    });
+    if (key) {
+      out.push(VI_JA[key]);
+      i += key.split(' ').length;
+      hit = true;
+    } else {
+      if (HAS_VI.test(orig[i])) return null; // còn chữ tiếng Việt không có trong từ điển
+      out.push(orig[i]); // tên hãng, model… giữ nguyên
+      i += 1;
+    }
+  }
+  return hit ? out.join(' ') : null;
+}
+
+// ---- Lịch sử & gợi ý khi gõ ---------------------------------------------------------------------
+const POPULAR = ['Thẻ Pokemon', 'Nintendo Switch', 'Đồng hồ Seiko', 'Máy ảnh film', 'Ống kính Canon', 'Gậy golf', 'Mô hình Gundam', 'Túi xách Coach', 'Đồng hồ Casio G-Shock', 'Cần câu'];
+const recentSearches = () => store.get('recentSearches', []);
+function rememberSearch(q) {
+  const list = [q, ...recentSearches().filter((x) => x.toLowerCase() !== q.toLowerCase())].slice(0, 8);
+  store.set('recentSearches', list);
+}
+const suggestBox = h('div', { class: 'suggest', id: 'q-suggest', role: 'listbox', hidden: true });
+qInput.setAttribute('role', 'combobox');
+qInput.setAttribute('aria-autocomplete', 'list');
+qInput.setAttribute('aria-controls', 'q-suggest');
+qInput.setAttribute('aria-expanded', 'false');
+form.querySelector('.searchbox-row').after(suggestBox);
+let suggestIdx = -1;
+function suggestItems() {
+  const typed = qInput.value.trim();
+  const nq = unaccent(typed);
+  const items = [];
+  const recent = recentSearches().filter((x) => !nq || unaccent(x).includes(nq)).slice(0, nq ? 4 : 6);
+  recent.forEach((x) => items.push({ kind: 'recent', text: x }));
+  if (nq.length >= 2) {
+    const seen = new Set(items.map((x) => unaccent(x.text)));
+    VI_KEYS.filter((k) => k.startsWith(nq) || k.includes(` ${nq}`)).slice(0, 6).forEach((k) => {
+      if (!seen.has(k)) items.push({ kind: 'dict', text: VI_LABEL[k] || k, ja: VI_JA[k] });
+    });
+    const ja = dictToJa(typed);
+    if (ja && !items.some((x) => x.kind === 'dict' && unaccent(x.text) === nq)) items.unshift({ kind: 'dict', text: typed, ja });
+  } else if (!nq) {
+    POPULAR.filter((x) => !recent.some((r) => r.toLowerCase() === x.toLowerCase())).slice(0, 8 - recent.length).forEach((x) => items.push({ kind: 'popular', text: x }));
+  }
+  return items.slice(0, 9);
+}
+function renderSuggest() {
+  const items = suggestItems();
+  suggestIdx = -1;
+  if (!items.length || document.activeElement !== qInput) return hideSuggest();
+  setChildren(suggestBox,
+    items.map((it, i) => h('div', { class: `suggest-item s-${it.kind}`, role: 'option', id: `sg-${i}`, 'data-i': i,
+      onmousedown: (e) => { e.preventDefault(); pickSuggest(it); } },
+    h('span', { class: 'sg-ico', 'aria-hidden': 'true' }, { recent: '🕘', dict: '🇯🇵', popular: '🔥' }[it.kind]),
+    h('span', { class: 'sg-text' }, it.text),
+    it.ja ? h('span', { class: 'sg-ja', lang: 'ja' }, it.ja) : null,
+    it.kind === 'recent' ? h('button', { class: 'sg-del', type: 'button', title: 'Xóa khỏi lịch sử', 'aria-label': 'Xóa khỏi lịch sử',
+      onmousedown: (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        store.set('recentSearches', recentSearches().filter((x) => x !== it.text));
+        renderSuggest();
+      } }, '×') : null)),
+    !qInput.value.trim() && recentSearches().length ? h('button', { class: 'sg-clear', type: 'button', onmousedown: (e) => {
+      e.preventDefault();
+      store.set('recentSearches', []);
+      renderSuggest();
+    } }, 'Xóa lịch sử tìm kiếm') : null);
+  const row = form.querySelector('.searchbox-row');
+  suggestBox.style.top = `${row.offsetTop + row.offsetHeight}px`; // ngay dưới ô tìm kiếm
+  suggestBox.hidden = false;
+  qInput.setAttribute('aria-expanded', 'true');
+}
+function hideSuggest() {
+  suggestBox.hidden = true;
+  suggestIdx = -1;
+  qInput.setAttribute('aria-expanded', 'false');
+  qInput.removeAttribute('aria-activedescendant');
+}
+function pickSuggest(it) {
+  qInput.value = it.text;
+  hideSuggest();
+  form.requestSubmit();
+}
+qInput.setAttribute('autocomplete', 'off');
+qInput.addEventListener('focus', renderSuggest);
+qInput.addEventListener('input', renderSuggest);
+qInput.addEventListener('blur', () => setTimeout(hideSuggest, 120));
+qInput.addEventListener('keydown', (e) => {
+  if (suggestBox.hidden) return;
+  const opts = [...suggestBox.querySelectorAll('.suggest-item')];
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault();
+    // Vòng: -1 (ô nhập) -> 0 … n-1 -> -1
+    if (e.key === 'ArrowDown') suggestIdx = suggestIdx + 1 >= opts.length ? -1 : suggestIdx + 1;
+    else suggestIdx = suggestIdx - 1 < -1 ? opts.length - 1 : suggestIdx - 1;
+    opts.forEach((o, i) => o.classList.toggle('on', i === suggestIdx));
+    if (suggestIdx >= 0) {
+      qInput.setAttribute('aria-activedescendant', opts[suggestIdx].id);
+      opts[suggestIdx].scrollIntoView({ block: 'nearest' });
+    } else qInput.removeAttribute('aria-activedescendant');
+  } else if (e.key === 'Enter' && suggestIdx >= 0) {
+    e.preventDefault();
+    pickSuggest(suggestItems()[suggestIdx]);
+  } else if (e.key === 'Escape') {
+    hideSuggest();
+  }
+});
+
 form.addEventListener('submit', async (e) => {
   e.preventDefault();
+  hideSuggest();
   const q = qInput.value.trim();
   if (!q) return qInput.focus();
   const params = new URLSearchParams({ q });
   if (catSelect.value) params.set('category', catSelect.value);
   const directId = /auction\/|aID=/i.test(q) || /^[a-z]?\d{9,11}$/i.test(q);
+  if (!directId) rememberSearch(q);
   if (qviInput?.checked && !directId && !HAS_JA.test(q)) {
     const btn = form.querySelector('.search-btn');
     btn.disabled = true;
     form.classList.add('translating');
     try {
-      params.set('qja', await googleToJa(q));
+      // Từ điển trước (từ thông dụng, tên hãng giữ nguyên), không có mới hỏi Google Dịch.
+      const fromDict = dictToJa(q);
+      params.set('qja', fromDict || await googleToJa(q));
+      if (fromDict) params.set('qjaBy', 'dict');
     } catch {
       params.set('qvi', '1'); // để máy chủ thử dịch
     } finally {
@@ -364,8 +520,36 @@ async function renderSearch(params) {
   const optionList = (key, options) => h('ul', { class: 'filter-list' }, options.map(([value, label]) =>
     h('li', {}, h('a', { href: setParam(key, value), 'data-link': true, class: (params.get(key) || '') === value ? 'active' : null }, label))));
   const curCatName = data.currentCategory?.name;
-  const minIn = h('input', { type: 'number', min: 0, inputmode: 'numeric', placeholder: 'Từ ¥', value: params.get('min') || '', 'aria-label': 'Giá từ (¥)' });
-  const maxIn = h('input', { type: 'number', min: 0, inputmode: 'numeric', placeholder: 'Đến ¥', value: params.get('max') || '', 'aria-label': 'Giá đến (¥)' });
+  // Khoảng giá: khách nhập bằng VND (mặc định) hoặc Yên; URL luôn lưu bằng Yên (Yahoo lọc theo Yên).
+  let priceUnit = store.get('priceUnit', 'vnd');
+  const toVndR = (y) => Math.round((Number(y) * rate()) / 1000) * 1000;
+  const toJpy = (v) => Math.max(1, Math.round(Number(v) / rate()));
+  const minMoney = moneyInput();
+  const maxMoney = moneyInput();
+  const minIn = minMoney.el;
+  const maxIn = maxMoney.el;
+  [minIn, maxIn].forEach((el) => { el.required = false; el.classList.remove('money-input'); });
+  const fillPrice = () => {
+    const conv = (y) => (y ? (priceUnit === 'vnd' ? toVndR(y) : Number(y)) : '');
+    minMoney.set(conv(params.get('min')));
+    maxMoney.set(conv(params.get('max')));
+    minIn.placeholder = priceUnit === 'vnd' ? 'Từ ₫' : 'Từ ¥';
+    maxIn.placeholder = priceUnit === 'vnd' ? 'Đến ₫' : 'Đến ¥';
+    unitBtns.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.u === priceUnit)));
+  };
+  const unitBtns = [['vnd', '₫ VND'], ['jpy', '¥ Yên']].map(([u, l]) => h('button', { type: 'button', 'data-u': u, onclick: () => {
+    priceUnit = u;
+    store.set('priceUnit', u);
+    fillPrice();
+  } }, l));
+  const PRICE_PRESETS = [[0, 500000, 'Dưới 500k'], [500000, 1000000, '500k – 1 triệu'], [1000000, 3000000, '1 – 3 triệu'], [3000000, 5000000, '3 – 5 triệu'], [5000000, 0, 'Trên 5 triệu']];
+  const presetHref = (lo, hi) => {
+    const p = new URLSearchParams(params);
+    lo ? p.set('min', String(toJpy(lo))) : p.delete('min');
+    hi ? p.set('max', String(toJpy(hi))) : p.delete('max');
+    p.delete('page');
+    return `/search?${p}`;
+  };
 
   const backdrop = h('div', { class: 'drawer-backdrop', hidden: true });
   const sidebar = h('aside', { class: 'sidebar', id: 'filters', 'aria-label': 'Bộ lọc' },
@@ -383,14 +567,21 @@ async function renderSearch(params) {
       optionList('condition', [['', 'Tất cả'], ['new', 'Hàng mới / chưa dùng'], ['used', 'Đã qua sử dụng']])),
     h('div', { class: 'filter' }, h('h3', {}, 'Hình thức bán'),
       optionList('type', [['', 'Tất cả'], ['auction', 'Đấu giá'], ['buynow', 'Mua ngay (giá cố định)']])),
-    h('div', { class: 'filter' }, h('h3', {}, 'Khoảng giá (¥)'),
+    h('div', { class: 'filter' }, h('h3', {}, 'Khoảng giá'),
+      h('div', { class: 'unit-toggle', role: 'group', 'aria-label': 'Đơn vị giá' }, unitBtns),
+      h('ul', { class: 'filter-list price-presets' }, PRICE_PRESETS.map(([lo, hi, l]) => h('li', {}, h('a', { href: presetHref(lo, hi), 'data-link': true }, l)))),
       h('form', { class: 'price-filter', onsubmit: (e) => {
         e.preventDefault();
         const p = new URLSearchParams(params);
-        for (const [k, el] of [['min', minIn], ['max', maxIn]]) el.value ? p.set(k, el.value) : p.delete(k);
+        for (const [k, m] of [['min', minMoney], ['max', maxMoney]]) {
+          const v = m.value();
+          if (v > 0) p.set(k, String(priceUnit === 'vnd' ? toJpy(v) : v));
+          else p.delete(k);
+        }
         p.delete('page');
         navigate(`/search?${p}`);
       } }, minIn, h('span', { class: 'muted' }, '–'), maxIn, h('button', { class: 'btn btn-sm btn-block', type: 'submit' }, 'Áp dụng'))));
+  fillPrice();
 
   function openDrawer() {
     sidebar.classList.add('open');
@@ -425,8 +616,21 @@ async function renderSearch(params) {
   // --- Bộ lọc đang áp dụng ---
   const condLabel = { new: 'Hàng mới', used: 'Đã qua sử dụng' }[params.get('condition')];
   const typeLabel = { auction: 'Đấu giá', buynow: 'Mua ngay' }[params.get('type')];
+  const vndShort = (y) => {
+    const v = Math.round((Number(y) * rate()) / 1000) * 1000;
+    return v >= 1e6 ? `${(v / 1e6).toLocaleString('vi-VN', { maximumFractionDigits: 1 })} tr` : `${Math.round(v / 1000).toLocaleString('vi-VN')}k`;
+  };
   const priceLabel = params.get('min') || params.get('max')
-    ? `Giá ${params.get('min') ? fmtCount(params.get('min')) : '0'} – ${params.get('max') ? fmtCount(params.get('max')) : '∞'} ¥` : null;
+    ? `Giá ${params.get('min') ? vndShort(params.get('min')) : '0'} – ${params.get('max') ? vndShort(params.get('max')) : '∞'} ₫ (${params.get('min') ? fmtCount(params.get('min')) : '0'}–${params.get('max') ? fmtCount(params.get('max')) : '∞'} ¥)` : null;
+
+  // Lọc nhanh (hiện ngay trên thanh công cụ, tiện trên điện thoại).
+  const quick = [
+    ['condition', 'new', 'Hàng mới'], ['condition', 'used', 'Đã qua sử dụng'], ['type', 'buynow', 'Mua ngay'], ['sort', 'ending', '⏱ Sắp kết thúc'], ['sort', 'price_asc', 'Giá thấp nhất'],
+  ];
+  const quickChips = h('div', { class: 'quick-chips', role: 'group', 'aria-label': 'Lọc nhanh' }, quick.map(([k, v, l]) => {
+    const on = (params.get(k) || '') === v;
+    return h('a', { class: `qchip${on ? ' on' : ''}`, href: setParam(k, on ? '' : v), 'data-link': true, 'aria-pressed': String(on) }, on ? `✓ ${l}` : l);
+  }));
   const activeFilters = [
     category && curCatName ? h('a', { href: without('category'), 'data-link': true }, curCatName) : null,
     condLabel ? h('a', { href: without('condition'), 'data-link': true }, condLabel) : null,
@@ -448,7 +652,7 @@ async function renderSearch(params) {
       p.set('qja', v);
       navigate(`/search?${p}`);
     } },
-    h('span', { class: 'small' }, '🌐 Tìm bằng tiếng Nhật', data.queryJaBy === 'browser' ? ' (Google Dịch)' : '', ':'),
+    h('span', { class: 'small' }, '🌐 Tìm bằng tiếng Nhật', params.get('qjaBy') === 'dict' ? ' (từ điển)' : data.queryJaBy === 'browser' ? ' (Google Dịch)' : '', ':'),
     jaIn,
     h('button', { class: 'btn btn-sm', type: 'submit' }, 'Tìm lại'),
     h('a', { class: 'small', href: without('qja', 'qvi'), 'data-link': true }, 'Tìm từ khóa gốc'));
@@ -458,6 +662,19 @@ async function renderSearch(params) {
     : null;
 
   const notice = null;
+  // Không có kết quả: gợi ý cụ thể để tìm lại.
+  const emptyHelp = () => {
+    const tips = [];
+    if (activeFilters.length) tips.push(h('li', {}, h('a', { href: without('condition', 'type', 'min', 'max', 'category'), 'data-link': true }, 'Bỏ tất cả bộ lọc'), ' và tìm lại.'));
+    if (q && !HAS_JA.test(q) && !params.get('qja') && !params.get('qvi')) {
+      tips.push(h('li', {}, h('a', { href: '#', onclick: (e) => { e.preventDefault(); if (qviInput) qviInput.checked = true; store.set('qvi', true); qInput.value = q; form.requestSubmit(); } }, 'Tìm bằng tiếng Nhật'), ' – dịch từ khóa sang tiếng Nhật (Yahoo là trang Nhật).'));
+    }
+    if (params.get('qja')) tips.push(h('li', {}, 'Sửa từ khóa tiếng Nhật ở ô phía trên, hoặc ', h('a', { href: without('qja', 'qvi', 'qjaBy'), 'data-link': true }, 'tìm bằng từ khóa gốc'), '.'));
+    if (q && q.split(/\s+/).length > 2) tips.push(h('li', {}, 'Bớt từ: chỉ giữ tên hãng + loại hàng (vd “Seiko đồng hồ”).'));
+    tips.push(h('li', {}, 'Tìm theo danh mục: ', CATEGORIES.slice(0, 6).map(([id, name], i) => [i ? ' · ' : '', h('a', { href: `/search?category=${id}`, 'data-link': true }, name)])));
+    tips.push(h('li', {}, 'Dán link sản phẩm Yahoo! Auctions vào ô tìm kiếm để mở thẳng sản phẩm.'));
+    return h('div', { class: 'error-box empty-help' }, h('h2', {}, 'Không có sản phẩm nào'), h('ul', {}, tips));
+  };
 
   setChildren(app, h('div', { class: 'results' },
     sidebar,
@@ -467,11 +684,12 @@ async function renderSearch(params) {
         h('h1', {}, heading),
         h('div', { class: 'sub' }, `${fmtCount(data.total)} sản phẩm · trang ${page}/${totalPages}`)),
       h('div', { class: 'toolbar' }, filterBtn, sortTabs, sortSelect, h('div', { class: 'view-toggle', role: 'group', 'aria-label': 'Kiểu hiển thị' }, viewBtns)),
+      quickChips,
       activeFilters.length ? h('div', { class: 'active-filters' }, activeFilters) : null,
       notice,
       data.items.length
         ? grid
-        : h('div', { class: 'error-box' }, h('h2', {}, 'Không có sản phẩm nào'), h('p', { class: 'muted' }, 'Thử từ khóa khác, bỏ bớt bộ lọc, hoặc bật “Dịch từ khóa sang tiếng Nhật”.')),
+        : emptyHelp(),
       pager(page, totalPages, (p) => setParam('page', p)))),
   backdrop);
 }
