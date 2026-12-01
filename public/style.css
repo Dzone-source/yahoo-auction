@@ -1220,3 +1220,4 @@ textarea.dl-input { resize: vertical; }
     background: linear-gradient(to right, transparent, var(--catnav-bg));
   }
 }
+.forgot-link { text-align: right; margin: -4px 0 8px; font-size: 13px; }

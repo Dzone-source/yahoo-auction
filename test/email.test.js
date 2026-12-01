@@ -227,3 +227,41 @@ test('email thông báo tình trạng đơn hàng: thắng -> gửi email; khác
   assert.equal(inbox.length, n + 1);
   assert.match(qp(inbox.at(-1).raw), /Hàng cấm vận chuyển/);
 });
+
+test('quên mật khẩu: gửi link qua email, đặt mật khẩu mới, link dùng một lần, không lộ email chưa đăng ký', async () => {
+  const resetLink = (mail) => qp(mail.raw).match(/https?:\/\/[^\s"<>]+\/reset-password\?token=[\w-]+/)?.[0];
+  const anon = client();
+  // Email chưa đăng ký: trả lời y hệt, không gửi thư
+  let n = inbox.length;
+  const r0 = await anon.post('/api/auth/forgot', { email: 'nobody@example.com' });
+  assert.equal(r0.status, 200);
+  assert.equal(inbox.length, n);
+  // Email đã đăng ký: nhận link
+  const r1 = await anon.post('/api/auth/forgot', { email: 'C@Example.com' });
+  assert.equal(r1.status, 200);
+  assert.equal(r1.data.message, r0.data.message, 'không phân biệt email có/không tồn tại');
+  assert.equal(inbox.length, n + 1);
+  assert.deepEqual(inbox.at(-1).to, ['c@example.com']);
+  const link = resetLink(inbox.at(-1));
+  assert.ok(link, 'có link đặt lại mật khẩu');
+  const token = new URL(link).searchParams.get('token');
+  // Đang đăng nhập ở thiết bị khác -> bị đăng xuất sau khi đặt lại
+  const other = client();
+  await other.post('/api/auth/login', { email: 'c@example.com', password: 'secret123' });
+  assert.ok((await other.get('/api/auth/me')).data.user);
+  assert.equal((await anon.post('/api/auth/reset/check', { token })).data.valid, true);
+  assert.equal((await anon.post('/api/auth/reset', { token, password: 'short' })).status, 400, 'mật khẩu quá ngắn');
+  const ok = await anon.post('/api/auth/reset', { token, password: 'newpass456' });
+  assert.equal(ok.status, 200, JSON.stringify(ok.data));
+  assert.equal((await other.get('/api/auth/me')).data.user, null, 'thiết bị khác đã bị đăng xuất');
+  assert.equal((await anon.post('/api/auth/reset', { token, password: 'again789x' })).status, 400, 'link chỉ dùng một lần');
+  assert.equal((await anon.post('/api/auth/reset/check', { token })).data.valid, false);
+  assert.equal((await anon.post('/api/auth/login', { email: 'c@example.com', password: 'secret123' })).status, 401);
+  assert.equal((await anon.post('/api/auth/login', { email: 'c@example.com', password: 'newpass456' })).status, 200);
+  // Yêu cầu link mới làm link cũ (chưa dùng) mất hiệu lực
+  await anon.post('/api/auth/forgot', { email: 'c@example.com' });
+  const t1 = new URL(resetLink(inbox.at(-1))).searchParams.get('token');
+  await anon.post('/api/auth/forgot', { email: 'c@example.com' });
+  assert.equal((await anon.post('/api/auth/reset/check', { token: t1 })).data.valid, false);
+  assert.equal((await anon.post('/api/auth/reset', { token: 'bogus', password: 'whatever123' })).status, 400);
+});

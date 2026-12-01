@@ -134,6 +134,45 @@ export async function sendVerificationEmail(user, req) {
   return link;
 }
 
+// ---- Quên mật khẩu ------------------------------------------------------------------------
+const RESET_TTL_MS = 60 * 60 * 1000; // link đặt lại mật khẩu có hiệu lực 1 giờ, dùng một lần
+
+/** Tạo link đặt lại mật khẩu (vô hiệu link cũ) và gửi tới email của khách. */
+export async function sendPasswordResetEmail(user, req) {
+  const s = await getSettings();
+  const token = crypto.randomBytes(32).toString('base64url');
+  const now = Date.now();
+  await query("DELETE FROM email_tokens WHERE user_id = ? AND purpose = 'reset'", [user.id]);
+  await query("INSERT INTO email_tokens (token_hash, user_id, purpose, expires_at, created_at) VALUES (?, ?, 'reset', ?, ?)",
+    [sha256(token), user.id, now + RESET_TTL_MS, now]);
+  const link = `${siteUrl(s, req)}/reset-password?token=${token}`;
+  const site = s.smtp.fromName || 'Đấu Giá Nhật';
+  await sendMail({
+    to: { name: user.name, address: user.email },
+    subject: `Đặt lại mật khẩu – ${site}`,
+    html: `<p>Xin chào <b>${escapeHtml(user.name)}</b>,</p>
+<p>Chúng tôi nhận được yêu cầu đặt lại mật khẩu cho tài khoản <b>${escapeHtml(user.email)}</b> tại ${escapeHtml(site)}.</p>
+<p style="margin:22px 0"><a href="${escapeHtml(link)}" style="background:#e5484d;color:#fff;text-decoration:none;padding:11px 20px;border-radius:6px;font-weight:bold;display:inline-block">Đặt lại mật khẩu</a></p>
+<p>Link có hiệu lực trong <b>1 giờ</b> và chỉ dùng được một lần. Nếu nút không bấm được, mở link sau:<br><a href="${escapeHtml(link)}">${escapeHtml(link)}</a></p>
+<p style="color:#888;font-size:12px">Nếu bạn không yêu cầu, hãy bỏ qua email này – mật khẩu của bạn không thay đổi.</p>`,
+  });
+  return link;
+}
+
+/** Mã đặt lại mật khẩu còn hiệu lực -> trả về bản ghi (chưa dùng). */
+export async function findResetToken(token) {
+  if (!token || typeof token !== 'string' || token.length > 100) return null;
+  const row = await one("SELECT * FROM email_tokens WHERE token_hash = ? AND purpose = 'reset'", [sha256(token)]);
+  if (!row || row.used_at || Number(row.expires_at) < Date.now()) return null;
+  return row;
+}
+
+/** Đánh dấu đã dùng (chỉ một lần; trả về false nếu đã bị dùng song song). */
+export async function useResetToken(row) {
+  const r = await query("UPDATE email_tokens SET used_at = ? WHERE token_hash = ? AND used_at IS NULL", [Date.now(), row.token_hash]);
+  return r.affectedRows === 1;
+}
+
 /** Kiểm tra mã trong link; hợp lệ -> kích hoạt tài khoản, trả về user. */
 export async function consumeVerificationToken(token) {
   if (!token || typeof token !== 'string' || token.length > 100) return null;

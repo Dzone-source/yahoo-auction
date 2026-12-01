@@ -464,6 +464,11 @@ Mục **Email** trong `/admin`:
 5. Bật **"Bắt buộc xác minh email khi đăng ký"**. Từ đó khách đăng ký sẽ nhận email; bấm link trong email (hiệu lực
    24 giờ) là tài khoản tự kích hoạt và đăng nhập luôn. Chưa xác minh thì không đăng nhập được (có nút gửi lại
    email). Admin có thể kích hoạt tay ở mục **Người dùng** (lọc "Chưa xác minh" → **Kích hoạt**).
+6. **Email thông báo đơn hàng** (bật sẵn): khách nhận email khi đã đặt giá, thắng/không thắng, đã nhận thanh toán,
+   có phí ship Nhật–Việt, hàng tới kho Nhật/về Việt Nam, sẵn sàng lấy/đã gửi, đơn hoàn thành, nạp tiền được duyệt,
+   bị vượt giá. Tắt được ở mục Email; khách tự tắt ở trang **Tài khoản**.
+7. **Quên mật khẩu** (cần SMTP): ở trang đăng nhập khách bấm **Quên mật khẩu?**, nhập email → nhận link đặt lại mật
+   khẩu (hiệu lực 1 giờ, dùng một lần). Đặt xong, mọi thiết bị đang đăng nhập tài khoản đó bị đăng xuất.
 
 **Quên mật khẩu quản trị?** Đặt lại bằng dòng lệnh trên VPS:
 

@@ -16,7 +16,7 @@ export const CATEGORIES = [
 ];
 
 // Trang riêng tư / chỉ dùng khi đã đăng nhập: không cho máy tìm kiếm lập chỉ mục.
-const PRIVATE_PATHS = ['/login', '/register', '/account', '/orders', '/cart', '/admin', '/verify-email'];
+const PRIVATE_PATHS = ['/login', '/register', '/forgot-password', '/reset-password', '/account', '/orders', '/cart', '/admin', '/verify-email'];
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const clip = (s, n) => {
@@ -121,7 +121,7 @@ export function robotsTxt(req) {
   return [
     'User-agent: *',
     'Allow: /',
-    ...['/api/', '/admin', '/account', '/orders', '/cart', '/login', '/register', '/verify-email', '/img'].map((p) => `Disallow: ${p}`),
+    ...['/api/', '/admin', '/account', '/orders', '/cart', '/login', '/register', '/forgot-password', '/reset-password', '/verify-email', '/img'].map((p) => `Disallow: ${p}`),
     '',
     `Sitemap: ${base}/sitemap.xml`,
     '',

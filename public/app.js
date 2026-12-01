@@ -224,6 +224,8 @@ function route() {
   renderUserMenu();
   renderCatnav(null);
   if (pathname === '/login') return renderLogin(new URLSearchParams(search));
+  if (pathname === '/forgot-password') return renderForgot(new URLSearchParams(search));
+  if (pathname === '/reset-password') return renderReset(new URLSearchParams(search));
   if (pathname === '/register') return renderRegister(new URLSearchParams(search));
   if (pathname === '/account') return renderAccount();
   if (pathname === '/terms') return renderTerms();
@@ -2487,8 +2489,13 @@ function renderLogin(params) {
     }
   } },
   err,
-  field('Email', { name: 'email', type: 'email', required: true, autocomplete: 'email', autofocus: true }),
+  field('Email', { name: 'email', type: 'email', required: true, autocomplete: 'email', autofocus: true, value: (() => {
+    try { return sessionStorage.getItem('dgn:forgotEmail') || ''; } catch { return ''; }
+  })() }),
   field('Mật khẩu', { name: 'password', type: 'password', required: true, autocomplete: 'current-password' }),
+  h('div', { class: 'forgot-link' }, h('a', { href: '/forgot-password', 'data-link': true, onclick: () => {
+    try { sessionStorage.setItem('dgn:forgotEmail', f.email.value); } catch { /* bỏ qua */ }
+  } }, 'Quên mật khẩu?')),
   h('label', { class: 'check remember-check' },
     h('input', { type: 'checkbox', name: 'remember', checked: true }),
     h('span', {}, 'Ghi nhớ đăng nhập (tối đa 60 ngày)', h('small', { class: 'muted' }, ' – bỏ chọn nếu dùng máy tính chung'))),
@@ -2498,6 +2505,79 @@ function renderLogin(params) {
   setChildren(app, authCard('Đăng nhập',
     serverConfig.requireLogin ? 'Vui lòng đăng nhập để xem sản phẩm.' : null, f,
     serverConfig.allowRegistration ? ['Chưa có tài khoản? ', h('a', { href: `/register${nextQ}`, 'data-link': true }, 'Đăng ký')] : null));
+}
+
+// ---- Quên mật khẩu / đặt lại mật khẩu ----------------------------------------------------
+function renderForgot() {
+  document.title = 'Quên mật khẩu – Đấu Giá Nhật';
+  renderCatnav(null);
+  const err = formError();
+  const ok = h('div', { class: 'form-ok', hidden: true });
+  const submit = h('button', { class: 'btn btn-primary btn-block', type: 'submit' }, 'Gửi link đặt lại mật khẩu');
+  let saved = '';
+  try { saved = sessionStorage.getItem('dgn:forgotEmail') || ''; } catch { /* bỏ qua */ }
+  const f = h('form', { onsubmit: async (e) => {
+    e.preventDefault();
+    showFormError(err, '');
+    ok.hidden = true;
+    submit.disabled = true;
+    try {
+      const r = await api('/api/auth/forgot', { method: 'POST', json: { email: f.email.value } });
+      ok.textContent = `📧 ${r.message}`;
+      ok.hidden = false;
+      submit.textContent = 'Gửi lại';
+    } catch (ex) {
+      showFormError(err, ex.message);
+    }
+    setTimeout(() => { submit.disabled = false; }, 15000); // tránh bấm gửi liên tục
+  } },
+  err, ok,
+  field('Email đã đăng ký', { name: 'email', type: 'email', required: true, autocomplete: 'email', autofocus: true, value: saved }),
+  submit);
+  setChildren(app, authCard('Quên mật khẩu', 'Nhập email tài khoản, chúng tôi sẽ gửi link để bạn đặt mật khẩu mới.', f,
+    ['Nhớ ra rồi? ', h('a', { href: '/login', 'data-link': true }, 'Đăng nhập')]));
+}
+
+async function renderReset(params) {
+  document.title = 'Đặt lại mật khẩu – Đấu Giá Nhật';
+  renderCatnav(null);
+  const token = params.get('token') || '';
+  // Ẩn mã khỏi thanh địa chỉ / lịch sử trình duyệt sau khi đã đọc.
+  if (token) history.replaceState(null, '', '/reset-password');
+  let check = { valid: false };
+  try {
+    if (token) check = await api('/api/auth/reset/check', { method: 'POST', json: { token } });
+  } catch { /* coi như không hợp lệ */ }
+  if (!check.valid) {
+    setChildren(app, authCard('Link không còn hiệu lực', 'Link đặt lại mật khẩu đã hết hạn (1 giờ) hoặc đã được dùng.',
+      h('a', { class: 'btn btn-primary btn-block', href: '/forgot-password', 'data-link': true }, 'Gửi link mới'),
+      ['', h('a', { href: '/login', 'data-link': true }, 'Về trang đăng nhập')]));
+    return;
+  }
+  const err = formError();
+  const submit = h('button', { class: 'btn btn-primary btn-block', type: 'submit' }, 'Lưu mật khẩu mới');
+  const f = h('form', { onsubmit: async (e) => {
+    e.preventDefault();
+    showFormError(err, '');
+    if (f.password.value !== f.password2.value) return showFormError(err, 'Mật khẩu nhập lại không khớp.');
+    submit.disabled = true;
+    try {
+      await api('/api/auth/reset', { method: 'POST', json: { token, password: f.password.value } });
+      toast('Đã đặt mật khẩu mới. Vui lòng đăng nhập.');
+      try { sessionStorage.setItem('dgn:forgotEmail', check.email || ''); } catch { /* bỏ qua */ }
+      navigate('/login', { replace: true });
+    } catch (ex) {
+      showFormError(err, ex.message);
+      submit.disabled = false;
+    }
+  } },
+  err,
+  field('Email', { value: check.email || '', disabled: true, autocomplete: 'username' }),
+  field('Mật khẩu mới (ít nhất 8 ký tự)', { name: 'password', type: 'password', required: true, minlength: 8, autocomplete: 'new-password', autofocus: true }),
+  field('Nhập lại mật khẩu mới', { name: 'password2', type: 'password', required: true, minlength: 8, autocomplete: 'new-password' }),
+  h('p', { class: 'small muted' }, 'Sau khi đổi, mọi thiết bị đang đăng nhập tài khoản này sẽ bị đăng xuất.'),
+  submit);
+  setChildren(app, authCard('Đặt lại mật khẩu', null, f, null));
 }
 
 // ---- Điều khoản sử dụng & Chính sách hoàn tiền ------------------------------------------

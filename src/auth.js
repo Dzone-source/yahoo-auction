@@ -5,7 +5,7 @@ import crypto from 'node:crypto';
 import { promisify } from 'node:util';
 import express from 'express';
 import { query, one, getSettings } from './db.js';
-import { sendVerificationEmail, consumeVerificationToken, smtpConfigured } from './mailer.js';
+import { sendVerificationEmail, consumeVerificationToken, smtpConfigured, sendPasswordResetEmail, findResetToken, useResetToken } from './mailer.js';
 
 const scrypt = promisify(crypto.scrypt);
 const COOKIE = 'dgn_session';
@@ -378,6 +378,53 @@ export function authRouter() {
       const emailNotify = req.body?.emailNotify === undefined ? Number(req.user.email_notify ?? 1) : (req.body.emailNotify ? 1 : 0);
       await query('UPDATE users SET name = ?, phone = ?, email_notify = ? WHERE id = ?', [name, phone, emailNotify, req.user.id]);
       res.json({ user: publicUser({ ...req.user, name, phone, email_notify: emailNotify }) });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // Quên mật khẩu: luôn trả lời giống nhau (không để lộ email nào đã đăng ký).
+  r.post('/forgot', limiter, async (req, res, next) => {
+    try {
+      const st = await getSettings();
+      if (!smtpConfigured(st)) throw new HttpError(400, 'Hiện chưa gửi được email đặt lại mật khẩu. Vui lòng liên hệ quản trị viên (Zalo) để được hỗ trợ.');
+      const email = String(req.body?.email ?? '').trim().toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new HttpError(400, 'Email không hợp lệ.');
+      const user = await one('SELECT * FROM users WHERE email = ?', [email]);
+      if (user && user.status !== 'locked') {
+        await sendPasswordResetEmail(user, req).catch((err) => console.error('reset-email:', err.message));
+      }
+      res.json({ ok: true, message: 'Nếu email này đã đăng ký, link đặt lại mật khẩu đã được gửi. Vui lòng kiểm tra hộp thư (cả thư rác). Link có hiệu lực 1 giờ.' });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // Kiểm tra link đặt lại mật khẩu còn hiệu lực không (để trang hiện form hay báo hết hạn).
+  r.post('/reset/check', limiter, async (req, res, next) => {
+    try {
+      const row = await findResetToken(req.body?.token);
+      if (!row) return res.json({ valid: false });
+      const u = await one('SELECT email FROM users WHERE id = ?', [row.user_id]);
+      res.json({ valid: !!u, email: u?.email || null });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // Đặt mật khẩu mới bằng link trong email: đăng xuất mọi thiết bị, kích hoạt luôn nếu chưa xác minh email.
+  r.post('/reset', limiter, async (req, res, next) => {
+    try {
+      const row = await findResetToken(req.body?.token);
+      if (!row) throw new HttpError(400, 'Link đặt lại mật khẩu không hợp lệ hoặc đã hết hạn. Vui lòng yêu cầu link mới.', 'reset_invalid');
+      const user = await one('SELECT * FROM users WHERE id = ?', [row.user_id]);
+      if (!user || user.status === 'locked') throw new HttpError(403, 'Tài khoản đã bị khóa. Vui lòng liên hệ quản trị viên.');
+      validatePassword(req.body?.password);
+      if (!(await useResetToken(row))) throw new HttpError(400, 'Link đặt lại mật khẩu đã được dùng. Vui lòng yêu cầu link mới.', 'reset_invalid');
+      await setPassword(user.id, req.body.password);
+      await deleteUserSessions(user.id);
+      await query("UPDATE users SET status = IF(status = 'unverified', 'active', status), email_verified_at = COALESCE(email_verified_at, UTC_TIMESTAMP()) WHERE id = ?", [user.id]);
+      res.json({ ok: true });
     } catch (err) {
       next(err);
     }
