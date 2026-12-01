@@ -457,7 +457,7 @@ Mục **Email** trong `/admin`:
    mật khẩu, email người gửi. Với **Gmail**: bật xác minh 2 bước rồi tạo **Mật khẩu ứng dụng** (App password, 16 ký
    tự) tại myaccount.google.com/apppasswords; dùng mật khẩu đó, không dùng mật khẩu Gmail. Mật khẩu SMTP được mã hóa
    bằng `SECRET_KEY` và không hiển thị lại.
-2. Nhập **Địa chỉ website** (ví dụ `https://daugia.co2.vn`) để link trong email đúng tên miền.
+2. Nhập **Địa chỉ website** (ví dụ `https://omise.vn`) để link trong email đúng tên miền.
 3. Bấm **Gửi email thử** tới hộp thư của bạn.
 4. Sửa **mẫu email kích hoạt** (tiêu đề và nội dung HTML, có xem trước). Biến: `{{name}}`, `{{link}}` (bắt buộc),
    `{{site}}`.
@@ -733,7 +733,7 @@ TEST_DATABASE_URL=mysql://test:testpw@127.0.0.1:3306/yahoo_test npm test
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `ADMIN_NAME` | Khi khởi động: tạo tài khoản quản trị nếu email chưa có; nếu có rồi thì chỉ đảm bảo là quản trị viên (không đổi mật khẩu). |
 | `AUTH_RATE_LIMIT` | Số lần thử đăng nhập/đăng ký tối đa mỗi IP trong 15 phút (mặc định `20`). |
 | `API_RATE_LIMIT`, `SEARCH_RATE_LIMIT`, `IMG_RATE_LIMIT` | Số yêu cầu tối đa mỗi IP mỗi phút: API chung (mặc định `300`), tìm kiếm/dịch (`60`), ảnh (`600`). |
-| `PUBLIC_URL` | Địa chỉ công khai, vd `https://daugia.co2.vn` (dùng cho canonical, sitemap, Open Graph). Bỏ trống thì tự lấy theo tên miền đang truy cập. |
+| `PUBLIC_URL` | Địa chỉ công khai, vd `https://omise.vn` (dùng cho canonical, sitemap, Open Graph). Bỏ trống thì tự lấy theo tên miền đang truy cập. |
 | `SECRET_KEY` | Khóa mã hóa cookie Yahoo (tự sinh). **Không đổi** sau khi đã lưu tài khoản Yahoo. |
 | `CHROMIUM_PATH` | Đường dẫn Chromium khi chạy không dùng Docker (Docker đã cài sẵn). |
 | `AUTO_BID_WORKER` | Đặt `0` để tắt bộ xử lý tự đặt giá. |
@@ -811,6 +811,24 @@ sudo docker compose exec -T db sh -c 'mariadb -uroot -p"$MARIADB_ROOT_PASSWORD" 
 ```
 
 Lưu ý: giữ riêng file `.env` (nhất là `SECRET_KEY`) – thiếu nó thì cookie Yahoo, mật khẩu SMTP đã mã hóa không giải mã được.
+
+## Đổi tên miền (vd sang omise.vn)
+
+1. **DNS**: tạo bản ghi `A` cho `omise.vn` (và `www.omise.vn` nếu muốn) trỏ về IP VPS. Kiểm tra: `getent hosts omise.vn`.
+2. **Trên VPS**:
+
+   ```bash
+   cd /opt/yahoo-auction && sudo bash deploy/update.sh
+   sudo bash deploy/change-domain.sh omise.vn
+   ```
+
+   Script ghi `DOMAIN`, `PUBLIC_URL`, `OLD_DOMAINS` vào `.env`, đặt "Địa chỉ website" = `https://omise.vn`, khởi động lại
+   Caddy (tự xin HTTPS) và ứng dụng. Tên miền cũ (và `www.omise.vn`) **chuyển hướng 301** sang `https://omise.vn`, giữ
+   nguyên đường dẫn. Không muốn chuyển hướng: `sudo NO_REDIRECT=1 bash deploy/change-domain.sh omise.vn`.
+3. **Sau khi đổi**: đăng nhập lại (cookie đăng nhập gắn với tên miền); cập nhật **Authorized redirect URI** của Google
+   Drive thành `https://omise.vn/api/admin/backup/google/callback` rồi bấm "Lưu & kết nối lại" ở mục Sao lưu; thêm
+   `omise.vn` vào Google Search Console và gửi `https://omise.vn/sitemap.xml` (dùng công cụ *Change of address* nếu tên
+   miền cũ đã có trong Search Console); nếu email gửi từ tên miền cũ thì đổi "Email người gửi" ở mục Email.
 
 ## Quy trình đấu giá (trang + popup)
 

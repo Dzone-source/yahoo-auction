@@ -1482,7 +1482,7 @@ async function renderBackup() {
         h('li', {}, 'Ở ', h('b', {}, 'Authorized redirect URIs'), ' thêm đúng địa chỉ: ', h('code', { class: 'gd-uri' }, cfg.redirectUri), ' ',
           h('button', { class: 'btn btn-sm', type: 'button', onclick: () => navigator.clipboard?.writeText(cfg.redirectUri).then(() => toast('Đã sao chép.')) }, 'Sao chép')),
         h('li', {}, 'Dán Client ID và Client secret vào bên dưới, bấm ', h('b', {}, 'Lưu & kết nối'), ', đăng nhập Google và đồng ý.')),
-      cfg.siteUrl ? null : h('p', { class: 'small warn-text' }, 'Lưu ý: nên điền "Địa chỉ website" ở mục Email (vd https://daugia.co2.vn) để Redirect URI dùng đúng tên miền HTTPS.')),
+      cfg.siteUrl ? null : h('p', { class: 'small warn-text' }, 'Lưu ý: nên điền "Địa chỉ website" ở mục Email (vd https://omise.vn) để Redirect URI dùng đúng tên miền HTTPS.')),
     h('div', { class: 'grid2' },
       h('label', { class: 'mini-field' }, h('span', {}, 'Client ID'), cid),
       h('label', { class: 'mini-field' }, h('span', {}, 'Client secret'), csec)),
@@ -1603,7 +1603,7 @@ async function renderEmail() {
     field(sm.passwordSet ? 'Mật khẩu SMTP (đã lưu – để trống nếu không đổi)' : 'Mật khẩu SMTP', inp('password', '', { type: 'password', autocomplete: 'new-password' })),
     field('Email người gửi', inp('fromEmail', sm.fromEmail, { type: 'email', required: true, placeholder: 'no-reply@tenmien.com' })),
     field('Tên người gửi', inp('fromName', sm.fromName, { maxlength: 100 })),
-    field(`Địa chỉ website (dùng trong link, để trống = ${cfg.siteUrlDetected})`, inp('siteUrl', cfg.siteUrl, { placeholder: 'https://daugia.co2.vn' }))),
+    field(`Địa chỉ website (dùng trong link, để trống = ${cfg.siteUrlDetected})`, inp('siteUrl', cfg.siteUrl, { placeholder: 'https://omise.vn' }))),
   h('button', { class: 'btn btn-primary', type: 'submit' }, 'Lưu cấu hình SMTP'));
 
   const testTo = h('input', { class: 'input', type: 'email', placeholder: 'Email nhận thử', value: me.email, style: 'flex:1;min-width:200px' });

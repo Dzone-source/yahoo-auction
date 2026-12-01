@@ -1,4 +1,12 @@
+# Tên miền chính (DOMAIN trong .env): HTTPS tự động bằng Let's Encrypt.
 {$DOMAIN} {
 	encode zstd gzip
 	reverse_proxy app:3000
+}
+
+# Tên miền cũ / phụ (OLD_DOMAINS trong .env, cách nhau dấu phẩy, vd: daugia.co2.vn, www.omise.vn):
+# chuyển hướng vĩnh viễn (301) sang tên miền chính, giữ nguyên đường dẫn -> không mất khách và thứ hạng Google.
+# Để trống thì khối này chỉ nghe một tên giả, không ảnh hưởng gì.
+{$OLD_DOMAINS:http://old-domain.invalid} {
+	redir https://{$DOMAIN}{uri} permanent
 }
