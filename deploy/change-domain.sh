@@ -41,7 +41,9 @@ main() {
   fi
   if [ "$resolved" != "$ip" ]; then
     echo "!! $new đang trỏ về $resolved, không phải IP của VPS này ($ip)."
-    echo "   Nếu dùng Cloudflare (đám mây cam) thì bình thường; nếu không, hãy sửa bản ghi A rồi chạy lại."
+    echo "   - Dùng Cloudflare: để Let's Encrypt cấp chứng chỉ, hãy TẠM chuyển bản ghi $new sang 'DNS only' (đám mây xám),"
+    echo "     chạy lại script này, cấp xong mới bật lại đám mây cam với SSL/TLS = Full (strict)."
+    echo "   - Không dùng Cloudflare: sửa bản ghi A về $ip rồi chạy lại."
     read -r -p "   Vẫn tiếp tục? [y/N] " ok
     [ "${ok:-n}" = "y" ] || exit 1
   fi

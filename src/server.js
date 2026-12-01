@@ -32,6 +32,15 @@ const PUBLIC_DIR = path.join(__dirname, '..', 'public');
 
 const searchCache = new TTLCache({ ttlMs: PRICE_SYNC_MS, max: 300 });
 
+// Dải IP của Cloudflare (https://www.cloudflare.com/ips/): khi website đứng sau Cloudflare, tin header
+// X-Forwarded-For từ các IP này để lấy đúng IP thật của khách (giới hạn số lần thử tính theo từng khách).
+export const CLOUDFLARE_IPS = [
+  '173.245.48.0/20', '103.21.244.0/22', '103.22.200.0/22', '103.31.4.0/22', '141.101.64.0/18', '108.162.192.0/18',
+  '190.93.240.0/20', '188.114.96.0/20', '197.234.240.0/22', '198.41.128.0/17', '162.158.0.0/15', '104.16.0.0/13',
+  '104.24.0.0/14', '172.64.0.0/13', '131.0.72.0/22',
+  '2400:cb00::/32', '2606:4700::/32', '2803:f800::/32', '2405:b500::/32', '2405:8100::/32', '2a06:98c0::/29', '2c0f:f248::/32',
+];
+
 const IMAGE_HOSTS = /(^|\.)(yimg\.jp|yahoo\.co\.jp|yahoo\.net)$/i;
 const MAX_TRANSLATE_CHARS = 30000;
 
@@ -56,7 +65,7 @@ export function createApp() {
   const app = express();
   app.disable('x-powered-by');
   // Tin header X-Forwarded-* từ proxy nội bộ (Caddy/Nginx) để biết IP thật và HTTPS.
-  app.set('trust proxy', process.env.TRUST_PROXY ?? 'loopback, uniquelocal');
+  app.set('trust proxy', process.env.TRUST_PROXY ?? ['loopback', 'uniquelocal', ...CLOUDFLARE_IPS]);
   app.use(securityHeaders);
   app.use(express.json({ limit: '200kb' }));
 
