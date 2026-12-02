@@ -1291,6 +1291,10 @@ function gallery(images, allImages) {
 
 // ---- Đặt giá hộ, đơn, ví -----------------------------------------------------------
 const fmtVnd = (n) => `${Math.round(Number(n) || 0).toLocaleString('vi-VN')} ₫`;
+// Số dư hiển thị dạng "VND ~ JPY" theo tỷ giá hiện tại (ví vẫn lưu bằng VND).
+const balJpy = (v) => (rate() ? Math.floor((Number(v) || 0) / rate()) : null);
+const shortYen = (v) => (v >= 1e5 ? `${Math.round(v / 1e3).toLocaleString('ja-JP')}k` : Number(v || 0).toLocaleString('ja-JP'));
+const fmtBal = (v) => (rate() ? `${fmtVnd(v)} ~ ${yen(balJpy(v))}` : fmtVnd(v));
 const BID_STATUS = {
   pending: ['Chờ đặt giá', 'badge-store'],
   placed: ['Đã đặt giá trên Yahoo', 'badge-buy'],
@@ -1608,7 +1612,7 @@ async function renderBidBox(box, item, opts = {}) {
   h('label', { class: 'field' }, noteIn),
   est,
   h('div', { class: 'bid-balance' },
-    'Số dư: ', h('b', {}, fmtVnd(data.balanceVnd)),
+    'Số dư: ', h('b', {}, fmtBal(data.balanceVnd)),
     enough ? null : [' · ', h('span', { class: 'warn-text' }, `cần tối thiểu ${fmtVnd(need)}`), ' · ',
       h('button', { class: 'link-btn', type: 'button', onclick: () => openTopupDialog(() => again(), {
         amount: need - data.balanceVnd,
@@ -2064,7 +2068,7 @@ async function renderOrders() {
                     toast(ex.message, true);
                   }
                 } }, `Thanh toán ${fmtVnd(inv.dueVnd)} bằng số dư`)
-              : [h('span', { class: 'warn-text' }, `Số dư ${fmtVnd(data.balanceVnd)} chưa đủ, còn thiếu ${fmtVnd(inv.dueVnd - data.balanceVnd)}. `),
+              : [h('span', { class: 'warn-text' }, `Số dư ${fmtBal(data.balanceVnd)} chưa đủ, còn thiếu ${fmtVnd(inv.dueVnd - data.balanceVnd)}. `),
                   h('button', { class: 'btn btn-primary', type: 'button', onclick: () => openTopupDialog(() => renderOrders(), {
                     amount: inv.dueVnd - data.balanceVnd,
                     reason: `Nạp thêm để thanh toán đơn ${b.code || `#${b.id}`} (còn phải trả ${fmtVnd(inv.dueVnd)}, số dư ${fmtVnd(data.balanceVnd)}).`,
@@ -2077,7 +2081,7 @@ async function renderOrders() {
   setChildren(app, h('div', { class: 'orders' },
     h('div', { class: 'orders-head' },
       h('h1', {}, 'Đơn đấu giá của tôi'),
-      h('div', { class: 'balance-chip' }, 'Số dư: ', h('b', {}, fmtVnd(data.balanceVnd)), ' · ', h('a', { href: '/account#wallet', 'data-link': true }, 'Nạp tiền / lịch sử'))),
+      h('div', { class: 'balance-chip' }, 'Số dư: ', h('b', {}, fmtBal(data.balanceVnd)), ' · ', h('a', { href: '/account#wallet', 'data-link': true }, 'Nạp tiền / lịch sử'))),
     h('div', { class: 'seg', role: 'group', 'aria-label': 'Lọc đơn' }, tabs),
     list));
 }
@@ -2227,12 +2231,13 @@ function walletPanel() {
     const requests = t.requests.slice(0, 10);
     setChildren(body,
       h('div', { class: 'wallet-balance' },
-        h('div', {}, h('div', { class: 'muted small' }, 'Số dư khả dụng'), h('strong', {}, fmtVnd(w.balanceVnd))),
+        h('div', {}, h('div', { class: 'muted small' }, 'Số dư khả dụng'), h('strong', {}, fmtVnd(w.balanceVnd)),
+          rate() ? h('div', { class: 'wallet-jpy' }, `~ ${yen(balJpy(w.balanceVnd))}`, h('span', { class: 'muted small' }, ` (1 ¥ = ${rate().toLocaleString('vi-VN')} ₫)`)) : null),
         h('button', { class: 'btn btn-primary btn-lg', type: 'button', onclick: () => openTopupDialog(load) }, '+ Nạp tiền')),
       h('div', { class: 'wallet-sub' },
-        h('div', {}, h('span', { class: 'muted' }, 'Đang giữ cọc'), h('b', {}, fmtVnd(w.heldVnd)),
+        h('div', {}, h('span', { class: 'muted' }, 'Đang giữ cọc'), h('b', {}, fmtBal(w.heldVnd)),
           h('span', { class: 'small muted' }, w.heldCount ? ` (${w.heldCount} đơn đang xử lý – hoàn lại nếu không thắng)` : '')),
-        h('div', {}, h('span', { class: 'muted' }, 'Tổng (số dư + cọc)'), h('b', {}, fmtVnd(w.balanceVnd + w.heldVnd)))),
+        h('div', {}, h('span', { class: 'muted' }, 'Tổng (số dư + cọc)'), h('b', {}, fmtBal(w.balanceVnd + w.heldVnd)))),
       h('p', { class: 'small muted' },
         'Mã khách hàng: ', h('b', {}, t.customerId), ' (dùng làm nội dung chuyển khoản). ',
         `Mỗi đơn đặt giá giữ ${fmtVnd(st.depositVnd)} tiền cọc: không thắng thì hoàn cọc, thắng mà không thanh toán thì mất cọc.`),
@@ -2647,8 +2652,8 @@ function fmtShort(n) {
 // Nút trên header: biểu tượng + nhãn.
 function hbtn({ icon, label, href, onclick, title, cls = '', link = true }) {
   const inner = [h('span', { class: 'hb-icon', 'aria-hidden': 'true' }, icon), h('span', { class: 'hb-label' }, label)];
-  if (href) return h('a', { class: `hbtn ${cls}`, href, title: title || label, 'data-link': link ? true : null, 'aria-current': location.pathname === href.split('#')[0] ? 'page' : null }, inner);
-  return h('button', { class: `hbtn ${cls}`, type: 'button', onclick, title: title || label }, inner);
+  if (href) return h('a', { class: `hbtn ${cls}`, href, title: title || (typeof label === 'string' ? label : null), 'data-link': link ? true : null, 'aria-current': location.pathname === href.split('#')[0] ? 'page' : null }, inner);
+  return h('button', { class: `hbtn ${cls}`, type: 'button', onclick, title: title || (typeof label === 'string' ? label : null) }, inner);
 }
 
 // ---- Hạng thành viên -----------------------------------------------------------------
@@ -2963,7 +2968,7 @@ function renderUserMenu() {
   bar.classList.toggle('logged', !!currentUser);
   if (currentUser) {
     setChildren(bar,
-      hbtn({ icon: '💰', label: fmtShort(currentUser.balanceVnd), href: '/account#wallet', title: `Số dư ví: ${fmtVnd(currentUser.balanceVnd)} – bấm để nạp tiền`, cls: 'hb-wallet' }),
+      hbtn({ icon: '💰', label: [fmtShort(currentUser.balanceVnd), rate() ? h('small', { class: 'hb-sub' }, `~${shortYen(balJpy(currentUser.balanceVnd))}¥`) : null], href: '/account#wallet', title: `Số dư ví: ${fmtBal(currentUser.balanceVnd)} – bấm để nạp tiền`, cls: 'hb-wallet' }),
       withBadge(hbtn({ icon: '📦', label: 'Đơn', href: '/orders', title: 'Đơn đấu giá của tôi' }), unreadCount),
       currentUser.role === 'admin' ? hbtn({ icon: '🛠', label: 'Quản trị', href: '/admin', link: false }) : null,
       cartButton(),

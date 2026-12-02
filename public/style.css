@@ -1345,3 +1345,8 @@ main, .wrap, .card, .order, .orders, .panel { min-width: 0; }
 @keyframes placed-in { from { opacity: 0; transform: translateY(6px) scale(.98); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .bid-current.placed, .placed-dot { animation: none; } }
 .mobile-bar .btn-bid.mb-placed { background: var(--ok); border-color: var(--ok); color: #fff; }
+
+/* ---- Số dư dạng VND ~ JPY ---- */
+.hbtn.hb-wallet .hb-label { display: inline-flex; flex-direction: column; align-items: center; line-height: 1.05; max-width: none; text-align: center; }
+.hbtn.hb-wallet .hb-sub { font-size: 10px; font-weight: 700; opacity: .8; }
+.wallet-jpy { font-size: 15px; font-weight: 700; color: var(--price, #d0021b); margin-top: 2px; font-variant-numeric: tabular-nums; }

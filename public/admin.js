@@ -59,6 +59,10 @@ const fmtDate = (iso) => (iso ? new Date(iso).toLocaleString('vi-VN', { dateStyl
 const fmtNum = (n, d = 0) => Number(n).toLocaleString('vi-VN', { maximumFractionDigits: d });
 const fmtVnd = (n) => `${Math.round(Number(n) || 0).toLocaleString('vi-VN')} ₫`;
 const yen = (n) => (n === null || n === undefined ? '—' : `${Number(n).toLocaleString('ja-JP')} ¥`);
+// Số dư khách hiển thị dạng "VND ~ JPY" theo tỷ giá hiện tại.
+let adminRate = 0;
+const rateReady = fetch('/api/config', { credentials: 'same-origin' }).then((r) => r.json()).then((c) => { adminRate = Number(c.jpyToVnd) || 0; }).catch(() => {});
+const fmtBal = (v) => (adminRate ? `${fmtVnd(v)} ~ ${yen(Math.floor((Number(v) || 0) / adminRate))}` : fmtVnd(v));
 
 function field(label, input) {
   return h('label', { class: 'field' }, h('span', {}, label), input);
@@ -324,6 +328,7 @@ async function renderRate() {
 const userFilter = { q: '', role: '', status: '', page: 1 };
 
 async function renderUsers() {
+  await rateReady;
   const params = new URLSearchParams({ page: userFilter.page });
   for (const k of ['q', 'role', 'status']) if (userFilter[k]) params.set(k, userFilter[k]);
   const data = await api(`/api/admin/users?${params}`);
@@ -362,7 +367,7 @@ async function renderUsers() {
         h('div', { class: 'email' }, u.tier ? `${u.tier.manual ? 'Chỉ định · ' : ''}chi ${fmtVnd(u.tier.spentVnd)} · phí ${feeOf(u.tier)}` : '')),
       h('td', { 'data-label': 'Vai trò' }, roleLabel(u.role)),
       h('td', { 'data-label': 'Trạng thái' }, statusLabel(u.status)),
-      h('td', { 'data-label': 'Số dư' }, h('b', {}, fmtVnd(u.balanceVnd))),
+      h('td', { 'data-label': 'Số dư' }, h('b', {}, fmtBal(u.balanceVnd))),
       h('td', { 'data-label': 'Ngày tạo' }, fmtDate(u.createdAt)),
       h('td', { 'data-label': 'Đăng nhập gần nhất' }, fmtDate(u.lastLoginAt)),
       h('td', { class: 'cell-actions' }, h('div', { class: 'actions' },
@@ -854,7 +859,7 @@ async function walletDialog(u) {
           h('td', {}, fmtVnd(t.balanceAfter)), h('td', { class: 'wrap' }, t.note || '', t.createdBy ? h('div', { class: 'email' }, t.createdBy) : null))))))
     : h('p', { class: 'muted small' }, 'Chưa có giao dịch.');
   openForm(`Ví: ${u.name}`, [
-    h('p', {}, u.email, h('br'), 'Số dư hiện tại: ', h('strong', { style: 'font-size:18px' }, fmtVnd(w.balanceVnd))),
+    h('p', {}, u.email, h('br'), 'Số dư hiện tại: ', h('strong', { style: 'font-size:18px' }, fmtBal(w.balanceVnd))),
     history,
     field('Loại', h('select', { name: 'kind' }, h('option', { value: '1' }, 'Nạp tiền (+)'), h('option', { value: '-1' }, 'Trừ tiền (−)'))),
     field('Số tiền (₫)', h('input', { name: 'amount', type: 'number', min: 1, step: 1, required: true, inputmode: 'numeric', placeholder: 'Ví dụ 200000' })),
@@ -863,7 +868,7 @@ async function walletDialog(u) {
     const amount = Number(f.amount.value) * Number(f.kind.value);
     if (!confirm(`${amount > 0 ? 'Nạp' : 'Trừ'} ${fmtVnd(Math.abs(amount))} cho ${u.email}?`)) throw new Error('Đã hủy.');
     const r = await api(`/api/admin/users/${u.id}/wallet`, { method: 'POST', json: { amountVnd: amount, note: f.note.value } });
-    toast(`Số dư mới của ${u.email}: ${fmtVnd(r.balanceVnd)}`);
+    toast(`Số dư mới của ${u.email}: ${fmtBal(r.balanceVnd)}`);
     if (currentTab() === 'users') renderUsers();
   });
 }
@@ -1574,7 +1579,7 @@ async function renderFinance() {
           h('div', {}, h('span', {}, 'Số tiền khách báo'), h('b', { style: 'font-size:18px' }, fmtVnd(r.amountVnd))),
           h('div', {}, h('span', {}, 'Nội dung CK cần đối chiếu'), h('b', { class: 'price', style: 'font-size:16px' }, r.transferContent)),
           r.creditedVnd !== null ? h('div', {}, h('span', {}, 'Đã cộng'), h('b', { style: 'color:var(--ok)' }, fmtVnd(r.creditedVnd))) : null,
-          h('div', {}, h('span', {}, 'Số dư hiện tại'), h('b', {}, fmtVnd(r.user.balanceVnd)))),
+          h('div', {}, h('span', {}, 'Số dư hiện tại'), h('b', {}, fmtBal(r.user.balanceVnd)))),
         r.customerNote ? h('div', { class: 'order-note' }, 'Khách ghi chú: ', r.customerNote) : null,
         r.adminNote ? h('div', { class: 'order-note' }, 'Ghi chú: ', r.adminNote) : null,
         r.status === 'pending'
