@@ -1493,8 +1493,14 @@ async function renderBidBox(box, item, opts = {}) {
     return;
   }
 
+  const mbBid = document.querySelector('.mobile-bar button.btn-bid');
+  if (mbBid) {
+    mbBid.classList.toggle('mb-placed', !!open);
+    mbBid.textContent = open ? '✓ Đã đặt giá' : 'Đặt giá';
+  }
+
   if (open) {
-    const raiseMin = Math.max(minRaise(open.maxBidJpy), minBid);
+    const raiseMin =Math.max(minRaise(open.maxBidJpy), minBid);
     // Ước tính theo tỷ giá và phí đã chốt khi tạo đơn.
     const raiseEst = bidEstimate({ rateVnd: open.rateVnd, feePercent: open.feePercent, feeFixedVnd: open.feeFixedVnd, paymentFeeJpy: open.paymentFeeJpy, tier: st.tier }, item.shipping);
     const raise = bidStepper(raiseMin, { placeholder: `Từ ${yen(raiseMin)}`, label: 'Giá tối đa mới (¥)',
@@ -1516,12 +1522,19 @@ async function renderBidBox(box, item, opts = {}) {
       }
     } }, raise.el, raiseEst.el, h('button', { class: 'btn btn-primary btn-block', type: 'submit' }, 'Nâng giá'));
     setChildren(box, head,
-      h('div', { class: 'bid-current' },
-        h('div', {}, `Đơn #${open.id} `, statusBadge(open.status)),
-        h('div', {}, 'Giá tối đa của bạn: ', h('b', {}, yen(open.maxBidJpy)), h('span', { class: 'vnd' }, ` · tổng ước tính ${fmtVnd(open.estimate.totalVnd)}`)),
+      h('div', { class: `bid-current placed${open.status === 'pending' ? ' is-pending' : ''}` },
+        h('div', { class: 'placed-title' }, h('span', { class: 'placed-ico', 'aria-hidden': 'true' }, '✓'),
+          h('span', {}, 'Bạn đã đặt giá sản phẩm này')),
+        h('div', { class: 'placed-row' },
+          h('span', { class: 'placed-code' }, `Đơn ${open.code || `#${open.id}`}`),
+          h('span', { class: 'placed-status' }, open.status === 'pending' ? h('span', { class: 'placed-dot' }) : null, BID_STATUS[open.status]?.[0] || open.status)),
+        open.status === 'pending'
+          ? h('div', { class: 'placed-note' }, 'Omise đã nhận đơn và sẽ đặt giá trên Yahoo cho bạn. Có kết quả sẽ báo qua thông báo và email.')
+          : null,
+        h('div', { class: 'placed-max' }, 'Giá tối đa của bạn: ', h('b', {}, yen(open.maxBidJpy)), h('span', { class: 'vnd' }, ` · tổng ước tính ${fmtVnd(open.estimate.totalVnd)}`)),
         h('div', { class: 'small muted' }, `Cọc ${fmtVnd(open.depositVnd)}: ${DEPOSIT_STATUS[open.depositStatus]}`),
         item.price > open.maxBidJpy ? h('div', { class: 'warn-text' }, 'Giá hiện tại đã vượt giá tối đa của bạn. Nâng giá nếu muốn tiếp tục.') : null),
-      tooLate ? lateNotice : [err, raiseForm],
+      tooLate ? lateNotice : [h('div', { class: 'raise-label' }, 'Muốn nâng giá tối đa?'), err, raiseForm],
       h('div', { class: 'bid-links' },
         open.status === 'pending'
           ? h('button', { class: 'link-btn', type: 'button', onclick: async () => {

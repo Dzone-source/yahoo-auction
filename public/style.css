@@ -1319,3 +1319,29 @@ main, .wrap, .card, .order, .orders, .panel { min-width: 0; }
 .top-progress.on { opacity: 1; width: 85%; transition: width 8s cubic-bezier(.1, .7, .2, 1), opacity .2s; }
 .top-progress.on.done { width: 100%; opacity: 0; transition: width .2s ease-out, opacity .3s .1s; }
 @media (prefers-reduced-motion: reduce) { .top-progress.on { transition: none; width: 100%; } }
+
+/* ---- Khung "Bạn đã đặt giá" trên trang sản phẩm ---- */
+.bid-current.placed { gap: 8px; font-size: 13.5px; padding: 14px; border-radius: 12px;
+  border: 2px solid var(--ok); background: color-mix(in srgb, var(--ok) 10%, var(--surface));
+  box-shadow: 0 6px 18px color-mix(in srgb, var(--ok) 18%, transparent); animation: placed-in .45s ease-out; }
+.bid-current.placed.is-pending { border-color: var(--bid); background: color-mix(in srgb, var(--bid) 9%, var(--surface));
+  box-shadow: 0 6px 18px color-mix(in srgb, var(--bid) 20%, transparent); }
+.placed-title { display: flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 800; color: var(--ok); }
+.is-pending .placed-title { color: var(--bid); }
+.placed-ico { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; flex-shrink: 0;
+  background: var(--ok); color: #fff; font-size: 14px; font-weight: 900; }
+.is-pending .placed-ico { background: var(--bid); }
+.placed-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.placed-code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-weight: 800; font-size: 15px; letter-spacing: .3px;
+  padding: 3px 10px; border-radius: 6px; background: var(--surface); border: 1px dashed var(--border-strong); }
+.placed-status { display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px; border-radius: 999px; font-weight: 800; font-size: 13px;
+  background: var(--ok); color: #fff; }
+.is-pending .placed-status { background: var(--bid); }
+.placed-dot { width: 8px; height: 8px; border-radius: 50%; background: #fff; animation: placed-pulse 1.4s ease-in-out infinite; }
+.placed-note { font-size: 12.5px; color: var(--text); opacity: .85; }
+.placed-max b { font-size: 15px; }
+.raise-label { margin-top: 12px; font-weight: 700; font-size: 13px; }
+@keyframes placed-pulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: .35; transform: scale(.7); } }
+@keyframes placed-in { from { opacity: 0; transform: translateY(6px) scale(.98); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .bid-current.placed, .placed-dot { animation: none; } }
+.mobile-bar .btn-bid.mb-placed { background: var(--ok); border-color: var(--ok); color: #fff; }
