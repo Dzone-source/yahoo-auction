@@ -911,6 +911,7 @@ Quay lui: trên VPS cũ `docker compose start app`.
 ## Tỷ giá theo DCOM Money Express
 
 Quản trị → Tỷ giá → "Tỷ giá theo DCOM Money Express": tỷ giá web = tỷ giá JPY→VND trên
-https://sendmoney.co.jp/vi/fx-rate + số ₫ cộng thêm (mặc định +10). Bấm "Cập nhật ngay từ DCOM" để cập nhật tay,
+https://sendmoney.co.jp/vi/fx-rate + số ₫ cộng thêm (mặc định +10); DCOM lỗi thì tự lấy dự phòng từ
+https://www.smileswallet.com/japan/vi/ty-gia/ty-gia-jpy-vnd/. Bấm "Cập nhật ngay từ DCOM" để cập nhật tay,
 hoặc bật tự cập nhật theo chu kỳ (mặc định 30 phút). Tự động không áp dụng khi tỷ giá mới lệch quá 10% hoặc DCOM lỗi
 (giữ tỷ giá cũ và báo admin/Telegram). Mọi lần đổi ghi vào lịch sử tỷ giá. Tắt bộ hẹn giờ bằng `RATE_AUTO=0`.

@@ -1,5 +1,6 @@
 // Tỷ giá Yên -> VND lấy từ DCOM Money Express (https://sendmoney.co.jp/vi/fx-rate) rồi cộng thêm một số ₫ cố định
-// (mặc định +10). Tự cập nhật theo chu kỳ (bật/tắt trong admin) hoặc bấm "Cập nhật ngay".
+// (mặc định +10). DCOM lỗi -> lấy dự phòng từ SmilesWallet (https://www.smileswallet.com/japan/vi/ty-gia/ty-gia-jpy-vnd/).
+// Tự cập nhật theo chu kỳ (bật/tắt trong admin) hoặc bấm "Cập nhật ngay".
 //
 // Trang DCOM có bảng tỷ giá với dòng "Viet Nam Dong (VND)" -> "VND 162.0000" (1 JPY = 162 VND)
 // và chú thích "Cập nhật lúc: 2026-12-02 12:50" (giờ Nhật).
@@ -10,6 +11,8 @@ import { notifyAdmins } from './notify.js';
 
 const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 export const DCOM_URL = () => process.env.DCOM_RATE_URL || 'https://sendmoney.co.jp/vi/fx-rate';
+export const SMILES_URL = () => process.env.SMILES_RATE_URL || 'https://www.smileswallet.com/japan/vi/ty-gia/ty-gia-jpy-vnd/';
+export const SOURCES = { dcom: 'DCOM Money Express', smiles: 'SmilesWallet (dự phòng)' };
 const MAX_JUMP = 0.1; // tự động: bỏ qua nếu tỷ giá mới lệch > 10% so với đang dùng (tránh lỗi dữ liệu)
 
 /** Đọc tỷ giá JPY -> VND từ HTML trang tỷ giá của DCOM. */
@@ -26,21 +29,61 @@ export function parseDcomRate(html) {
   return { rate, updatedAt };
 }
 
-export async function fetchDcomRate() {
+/**
+ * Đọc tỷ giá JPY -> VND từ trang SmilesWallet: khối "forex__inner-rate--to" có <span class="currency">VND</span>
+ * <span class="unit">161.70</span>, ngày giờ ở "date-footnote": "2 Tháng 12, 2026 (Thứ 4) 17:30" (giờ Nhật).
+ */
+export function parseSmilesRate(html) {
+  const s = String(html || '');
+  const box = s.indexOf('forex__inner-rate--to');
+  let m = box >= 0 ? s.slice(box, box + 1500).match(/class="currency">\s*VND\s*<\/span>\s*<span[^>]*class="unit">\s*([\d.,]+)/) : null;
+  if (!m) m = s.match(/VND\s*<\/span>\s*<span[^>]*class="unit">\s*([\d.,]+)/);
+  const rate = m ? Number(m[1].replace(/,/g, '')) : NaN;
+  if (!m) throw new Error('Không thấy tỷ giá VND trên trang SmilesWallet.');
+  if (!Number.isFinite(rate) || rate < 50 || rate > 1000) throw new Error(`Tỷ giá SmilesWallet không hợp lệ: ${m[1]}`);
+  const d = s.match(/date-footnote">\s*(\d{1,2})\s*Tháng\s*(\d{1,2}),\s*(\d{4})[^<]*?(\d{1,2}):(\d{2})/);
+  const updatedAt = d
+    ? new Date(`${d[3]}-${d[2].padStart(2, '0')}-${d[1].padStart(2, '0')}T${d[4].padStart(2, '0')}:${d[5]}:00+09:00`).toISOString()
+    : null;
+  return { rate, updatedAt };
+}
+
+async function fetchHtml(url, label) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 20000);
   try {
-    const res = await fetch(DCOM_URL(), {
+    const res = await fetch(url, {
       headers: { 'user-agent': 'Mozilla/5.0 (compatible; OmiseRateBot/1.0)', 'accept-language': 'vi,en;q=0.8' },
       signal: ctrl.signal,
     });
-    if (!res.ok) throw new Error(`DCOM trả lỗi HTTP ${res.status}.`);
-    return parseDcomRate(await res.text());
+    if (!res.ok) throw new Error(`${label} trả lỗi HTTP ${res.status}.`);
+    return await res.text();
   } catch (err) {
-    if (err.name === 'AbortError') throw new Error('Không kết nối được DCOM (quá thời gian chờ).');
+    if (err.name === 'AbortError') throw new Error(`Không kết nối được ${label} (quá thời gian chờ).`);
     throw err;
   } finally {
     clearTimeout(timer);
+  }
+}
+
+export async function fetchDcomRate() {
+  return parseDcomRate(await fetchHtml(DCOM_URL(), 'DCOM'));
+}
+
+export async function fetchSmilesRate() {
+  return parseSmilesRate(await fetchHtml(SMILES_URL(), 'SmilesWallet'));
+}
+
+/** Lấy tỷ giá: DCOM trước, lỗi thì SmilesWallet. Cả hai lỗi -> báo lỗi gồm cả hai lý do. */
+export async function fetchSourceRate() {
+  try {
+    return { ...(await fetchDcomRate()), source: 'dcom' };
+  } catch (dcomErr) {
+    try {
+      return { ...(await fetchSmilesRate()), source: 'smiles', dcomError: dcomErr.message };
+    } catch (smilesErr) {
+      throw new Error(`DCOM: ${dcomErr.message} SmilesWallet: ${smilesErr.message}`);
+    }
   }
 }
 
@@ -58,6 +101,7 @@ export async function rateAutoConfig() {
     markupVnd: Number.isFinite(markup) ? markup : 10,
     source: 'DCOM Money Express',
     sourceUrl: DCOM_URL(),
+    fallbackUrl: SMILES_URL(),
     last,
   };
 }
@@ -71,15 +115,19 @@ export async function updateRateFromDcom({ auto = false, by = null } = {}) {
   const checkedAt = new Date().toISOString();
   let dcom;
   try {
-    dcom = await fetchDcomRate();
+    dcom = await fetchSourceRate();
   } catch (err) {
     const last = { ...(cfg.last || {}), checkedAt, ok: false, error: err.message };
     await setSetting('rate_auto_last', JSON.stringify(last), by);
     // Báo admin khi lỗi lần đầu (không báo lặp lại mỗi lượt).
     if (auto && cfg.last?.ok !== false) {
-      await notifyAdmins({ type: 'admin_rate', title: '⚠️ Không lấy được tỷ giá DCOM', message: `${err.message} Tỷ giá trên web giữ nguyên.`, link: '/admin#rate' }).catch(() => {});
+      await notifyAdmins({ type: 'admin_rate', title: '⚠️ Không lấy được tỷ giá (DCOM và SmilesWallet)', message: `${err.message} Tỷ giá trên web giữ nguyên.`, link: '/admin#rate' }).catch(() => {});
     }
-    throw new HttpError(502, `Không lấy được tỷ giá DCOM: ${err.message}`);
+    throw new HttpError(502, `Không lấy được tỷ giá: ${err.message}`);
+  }
+  // Chuyển sang nguồn dự phòng: báo admin một lần.
+  if (dcom.source === 'smiles' && cfg.last?.source !== 'smiles') {
+    await notifyAdmins({ type: 'admin_rate', title: 'ℹ️ DCOM lỗi – đang lấy tỷ giá từ SmilesWallet', message: `${dcom.dcomError} Tạm dùng tỷ giá SmilesWallet ${dcom.rate} ₫ (+${cfg.markupVnd}).`, link: '/admin#rate' }).catch(() => {});
   }
   const current = (await getSettings()).jpyToVnd;
   const next = Math.round((dcom.rate + cfg.markupVnd) * 10000) / 10000;
@@ -93,10 +141,13 @@ export async function updateRateFromDcom({ auto = false, by = null } = {}) {
     }
   } else if (next !== current) {
     await setSetting('jpy_vnd_rate', next, by);
-    await query('INSERT INTO rate_history (rate, changed_at, changed_by, source) VALUES (?, UTC_TIMESTAMP(), ?, ?)', [next, by, auto ? 'dcom-auto' : 'dcom']);
+    await query('INSERT INTO rate_history (rate, changed_at, changed_by, source) VALUES (?, UTC_TIMESTAMP(), ?, ?)', [next, by, `${dcom.source}${auto ? '-auto' : ''}`]);
     applied = true;
   }
-  const last = { checkedAt, ok: true, dcomRate: dcom.rate, dcomUpdatedAt: dcom.updatedAt, markupVnd: cfg.markupVnd, rate: next, previous: current, applied, skipped };
+  const last = {
+    checkedAt, ok: true, source: dcom.source, sourceName: SOURCES[dcom.source], dcomError: dcom.dcomError || null,
+    dcomRate: dcom.rate, dcomUpdatedAt: dcom.updatedAt, markupVnd: cfg.markupVnd, rate: next, previous: current, applied, skipped,
+  };
   await setSetting('rate_auto_last', JSON.stringify(last), by);
   return last;
 }
