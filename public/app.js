@@ -2113,7 +2113,6 @@ async function renderOrders() {
                   }
                 } }, `Thanh toán ${fmtVnd(inv.dueVnd)} bằng số dư`)
               : h('div', { class: 'inv-short' },
-                  h('div', { class: 'warn-text' }, `Số dư ${fmtBal(data.balanceVnd)} chưa đủ, còn thiếu ${fmtVnd(inv.dueVnd - data.balanceVnd)}.`),
                   h('button', { class: 'btn btn-primary', type: 'button', onclick: () => openTopupDialog(() => renderOrders(), {
                     amount: inv.dueVnd - data.balanceVnd,
                     reason: `Nạp thêm để thanh toán đơn ${b.code || `#${b.id}`} (còn phải trả ${fmtVnd(inv.dueVnd)}, số dư ${fmtVnd(data.balanceVnd)}).`,
