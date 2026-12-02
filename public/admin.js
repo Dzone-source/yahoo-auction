@@ -961,9 +961,23 @@ async function queueAuto(ids) {
   renderBids();
 }
 
+// Link mở sản phẩm trên Yahoo. Android: mở thẳng ứng dụng Yahoo!オークション nếu đã cài
+// (intent tới package jp.co.yahoo.android.yauction), chưa cài thì tự rơi về trang web.
+// iOS: Yahoo chỉ khai báo Universal Link cho trang chủ, nên mở web (Safari sẽ hiện thanh "Mở trong ứng dụng").
+const YAUCTION_ANDROID = 'jp.co.yahoo.android.yauction';
+const isAndroid = /Android/i.test(navigator.userAgent);
+function yahooItemLink(auctionId) {
+  const path = `/jp/auction/${encodeURIComponent(auctionId)}`;
+  const web = `https://page.auctions.yahoo.co.jp${path}`;
+  if (isAndroid) {
+    return { href: `intent://page.auctions.yahoo.co.jp${path}#Intent;scheme=https;package=${YAUCTION_ANDROID};S.browser_fallback_url=${encodeURIComponent(web)};end` };
+  }
+  return { href: web, target: '_blank', rel: 'noopener' };
+}
+
 function bidActions(b) {
-  const yahoo = h('a', { class: `btn btn-sm${b.status === 'pending' ? ' btn-bid' : ''}`, href: `https://auctions.yahoo.co.jp/jp/auction/${b.auctionId}`, target: '_blank', rel: 'noopener' },
-    b.status === 'pending' ? 'Mở Yahoo để đặt giá ↗' : 'Yahoo ↗');
+  const yahoo = h('a', { class: `btn btn-sm${b.status === 'pending' ? ' btn-bid' : ''}`, ...yahooItemLink(b.auctionId) },
+    b.status === 'pending' ? (isAndroid ? 'Mở app Yahoo để đặt giá ↗' : 'Mở Yahoo để đặt giá ↗') : 'Yahoo ↗');
   const btn = (label, onclick, cls = '') => h('button', { class: `btn btn-sm ${cls}`, type: 'button', onclick: async () => {
     try {
       await onclick();
