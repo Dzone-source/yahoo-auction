@@ -102,6 +102,11 @@ export function stopOutbidMonitor() {
   clearInterval(monitorTimer);
 }
 
+/** Số đơn đang xử lý của khách (chờ đặt giá / đã đặt trên Yahoo) – hiện trên biểu tượng "Đơn". */
+export async function openOrderCount(userId) {
+  return Number((await one("SELECT COUNT(*) AS n FROM bid_requests WHERE user_id = ? AND status IN ('pending','placed')", [userId])).n);
+}
+
 // ---- API: /api/notifications -------------------------------------------------------------
 
 export function notificationsRouter() {
@@ -115,7 +120,7 @@ export function notificationsRouter() {
       [req.user.id],
     );
     const unread = Number((await one('SELECT COUNT(*) AS n FROM notifications WHERE user_id = ? AND read_at IS NULL', [req.user.id])).n);
-    res.json({ notifications: rows.map(publicNotification), unread });
+    res.json({ notifications: rows.map(publicNotification), unread, openOrders: await openOrderCount(req.user.id) });
   }));
 
   r.post('/:id/read', wrap(async (req, res) => {

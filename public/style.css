@@ -1351,3 +1351,9 @@ main, .wrap, .card, .order, .orders, .panel { min-width: 0; }
 .hbtn.hb-wallet .hb-sub { font-size: 10px; font-weight: 700; opacity: .8; }
 .wallet-jpy { font-size: 15px; font-weight: 700; color: var(--price, #d0021b); margin-top: 2px; font-variant-numeric: tabular-nums; }
 .retention-note { margin-top: 16px; text-align: center; }
+
+/* ---- Nút "Đơn": số đơn đang xử lý + chấm thông báo chưa đọc ---- */
+.hb-badge.hb-badge-open { background: var(--bid, #f05a28); }
+.hb-dot { position: absolute; top: -3px; left: -3px; width: 10px; height: 10px; border-radius: 50%;
+  background: var(--price, #d0021b); box-shadow: 0 0 0 2px var(--header-bg); }
+@media (max-width: 760px) { .hdr-actions .hb-dot { top: 0; left: 8px; } }

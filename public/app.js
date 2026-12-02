@@ -137,7 +137,10 @@ async function api(url, opts = {}) {
   }
   if (!res.ok) throw Object.assign(new Error(data?.error || `Lỗi ${res.status}`), { status: res.status, code: data?.code });
   // Có thay đổi (đặt giá, thanh toán, giỏ, đăng nhập…) -> bỏ dữ liệu riêng của tài khoản đã lưu đệm.
-  if (opts.method && opts.method !== 'GET') pageCache.dropUser();
+  if (opts.method && opts.method !== 'GET') {
+    pageCache.dropUser();
+    if (/^\/api\/(bids|intl|admin\/bids)/.test(url)) setTimeout(() => pollNotifications(), 200);
+  }
   return data;
 }
 
@@ -1965,7 +1968,8 @@ async function renderOrders() {
     closed: ['Đã kết thúc', (b) => ['lost', 'rejected', 'cancelled'].includes(b.status)],
     journey: ['🧭 Hành trình', (b) => ['won', 'completed'].includes(b.status)],
   };
-  if (new URLSearchParams(location.search).get('tab') === 'journey') ordersFilter = 'journey';
+  const tabParam = new URLSearchParams(location.search).get('tab');
+  if (['journey', 'open', 'won', 'closed', 'all'].includes(tabParam)) ordersFilter = tabParam;
   const list = h('div', { class: 'order-list' });
   const tabs = Object.entries(groups).map(([key, [label, fn]]) =>
     h('button', { type: 'button', 'aria-pressed': String(ordersFilter === key), onclick: () => {
@@ -2701,6 +2705,16 @@ function withBadge(el, n) {
   return el;
 }
 
+// Nút "Đơn": số = đơn đang xử lý (chờ đặt giá / đã đặt trên Yahoo); chấm đỏ = có thông báo chưa đọc.
+function ordersButton() {
+  const open = Number(currentUser?.openOrders) || 0;
+  const title = [`Đơn đấu giá của tôi`, open ? `${open} đơn đang xử lý` : null, unreadCount ? `${unreadCount} thông báo mới` : null].filter(Boolean).join(' · ');
+  const el = hbtn({ icon: '📦', label: 'Đơn', href: open ? '/orders?tab=open' : '/orders', title, cls: 'hb-orders' });
+  if (open > 0) el.append(h('span', { class: 'hb-badge hb-badge-open', 'aria-label': `${open} đơn đang xử lý` }, open > 99 ? '99+' : open));
+  if (unreadCount > 0) el.append(h('span', { class: 'hb-dot', 'aria-label': `${unreadCount} thông báo mới` }));
+  return el;
+}
+
 // ---- Thông báo (bị vượt giá…) -----------------------------------------------------------
 let unreadCount = 0;
 const shownNotices = new Set();
@@ -2716,8 +2730,10 @@ async function pollNotifications() {
   } catch {
     return;
   }
-  if (data.unread !== unreadCount) {
+  const open = Number(data.openOrders) || 0;
+  if (data.unread !== unreadCount || (data.openOrders !== undefined && open !== (Number(currentUser.openOrders) || 0))) {
     unreadCount = data.unread;
+    if (data.openOrders !== undefined) currentUser.openOrders = open;
     renderUserMenu();
   }
   const fresh = data.notifications.filter((n) => !shownNotices.has(n.id)).reverse();
@@ -3014,7 +3030,7 @@ function renderUserMenu() {
   if (currentUser) {
     setChildren(bar,
       hbtn({ icon: '💰', label: [fmtShort(currentUser.balanceVnd), rate() ? h('small', { class: 'hb-sub' }, `~${shortYen(balJpy(currentUser.balanceVnd))}¥`) : null], href: '/account#wallet', title: `Số dư ví: ${fmtBal(currentUser.balanceVnd)} – bấm để nạp tiền`, cls: 'hb-wallet' }),
-      withBadge(hbtn({ icon: '📦', label: 'Đơn', href: '/orders', title: 'Đơn đấu giá của tôi' }), unreadCount),
+      ordersButton(),
       currentUser.role === 'admin' ? hbtn({ icon: '🛠', label: 'Quản trị', href: '/admin', link: false }) : null,
       cartButton(),
       hbtn({ icon: '👤', label: 'Tài khoản', href: '/account', title: `${currentUser.name} (${currentUser.email})` }),

@@ -22,7 +22,7 @@ import { getItemCached, getShippingCached, liveInfo, PRICE_SYNC_MS } from './ite
 import { bidsRouter, adminBidsRouter, changeBalance } from './bids.js';
 import { autoBidAdminRouter, startAutoBidWorker } from './autobid.js';
 import { topupsRouter, adminTopupsRouter } from './topups.js';
-import { notificationsRouter, startOutbidMonitor } from './notify.js';
+import { notificationsRouter, startOutbidMonitor, openOrderCount } from './notify.js';
 import { backupAdminRouter, startBackupScheduler } from './backup.js';
 import { startRetentionScheduler } from './retention.js';
 import { processRouter, processAdminRouter, processConfig } from './process.js';
@@ -144,7 +144,7 @@ export function createApp() {
         zaloPhone: s.zaloPhone,
         process: (({ popupEnabled, hours }) => ({ popupEnabled, hours }))(processConfig(s)),
         translateProviders: providerOrder().map((p) => p.name),
-        user: req.user ? { ...publicUser(req.user), tier, cartCount: await cartCount(req.user.id) } : null,
+        user: req.user ? { ...publicUser(req.user), tier, cartCount: await cartCount(req.user.id), openOrders: await openOrderCount(req.user.id) } : null,
       });
     } catch (err) {
       next(err);

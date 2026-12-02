@@ -134,6 +134,9 @@ test('admin nạp tiền, khách đặt giá: trừ cọc 200.000 ₫, ước t�
 });
 
 test('khách hủy đơn chờ duyệt -> hoàn cọc', async () => {
+  // Biểu tượng "Đơn" đếm đơn đang xử lý
+  assert.equal((await cust.get('/api/config')).data.user.openOrders, 1);
+  assert.equal((await cust.get('/api/notifications?unread=1')).data.openOrders, 1);
   const list = await cust.get('/api/bids');
   const id = list.data.bids[0].id;
   assert.ok(list.data.bids[0].live, 'có giá hiện tại từ Yahoo');
@@ -143,6 +146,7 @@ test('khách hủy đơn chờ duyệt -> hoàn cọc', async () => {
   assert.equal(r.data.bid.depositStatus, 'refunded');
   assert.equal(r.data.balanceVnd, 450000);
   assert.equal((await cust.post(`/api/bids/${id}/cancel`)).status, 400);
+  assert.equal((await cust.get('/api/config')).data.user.openOrders, 0, 'hủy xong không còn đơn đang xử lý');
 });
 
 test('quy trình admin: đặt giá -> thắng -> hoàn tất giữ cọc; khách không hủy được đơn đã đặt', async () => {
