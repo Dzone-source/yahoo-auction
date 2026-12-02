@@ -352,6 +352,35 @@ test('thuế cập nhật theo Yahoo: giá trực tiếp gồm thuế, bộ theo
   }
 });
 
+test('đơn đã đặt trên Yahoo: không hủy được (kể cả sau khi nâng giá), chỉ nâng giá; đơn chưa đặt sửa lên/xuống được', async () => {
+  await dbQuery("UPDATE bid_requests SET status = 'cancelled', deposit_status = 'refunded' WHERE user_id = ? AND status IN ('pending','placed')", [custId]);
+  await admin.post(`/api/admin/users/${custId}/wallet`, { amountVnd: 300000, note: 'test hủy' });
+  let r = await cust.post('/api/bids', { auctionId: 'u1253589055', maxBidJpy: 20000 });
+  assert.equal(r.status, 201, JSON.stringify(r.data));
+  const id = r.data.bid.id;
+  assert.equal(r.data.bid.placedOnYahoo, false);
+  // Chưa đặt: hạ giá được, nhưng phải cao hơn giá hiện tại trên Yahoo (16.000 ¥, chưa có lượt -> tối thiểu 16.000)
+  assert.equal((await cust.patch(`/api/bids/${id}`, { maxBidJpy: 15000 })).status, 400);
+  r = await cust.patch(`/api/bids/${id}`, { maxBidJpy: 18000 });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.equal(r.data.bid.maxBidJpy, 18000);
+  // Admin đặt trên Yahoo -> khách không hủy được, không hạ được
+  await admin.post(`/api/admin/bids/${id}/status`, { status: 'placed' });
+  assert.equal((await cust.post(`/api/bids/${id}/cancel`)).status, 400);
+  r = await cust.patch(`/api/bids/${id}`, { maxBidJpy: 17000 });
+  assert.equal(r.status, 400);
+  assert.match(r.data.error, /chỉ nâng được/);
+  // Nâng giá -> quay về chờ cập nhật nhưng vẫn không hủy được; admin được báo
+  r = await cust.patch(`/api/bids/${id}`, { maxBidJpy: 19000 });
+  assert.equal(r.status, 200);
+  assert.equal(r.data.bid.status, 'pending');
+  assert.equal(r.data.bid.placedOnYahoo, true);
+  const c = await cust.post(`/api/bids/${id}/cancel`);
+  assert.equal(c.status, 400);
+  assert.match(c.data.error, /không rút lại được/);
+  assert.ok((await admin.get('/api/notifications')).data.notifications.some((n) => n.type === 'admin_raise' && n.bidId === id));
+});
+
 test('phí thanh toán 330 ¥/đơn: chốt theo đơn lúc đặt, cộng vào ước tính và hóa đơn', async () => {
   assert.equal((await admin.put('/api/admin/settings', { paymentFeeJpy: -1 })).status, 400);
   let r = await admin.put('/api/admin/settings', { paymentFeeJpy: 330 });

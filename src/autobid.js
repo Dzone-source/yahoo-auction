@@ -86,7 +86,7 @@ export async function tick() {
 async function finishJob(job, autoStatus, message, screenshot = null, { placed = false } = {}) {
   await query(
     `UPDATE bid_requests SET auto_status = ?, auto_message = ?, auto_screenshot = COALESCE(?, auto_screenshot),
-       auto_finished_at = UTC_TIMESTAMP()${placed ? ", status = 'placed', updated_at = UTC_TIMESTAMP(), updated_by = auto_requested_by" : ''}
+       auto_finished_at = UTC_TIMESTAMP()${placed ? ", status = 'placed', yahoo_placed_at = COALESCE(yahoo_placed_at, UTC_TIMESTAMP()), updated_at = UTC_TIMESTAMP(), updated_by = auto_requested_by" : ''}
      WHERE id = ?`,
     [autoStatus, String(message || '').slice(0, 1000), screenshot, job.id],
   );

@@ -160,6 +160,7 @@ export function publicBid(r, live = null) {
     feeFixedVnd: Number(r.fee_fixed_vnd),
     paymentFeeJpy: Number(r.payment_fee_jpy || 0),
     taxPercent: Number(r.tax_percent || 0),
+    placedOnYahoo: !!r.yahoo_placed_at,
     depositVnd: Number(r.deposit_vnd),
     depositStatus: r.deposit_status,
     status: r.status,
@@ -399,9 +400,12 @@ export function bidsRouter() {
     const bid = await one('SELECT * FROM bid_requests WHERE id = ? AND user_id = ?', [id, req.user.id]);
     if (!bid) throw new HttpError(404, 'Không tìm thấy đơn.');
     if (!OPEN_STATUSES.includes(bid.status)) throw new HttpError(400, 'Đơn này không còn sửa được.');
-    if (maxBid < minRaise(bid.max_bid_jpy)) {
+    if (maxBid === Number(bid.max_bid_jpy)) throw new HttpError(400, 'Giá mới giống giá tối đa hiện tại.');
+    // Đã đặt trên Yahoo: Yahoo không cho hạ giá đã đặt -> chỉ được nâng (cao hơn giá tối đa cũ một bước giá).
+    // Chưa đặt: được sửa lên hoặc xuống. Cả hai trường hợp đều phải cao hơn giá hiện tại trên Yahoo (kiểm tra ở checkAuction).
+    if (bid.yahoo_placed_at && maxBid < minRaise(bid.max_bid_jpy)) {
       const tx = Number(bid.tax_percent) || 0;
-      throw new HttpError(400, `Giá mới phải từ ${withTax(minRaise(bid.max_bid_jpy), tx).toLocaleString('ja-JP')} ¥ trở lên${tx ? ' (đã gồm thuế)' : ''} (giá tối đa hiện tại ${withTax(bid.max_bid_jpy, tx).toLocaleString('ja-JP')} ¥).`);
+      throw new HttpError(400, `Đơn đã đặt giá trên Yahoo nên chỉ nâng được: giá mới phải từ ${withTax(minRaise(bid.max_bid_jpy), tx).toLocaleString('ja-JP')} ¥ trở lên${tx ? ' (đã gồm thuế)' : ''}.`);
     }
     await checkAuction(bid.auction_id, maxBid);
     const result = await withTransaction(async (c) => {
@@ -416,6 +420,13 @@ export function bidsRouter() {
       );
       return c.one('SELECT * FROM bid_requests WHERE id = ?', [id]);
     });
+    if (bid.yahoo_placed_at) {
+      await notifyAdmins({
+        type: 'admin_raise', bidId: id, link: '/admin#bids',
+        title: `⬆️ Khách nâng giá đơn ${orderCode(id)}`,
+        message: `${req.user.name} (${req.user.email}) nâng giá tối đa từ ${Number(bid.max_bid_jpy).toLocaleString('ja-JP')} ¥ lên ${maxBid.toLocaleString('ja-JP')} ¥ (giá đặt trên Yahoo, chưa thuế) cho "${String(bid.title_vi || bid.title || '').slice(0, 80)}". Cập nhật giá mới trên Yahoo.`,
+      }).catch(() => {});
+    }
     res.json({ bid: publicBid(result) });
   }));
 
@@ -439,8 +450,8 @@ export function bidsRouter() {
           admin_note = COALESCE(admin_note, 'Khách tự hủy đơn đã thắng'), updated_at = UTC_TIMESTAMP(), updated_by = ? WHERE id = ?`, [req.user.id, id]);
         return { bid: await c.one('SELECT * FROM bid_requests WHERE id = ?', [id]), kind: 'forfeited', prev: bid };
       }
-      if (bid.status !== 'pending') {
-        throw new HttpError(400, bid.status === 'placed'
+      if (bid.status !== 'pending' || bid.yahoo_placed_at) {
+        throw new HttpError(400, bid.status === 'placed' || bid.yahoo_placed_at
           ? 'Đơn đã được đặt giá trên Yahoo nên không rút lại được. Nếu thắng mà không thanh toán thì sẽ mất tiền cọc.'
           : 'Đơn này không hủy được.');
       }
@@ -550,8 +561,9 @@ export function adminBidsRouter() {
       }
       await c.q(
         `UPDATE bid_requests SET status = ?, final_price_jpy = ?, extra_fee_vnd = ?, ship_fee_jpy = ?, ship_status = ?, tax_percent = ?,
+           yahoo_placed_at = IF(? IN ('placed','won'), COALESCE(yahoo_placed_at, UTC_TIMESTAMP()), yahoo_placed_at),
            admin_note = COALESCE(?, admin_note), updated_at = UTC_TIMESTAMP(), updated_by = ? WHERE id = ?`,
-        [next, finalPrice, extraFee, shipFee, shipStatus, taxPct, adminNote ?? null, req.user.id, id],
+        [next, finalPrice, extraFee, shipFee, shipStatus, taxPct, next, adminNote ?? null, req.user.id, id],
       );
       if (['rejected', 'lost'].includes(next)) {
         await refundDeposit(c, bid, req.user.id, next === 'lost' ? 'không thắng' : 'đơn bị từ chối');

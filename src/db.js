@@ -335,6 +335,11 @@ async function migrate(p) {
   // Phụ phí thu thêm khi giao hàng (vd: hàng cồng kềnh, đóng gói lại) + lý do; intl_fee_vnd là tổng phải trả.
   // Phí thanh toán (¥) chốt theo từng đơn lúc đặt; đơn cũ để NULL = không tính.
   // Thuế tiêu dùng Nhật (%) của sản phẩm lúc đặt (hàng shop thường 10%, người bán cá nhân 0): tiền hàng tính theo giá gồm thuế.
+  // Lúc đơn được đặt giá trên Yahoo lần đầu: từ đó khách không hủy được nữa (kể cả khi nâng giá, đơn quay về chờ cập nhật).
+  if (!(await column('bid_requests', 'yahoo_placed_at'))) {
+    await p.query('ALTER TABLE bid_requests ADD COLUMN yahoo_placed_at DATETIME NULL');
+    await p.query("UPDATE bid_requests SET yahoo_placed_at = updated_at WHERE status IN ('placed','won','lost','completed','forfeited')");
+  }
   if (!(await column('bid_requests', 'tax_percent'))) {
     await p.query('ALTER TABLE bid_requests ADD COLUMN tax_percent DECIMAL(5,2) NOT NULL DEFAULT 0');
   }

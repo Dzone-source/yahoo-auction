@@ -1390,11 +1390,14 @@ const minRaise = (oldMax) => oldMax + bidIncrement(oldMax);
 function bidStepper(min, { placeholder, label = 'Giá tối đa (¥)', onChange, tax = 0 } = {}) {
   const show = (v) => withTax(v, tax);
   const back = (t) => (tax ? Math.floor((Number(t) * 100) / (100 + tax)) : Number(t));
-  const input = h('input', { type: 'number', min: show(min), step: 'any', inputmode: 'numeric', required: true, placeholder, 'aria-label': label, class: 'bs-input' });
+  // Ô chữ (không phải type=number) để hiện dấu chấm phân cách hàng nghìn: 22.000
+  const input = h('input', { type: 'text', inputmode: 'numeric', autocomplete: 'off', required: true, placeholder, 'aria-label': label, class: 'bs-input' });
+  const fmt = (n) => (n ? Number(n).toLocaleString('vi-VN') : '');
+  const typed = () => Number(input.value.replace(/\D/g, '') || 0);
   const hint = h('div', { class: 'bs-hint' });
-  const cur = () => (input.value !== '' && back(input.value) >= min ? back(input.value) : null);
+  const cur = () => (typed() && back(typed()) >= min ? back(typed()) : null);
   const set = (v) => {
-    input.value = String(show(Math.max(min, Math.round(v))));
+    input.value = fmt(show(Math.max(min, Math.round(v))));
     paint();
     onChange?.();
   };
@@ -1414,11 +1417,19 @@ function bidStepper(min, { placeholder, label = 'Giá tối đa (¥)', onChange,
     set(v);
   };
   input.addEventListener('input', () => {
+    // Giữ dấu chấm phân cách khi gõ, đặt lại con trỏ sau đúng số chữ số đã gõ.
+    const pos = input.selectionStart ?? input.value.length;
+    const before = input.value.slice(0, pos).replace(/\D/g, '').length;
+    const d = input.value.replace(/\D/g, '').replace(/^0+(?=\d)/, '').slice(0, 10);
+    input.value = d ? Number(d).toLocaleString('vi-VN') : '';
+    let i = 0;
+    for (let seen = 0; i < input.value.length && seen < before; i++) if (/\d/.test(input.value[i])) seen++;
+    try { input.setSelectionRange(i, i); } catch { /* bỏ qua */ }
     paint();
     onChange?.();
   });
   input.addEventListener('blur', () => {
-    if (input.value !== '' && back(input.value) < min) set(min);
+    if (input.value !== '' && back(typed()) < min) set(min);
   });
   paint();
   const el = h('div', { class: 'bid-stepper' },
@@ -1523,7 +1534,8 @@ async function renderBidBox(box, item, opts = {}) {
   }
 
   if (open) {
-    const raiseMin =Math.max(minRaise(open.maxBidJpy), minBid);
+    // Đã đặt trên Yahoo: chỉ nâng (Yahoo không cho hạ). Chưa đặt: sửa lên/xuống, miễn cao hơn giá hiện tại trên Yahoo.
+    const raiseMin = open.placedOnYahoo ? Math.max(minRaise(open.maxBidJpy), minBid) : minBid;
     // Ước tính theo tỷ giá và phí đã chốt khi tạo đơn.
     const raiseEst = bidEstimate({ rateVnd: open.rateVnd, feePercent: open.feePercent, feeFixedVnd: open.feeFixedVnd, paymentFeeJpy: open.paymentFeeJpy, tier: st.tier }, item.shipping, item.taxPercent !== undefined ? itemTax(item) : Number(open.taxPercent) || 0);
     const raiseTax = item.taxPercent !== undefined ? itemTax(item) : Number(open.taxPercent) || 0;
@@ -1536,30 +1548,33 @@ async function renderBidBox(box, item, opts = {}) {
       err.hidden = true;
       try {
         await api(`/api/bids/${open.id}`, { method: 'PATCH', json: { maxBidJpy: raise.value() } });
-        toast('Đã nâng giá tối đa. Chúng tôi sẽ cập nhật trên Yahoo.');
+        toast(open.placedOnYahoo ? 'Đã nâng giá tối đa. Chúng tôi sẽ cập nhật trên Yahoo.' : 'Đã đổi giá tối đa.');
         if (opts.onDone) opts.onDone('raised', open);
         else again();
       } catch (ex) {
         err.textContent = ex.message;
         err.hidden = false;
       }
-    } }, raise.el, raiseEst.el, h('button', { class: 'btn btn-primary btn-block', type: 'submit' }, 'Nâng giá'));
+    } }, raise.el, raiseEst.el, h('button', { class: 'btn btn-primary btn-block', type: 'submit' }, open.placedOnYahoo ? 'Nâng giá' : 'Đổi giá tối đa'));
     setChildren(box, head,
       h('div', { class: `bid-current placed${open.status === 'pending' ? ' is-pending' : ''}` },
         h('div', { class: 'placed-title' }, h('span', { class: 'placed-ico', 'aria-hidden': 'true' }, '✓'),
           h('span', {}, 'Bạn đã đặt giá sản phẩm này')),
         h('div', { class: 'placed-row' },
           h('span', { class: 'placed-code' }, `Đơn ${open.code || `#${open.id}`}`),
-          h('span', { class: 'placed-status' }, open.status === 'pending' ? h('span', { class: 'placed-dot' }) : null, BID_STATUS[open.status]?.[0] || open.status)),
-        open.status === 'pending'
+          h('span', { class: 'placed-status' }, open.status === 'pending' ? h('span', { class: 'placed-dot' }) : null,
+            open.status === 'pending' && open.placedOnYahoo ? 'Chờ cập nhật giá mới' : BID_STATUS[open.status]?.[0] || open.status)),
+        open.status === 'pending' && !open.placedOnYahoo
           ? h('div', { class: 'placed-note' }, 'Omise đã nhận đơn và sẽ đặt giá trên Yahoo cho bạn. Có kết quả sẽ báo qua thông báo và email.')
-          : null,
+          : h('div', { class: 'placed-note' }, open.status === 'pending'
+            ? 'Bạn vừa nâng giá: Omise sẽ cập nhật giá mới trên Yahoo. Đơn đã đặt trên Yahoo nên không hủy được.'
+            : '🔒 Đã đặt giá trên Yahoo: không hủy được. Bạn chỉ có thể nâng giá tối đa (cao hơn giá hiện tại trên Yahoo).'),
         h('div', { class: 'placed-max' }, 'Giá tối đa của bạn: ', h('b', {}, yen(withTax(open.maxBidJpy, itemTax(item) || open.taxPercent))), h('span', { class: 'vnd' }, ` · tổng ước tính ${fmtVnd(open.estimate.totalVnd)}`)),
         h('div', { class: 'small muted' }, `Cọc ${fmtVnd(open.depositVnd)}: ${DEPOSIT_STATUS[open.depositStatus]}`),
         item.price > open.maxBidJpy ? h('div', { class: 'warn-text' }, 'Giá hiện tại đã vượt giá tối đa của bạn. Nâng giá nếu muốn tiếp tục.') : null),
-      tooLate ? lateNotice : [h('div', { class: 'raise-label' }, 'Muốn nâng giá tối đa?'), err, raiseForm],
+      tooLate ? lateNotice : [h('div', { class: 'raise-label' }, open.placedOnYahoo ? 'Muốn nâng giá tối đa?' : 'Muốn đổi giá tối đa? (phải cao hơn giá hiện tại trên Yahoo)'), err, raiseForm],
       h('div', { class: 'bid-links' },
-        open.status === 'pending'
+        open.status === 'pending' && !open.placedOnYahoo
           ? h('button', { class: 'link-btn', type: 'button', onclick: async () => {
               if (!confirm(`Hủy đơn #${open.id}? Tiền cọc ${fmtVnd(open.depositVnd)} sẽ được hoàn về tài khoản.`)) return;
               try {
@@ -1685,6 +1700,7 @@ async function payIntl(bidId, fee) {
 // Đơn đã đặt giá trên Yahoo không rút lại được nên không có nút.
 function cancelOrderButton(b) {
   if (!['pending', 'won'].includes(b.status)) return null;
+  if (b.status === 'pending' && b.placedOnYahoo) return null; // đã đặt trên Yahoo: không rút lại được
   const won = b.status === 'won';
   return h('button', { class: 'btn btn-sm btn-cancel', type: 'button', onclick: async () => {
     const ref = b.code || `#${b.id}`;
@@ -2042,18 +2058,19 @@ async function renderOrders() {
         b.adminNote ? h('div', { class: 'order-note' }, 'Ghi chú từ chúng tôi: ', b.adminNote) : null,
         h('div', { class: 'order-actions' },
           OPEN_BID.includes(b.status) ? h('button', { class: 'btn btn-sm', type: 'button', onclick: async () => {
-            const next = Math.max(minRaise(b.maxBidJpy), b.live?.price ? b.live.price + bidIncrement(b.live.price) : 0);
+            const liveMin = b.live?.price ? b.live.price + bidIncrement(b.live.price) : 0;
+            const next = b.placedOnYahoo ? Math.max(minRaise(b.maxBidJpy), liveMin) : Math.max(liveMin, 1);
             const tx = Number(b.taxPercent) || 0;
-            const v = prompt(`Giá tối đa mới (¥${tx ? ', đã gồm thuế' : ''}), tối thiểu ${withTax(next, tx).toLocaleString('ja-JP')} ¥:`, String(withTax(next, tx)));
+            const v = prompt(`${b.placedOnYahoo ? 'Đơn đã đặt trên Yahoo nên chỉ nâng được.\n' : ''}Giá tối đa mới (¥${tx ? ', đã gồm thuế' : ''}), phải cao hơn giá hiện tại trên Yahoo – tối thiểu ${withTax(next, tx).toLocaleString('vi-VN')} ¥:`, withTax(next, tx).toLocaleString('vi-VN'));
             if (!v) return;
             try {
               await api(`/api/bids/${b.id}`, { method: 'PATCH', json: { maxBidJpy: tx ? Math.floor((Number(v.replace(/[^\d]/g, '')) * 100) / (100 + tx)) : Number(v.replace(/[^\d]/g, '')) } });
-              toast('Đã nâng giá.');
+              toast(b.placedOnYahoo ? 'Đã nâng giá. Chúng tôi sẽ cập nhật trên Yahoo.' : 'Đã đổi giá tối đa.');
               renderOrders();
             } catch (ex) {
               toast(ex.message, true);
             }
-          } }, 'Nâng giá') : null,
+          } }, b.placedOnYahoo ? 'Nâng giá' : 'Đổi giá') : null,
           cancelOrderButton(b),
 
           b.status === 'completed' && !b.finishedAt
