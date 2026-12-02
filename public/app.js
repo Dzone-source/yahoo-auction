@@ -1579,7 +1579,7 @@ async function renderBidBox(box, item, opts = {}) {
             : '🔒 Đã đặt giá trên Yahoo: không hủy được. Bạn vẫn đổi được giá tối đa (từ giá hiện tại trên Yahoo + một bước giá).'),
         h('div', { class: 'placed-max' }, 'Giá tối đa của bạn: ', h('b', {}, yen(withTax(open.maxBidJpy, itemTax(item) || open.taxPercent))), h('span', { class: 'vnd' }, ` · tổng ước tính ${fmtVnd(open.estimate.totalVnd)}`)),
         h('div', { class: 'small muted' }, `Cọc ${fmtVnd(open.depositVnd)}: ${DEPOSIT_STATUS[open.depositStatus]}`),
-        item.price > open.maxBidJpy ? h('div', { class: 'warn-text' }, 'Giá hiện tại đã vượt giá tối đa của bạn. Nâng giá nếu muốn tiếp tục.') : null),
+        item.price > open.maxBidJpy ? h('div', { class: 'warn-text' }, 'Giá hiện tại đã vượt giá tối đa của bạn. Đổi giá nếu muốn tiếp tục.') : null),
       tooLate ? lateNotice : [h('div', { class: 'raise-label' }, 'Muốn đổi giá tối đa? (từ giá hiện tại trên Yahoo + một bước giá)'), err, raiseForm],
       h('div', { class: 'bid-links' },
         open.status === 'pending' && !open.placedOnYahoo
@@ -2050,7 +2050,7 @@ async function renderOrders() {
           h('div', {}, h('span', {}, `${b.finalPriceJpy ? 'Tổng' : 'Tổng tối đa'} ${b.shipFeeJpy !== null ? '(gồm ship)' : '(chưa ship)'}`), h('b', {}, fmtVnd(b.estimate.totalVnd))),
           h('div', {}, h('span', {}, 'Tiền cọc'), h('b', {}, fmtVnd(b.depositVnd)), h('small', {}, ` · ${DEPOSIT_STATUS[b.depositStatus]}`)),
           null),
-        outbid ? h('div', { class: 'warn-text' }, 'Đang bị vượt giá. Nâng giá nếu muốn tiếp tục đấu.') : null,
+        outbid ? h('div', { class: 'warn-text' }, 'Đang bị vượt giá. Đổi giá nếu muốn tiếp tục đấu.') : null,
         ['won', 'completed'].includes(b.status) ? codeStrip(b) : null,
         b.invoice ? invoiceBox(b) : null,
         b.intl ? intlBox(b) : null,
@@ -2571,12 +2571,13 @@ async function renderCart() {
           it.price > it.order.maxBidJpy ? h('div', { class: 'warn-text small' }, 'Giá hiện tại đã vượt giá tối đa của bạn.') : null) : null,
         h('div', { class: 'order-actions' },
           won ? h('a', { class: `btn btn-sm ${it.order.status === 'won' ? 'btn-bid' : 'btn-primary'}`, href: '/orders', 'data-link': true }, it.order.status === 'won' ? '💳 Thanh toán' : '📦 Xem đơn hàng') : null,
-          it.ended ? null : h('button', { class: 'btn btn-sm btn-bid', type: 'button', onclick: () => quickBidDialog(it.auctionId, {
+          it.ended ? null : h('button', { class: `btn btn-sm ${it.order ? 'btn-primary' : 'btn-bid'}`, type: 'button', onclick: () => quickBidDialog(it.auctionId, {
+            bidId: it.order?.id,
             onDone: (kind) => {
               if (kind === 'placed') toast('Đặt giá thành công. Đơn đã nằm trong mục Đơn đấu giá.');
               renderCart();
             },
-          }) }, it.order ? '⬆ Nâng giá' : '⚡ Đặt giá nhanh'),
+          }) }, it.order ? '✏️ Đổi giá' : '⚡ Đặt giá nhanh'),
           h('a', { class: 'btn btn-sm', href: `/item/${it.auctionId}`, 'data-link': true }, 'Xem'),
           h('button', { class: 'btn btn-sm', type: 'button', onclick: () => remove(it, card) }, 'Xóa'))));
     return card;
@@ -2825,7 +2826,7 @@ function showNextNotice() {
     h('p', {}, n.message),
     h('div', { class: 'dialog-actions' },
       h('button', { class: 'btn', type: 'button', onclick: () => done(false) }, 'Để sau'),
-      n.link ? h('button', { class: 'btn btn-bid', type: 'button', onclick: () => done(true) }, n.type === 'outbid' ? 'Nâng giá ngay' : 'Xem') : null));
+      n.link ? h('button', { class: 'btn btn-bid', type: 'button', onclick: () => done(true) }, n.type === 'outbid' ? 'Đổi giá ngay' : 'Xem') : null));
   document.body.append(dlg);
   dlg.showModal();
 }

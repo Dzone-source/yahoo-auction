@@ -344,7 +344,7 @@ export function bidsRouter() {
         "SELECT id FROM bid_requests WHERE user_id = ? AND auction_id = ? AND status IN ('pending','placed') LIMIT 1",
         [req.user.id, auctionId],
       );
-      if (dup) throw new HttpError(409, `Bạn đã có đơn #${dup.id} đang xử lý cho sản phẩm này. Hãy nâng giá trong đơn đó.`);
+      if (dup) throw new HttpError(409, `Bạn đã có đơn #${dup.id} đang xử lý cho sản phẩm này. Hãy đổi giá trong đơn đó.`);
       const wonDup = await c.one(
         "SELECT id FROM bid_requests WHERE user_id = ? AND auction_id = ? AND status IN ('won','completed') LIMIT 1",
         [req.user.id, auctionId],

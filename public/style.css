@@ -1145,7 +1145,9 @@ textarea.dl-input { resize: vertical; }
 .hbtn.hb-cart .hb-icon { font-size: 18px; }
 
 /* ---- Popup đặt giá nhanh (giỏ hàng) ---- */
-.quickbid-dialog { width: min(480px, calc(100vw - 16px)); max-height: calc(100vh - 24px); overflow-y: auto; padding: 16px; position: relative; }
+.quickbid-dialog { width: min(480px, calc(100vw - 16px)); max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px); overflow-y: auto; overscroll-behavior: contain; padding: 16px; }
+/* Hộp thoại modal vốn là position: fixed (lớp trên cùng) – không ghi đè, nếu không hộp bị lệch khỏi màn hình. */
+.quickbid-dialog[open] { position: fixed; }
 .qb-close { position: absolute; top: 6px; right: 10px; border: 0; background: none; font-size: 26px; line-height: 1; color: var(--muted); cursor: pointer; z-index: 1; }
 .qb-head { display: flex; gap: 12px; align-items: flex-start; padding-right: 22px; margin-bottom: 12px; }
 .qb-img { width: 76px; height: 76px; object-fit: cover; border-radius: 8px; flex-shrink: 0; background: var(--surface-2); }
@@ -1159,7 +1161,18 @@ textarea.dl-input { resize: vertical; }
 .cart-order.cart-won { background: color-mix(in srgb, var(--ok, #16a34a) 12%, var(--surface)); border-left: 3px solid var(--ok, #16a34a); }
 .badge.badge-won { background: color-mix(in srgb, var(--ok, #16a34a) 18%, transparent); color: var(--ok, #16a34a); font-weight: 700; }
 @media (max-width: 640px) {
-  .quickbid-dialog { width: 100vw; max-width: 100vw; margin: auto 0 0; border-radius: 16px 16px 0 0; max-height: 92vh; padding: 14px 12px calc(14px + env(safe-area-inset-bottom)); }
+  /* Điện thoại: bảng trượt từ đáy màn hình, cuộn bên trong, nút đóng luôn nhìn thấy. */
+  .quickbid-dialog[open] { inset: auto 0 0 0; margin: 0; width: 100%; max-width: 100%; border-radius: 16px 16px 0 0;
+    max-height: 90vh; max-height: 90dvh; padding: 0 12px calc(14px + env(safe-area-inset-bottom)); animation: qb-up .22s ease-out; }
+  .quickbid-dialog .qb-close { position: sticky; top: 0; float: right; margin: 0 -4px 0 0; padding: 8px 6px 4px; background: var(--surface); z-index: 2; }
+  .quickbid-dialog .qb-body { padding-top: 14px; }
+  .quickbid-dialog .qb-head { padding-right: 34px; }
+  .quickbid-dialog .bs-quick { flex-wrap: wrap; }
+  .quickbid-dialog .bs-quick button { flex: 1 1 auto; min-width: 0; }
+  .quickbid-dialog .raise-label { font-size: 13.5px; }
+  .quickbid-dialog .bid-current.placed { padding: 12px; }
+  .quickbid-dialog .placed-title { font-size: 15px; }
+  @keyframes qb-up { from { transform: translateY(40px); opacity: .6; } }
 }
 
 /* ---- Phí vận chuyển Nhật–Việt ---- */
@@ -1357,3 +1370,5 @@ main, .wrap, .card, .order, .orders, .panel { min-width: 0; }
 .hb-dot { position: absolute; top: -3px; left: -3px; width: 10px; height: 10px; border-radius: 50%;
   background: var(--price, #d0021b); box-shadow: 0 0 0 2px var(--header-bg); }
 @media (max-width: 760px) { .hdr-actions .hb-dot { top: 0; left: 8px; } }
+
+html:has(dialog.quickbid-dialog[open]) { overflow: hidden; } /* khóa cuộn trang phía sau khi mở hộp đặt giá */
