@@ -890,3 +890,20 @@ Quản trị → Cài đặt → "Bot Telegram cho quản trị viên": dán tok
 nhắn Start cho bot (hoặc thêm bot vào nhóm), bấm "Tìm Chat ID", chọn chat, Bật và "Gửi tin thử".
 Bot gửi mọi thông báo của admin: đơn đặt giá mới, khách thanh toán đơn, thu phí vận chuyển, yêu cầu nạp tiền,
 khách hủy đơn, khách mới đăng ký, sao lưu lỗi. Máy chủ cần ra được `api.telegram.org`.
+
+## Chuyển sang VPS mới (một lệnh)
+
+Trên **VPS cũ**, trong thư mục website:
+
+```bash
+sudo bash deploy/migrate.sh root@IP-VPS-MỚI
+```
+
+Script tự: tạm dừng app cũ (database vẫn chạy) → sao lưu database, `.env` (giữ nguyên `SECRET_KEY` để cookie Yahoo,
+SMTP, Telegram, Google Drive còn giải mã được), mã nguồn kèm git, ảnh chụp tự đặt giá, chứng chỉ HTTPS → gửi sang VPS mới
+qua SSH → cài Docker, khôi phục, so số dòng dữ liệu với VPS cũ → build và chạy. Cuối cùng chỉ cần đổi bản ghi DNS (A) sang IP mới.
+
+Tùy chọn: `SSH_PORT=2222`, `TARGET_DIR=/opt/yahoo-auction`, `KEEP_OLD_RUNNING=1` (không tạm dừng web cũ).
+Không SSH được từ VPS cũ sang VPS mới: `sudo bash deploy/migrate.sh export` trên VPS cũ, chép gói `/root/omise-migrate-*.tar.gz`
+và `deploy/migrate.sh` sang VPS mới, rồi `sudo bash migrate.sh import /đường/dẫn/gói.tar.gz`.
+Quay lui: trên VPS cũ `docker compose start app`.
