@@ -6,7 +6,7 @@ import express from 'express';
 import sanitizeHtml from 'sanitize-html';
 import { query, one, withTransaction, getSettings, setSetting, cachedSettings } from './db.js';
 import { HttpError, requireUser, requireAdmin } from './auth.js';
-import { createNotification } from './notify.js';
+import { createNotification, notifyAdmins } from './notify.js';
 
 const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 const iso = (d) => (d ? new Date(d).toISOString() : null);
@@ -107,6 +107,11 @@ async function afterPaid(bid) {
     type: 'intl', bidId: bid.id, title: `✅ Đã thanh toán phí vận chuyển đơn ${code(bid.id)}`,
     message: `"${shortName(fresh)}": đã thanh toán phí vận chuyển Nhật–Việt.${fresh.vn_arrived_at ? where : ' Chúng tôi sẽ báo khi hàng về kho Việt Nam.'}`,
     link: '/orders',
+  }).catch(() => {});
+  await notifyAdmins({
+    type: 'admin_intl', bidId: bid.id, link: '/admin#bids',
+    title: `✈️ Đã thu phí vận chuyển đơn ${code(bid.id)}`,
+    message: `"${shortName(fresh)}": khách đã thanh toán ${Number(fresh.intl_fee_vnd || 0).toLocaleString('vi-VN')} ₫ phí vận chuyển Nhật–Việt.${fresh.delivery_method ? ` Nhận hàng: ${fresh.delivery_method === 'pickup' ? 'tại kho' : 'giao tận nơi'}.` : ''}`,
   }).catch(() => {});
 }
 

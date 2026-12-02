@@ -7,6 +7,7 @@ import express from 'express';
 import { query, one } from './db.js';
 import { HttpError, requireUser } from './auth.js';
 import { liveInfo, PRICE_SYNC_MS } from './items.js';
+import { sendAdminTelegram } from './telegram.js';
 
 const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 const iso = (d) => (d ? new Date(d).toISOString() : null);
@@ -36,6 +37,8 @@ export async function notifyAdmins({ type, title, message, link = '/admin', bidI
   for (const a of admins) {
     await createNotification(a.id, { type, bidId, title, message, link }).catch((err) => console.error('notify-admin:', err.message));
   }
+  // Bot Telegram của admin (nếu đã bật): gửi một tin cho mỗi sự kiện, chạy nền.
+  sendAdminTelegram({ title, message, link });
   return admins.length;
 }
 

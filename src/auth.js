@@ -81,6 +81,15 @@ export function validatePhone(phone, { required = true } = {}) {
 
 const iso = (d) => (d ? new Date(d).toISOString() : null);
 
+// Báo admin có khách mới đăng ký (trang quản trị + Telegram). Import động để tránh vòng lặp import với notify.js.
+function notifyNewUser(u) {
+  import('./notify.js').then(({ notifyAdmins }) => notifyAdmins({
+    type: 'admin_user', link: '/admin#users',
+    title: '👤 Khách mới đăng ký',
+    message: `${u.name} (${u.email}${u.phone ? ` · ${u.phone}` : ''})${u.status === 'unverified' ? ' – chờ xác minh email' : ''}.`,
+  })).catch(() => {});
+}
+
 export function publicUser(u) {
   if (!u) return null;
   return {
@@ -315,12 +324,14 @@ export function authRouter() {
           emailSent = false;
           console.error('verify-email:', err.message);
         }
+        notifyNewUser(user);
         return res.status(201).json({ needsVerification: true, email: user.email, emailSent });
       }
       const created = await createUser({ name, email, password, phone, phoneRequired: true });
       await acceptTerms(created.id);
       const user = await one('SELECT * FROM users WHERE id = ?', [created.id]);
       await startSession(req, res, user.id);
+      notifyNewUser(user);
       res.status(201).json({ user: publicUser(user) });
     } catch (err) {
       next(err);

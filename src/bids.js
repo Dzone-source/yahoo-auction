@@ -95,6 +95,13 @@ export async function payFromWallet(bidId, opts) {
   const bid = await payFromWalletTx(bidId, opts);
   await addEvent(bid.id, 'paid', 'Đã thanh toán', 'Trừ từ số dư ví');
   await notifyOrderStatus(bid, 'completed');
+  const u = await one('SELECT name, email FROM users WHERE id = ?', [bid.user_id]);
+  const inv = invoiceOf(bid);
+  await notifyAdmins({
+    type: 'admin_paid', bidId: bid.id, link: '/admin#bids',
+    title: `💳 Khách đã thanh toán đơn ${orderCode(bid.id)}`,
+    message: `${u?.name || ''} (${u?.email || ''}) thanh toán ${fmtVnd(inv?.dueVnd ?? 0)} cho "${String(bid.title_vi || bid.title || '').slice(0, 80)}" – giá thắng ${Number(bid.final_price_jpy || 0).toLocaleString('ja-JP')} ¥. Có thể mua hàng / theo dõi vận chuyển.`,
+  }).catch(() => {});
   return bid;
 }
 
@@ -357,6 +364,11 @@ export function bidsRouter() {
     const u = await one('SELECT balance_vnd FROM users WHERE id = ?', [req.user.id]);
     // Sản phẩm khách đã đặt giá tự vào giỏ hàng để theo dõi (giỏ đầy thì bỏ qua, không ảnh hưởng đơn).
     await addCartItem(req.user.id, auctionId).catch(() => false);
+    await notifyAdmins({
+      type: 'admin_order', bidId, link: '/admin#bids',
+      title: `🆕 Đơn đặt giá mới ${orderCode(bidId)}`,
+      message: `${req.user.name} (${req.user.email}${req.user.phone ? ` · ${req.user.phone}` : ''}) đặt giá tối đa ${Number(bid.max_bid_jpy).toLocaleString('ja-JP')} ¥ cho "${String(bid.title_vi || bid.title || '').slice(0, 80)}" (${bid.auction_id}).${bid.end_time ? ` Kết thúc: ${new Date(bid.end_time).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}.` : ''}${bid.customer_note ? ` Ghi chú: ${bid.customer_note}` : ''}`,
+    }).catch(() => {});
     res.status(201).json({ bid: publicBid(bid), balanceVnd: Number(u.balance_vnd), cartCount: await cartCount(req.user.id) });
   }));
 

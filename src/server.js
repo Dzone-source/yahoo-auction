@@ -25,6 +25,7 @@ import { topupsRouter, adminTopupsRouter } from './topups.js';
 import { notificationsRouter, startOutbidMonitor, openOrderCount } from './notify.js';
 import { backupAdminRouter, startBackupScheduler } from './backup.js';
 import { startRetentionScheduler } from './retention.js';
+import { telegramAdminRouter } from './telegram.js';
 import { processRouter, processAdminRouter, processConfig } from './process.js';
 import { pagesRouter, landingHtml, LANDING_SLUGS } from './landing.js';
 import { remoteLoginRouter } from './remote-login.js';
@@ -118,6 +119,7 @@ export function createApp() {
   app.get('/verify-email', verifyEmailHandler);
   app.use('/api/admin', adminTopupsRouter());
   app.use('/api/admin', backupAdminRouter());
+  app.use('/api/admin', telegramAdminRouter());
   app.use('/api/process', processRouter());
   app.use('/api/pages', pagesRouter());
   app.use('/api/admin', processAdminRouter());

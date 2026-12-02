@@ -837,7 +837,87 @@ async function renderSettings() {
     bankSettingsPanel(settings),
     bidSettingsPanel(settings),
     await retentionPanel(),
+    telegramPanel(),
   );
+}
+
+// Bot Telegram gửi tin mới nhất cho admin (đơn mới, thanh toán, nạp tiền, hủy đơn, khách mới, sao lưu lỗi…).
+function telegramPanel() {
+  const body = h('div', {}, h('div', { class: 'skeleton loading-line' }));
+  const panel = h('section', { class: 'panel', id: 'telegram' }, h('h2', {}, '✈️ Bot Telegram cho quản trị viên'), body);
+  const run = (fn) => async (e) => {
+    const btn = e?.currentTarget;
+    if (btn) btn.disabled = true;
+    try {
+      await fn();
+    } catch (ex) {
+      toast(ex.message, true);
+    }
+    if (btn) btn.disabled = false;
+  };
+  const load = async () => {
+    const st = await api('/api/admin/telegram');
+    const tokenIn = h('input', { class: 'input', type: 'password', autocomplete: 'off', placeholder: st.tokenSet ? '•••••••• (đã lưu – nhập token mới để thay)' : '123456789:AAH…' });
+    const chatsIn = h('input', { class: 'input', type: 'text', value: st.chatIds.join(', '), placeholder: 'Ví dụ 123456789, -1001234567890' });
+    const found = h('div', { class: 'tg-found' });
+    const save = (extra = {}) => api('/api/admin/telegram', { method: 'PUT', json: extra });
+    setChildren(body,
+      h('ol', { class: 'small tg-steps' },
+        h('li', {}, 'Mở Telegram, nhắn ', h('a', { href: 'https://t.me/BotFather', target: '_blank', rel: 'noopener' }, '@BotFather'), ' → gửi ', h('code', {}, '/newbot'), ' → đặt tên → nhận ', h('b', {}, 'token'), ' và dán vào ô dưới.'),
+        h('li', {}, 'Mở bot vừa tạo và bấm ', h('b', {}, 'Start'), ' (hoặc thêm bot vào nhóm quản trị rồi nhắn một tin trong nhóm).'),
+        h('li', {}, 'Bấm ', h('b', {}, '“Tìm Chat ID”'), ' → chọn chat → ', h('b', {}, 'Bật'), ' → ', h('b', {}, '“Gửi tin thử”'), '.')),
+      h('div', { class: 'tg-status small' },
+        st.tokenSet ? ['🤖 Bot: ', h('b', {}, st.bot?.username ? `@${st.bot.username}` : 'đã lưu token')] : '🤖 Chưa có token bot.',
+        ' · ', st.enabled ? h('b', { class: 'ok-text' }, '✅ Đang bật') : h('span', { class: 'muted' }, '🔕 Đang tắt'),
+        st.secretKey ? null : h('div', { class: 'form-error' }, 'Máy chủ chưa có SECRET_KEY nên không lưu token được.')),
+      h('label', { class: 'field' }, h('span', {}, 'Token bot'), tokenIn),
+      h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' },
+        h('button', { class: 'btn btn-primary btn-sm', type: 'button', onclick: run(async () => {
+          if (!tokenIn.value.trim()) throw new Error('Nhập token bot.');
+          await save({ token: tokenIn.value.trim() });
+          toast('Đã lưu token bot.');
+          load();
+        }) }, 'Lưu token'),
+        st.tokenSet ? h('button', { class: 'btn btn-sm', type: 'button', onclick: run(async () => {
+          if (!confirm('Xóa token bot và tắt gửi Telegram?')) return;
+          await save({ clearToken: true });
+          load();
+        }) }, 'Xóa token') : null),
+      h('label', { class: 'field', style: 'margin-top:12px' }, h('span', {}, 'Chat ID nhận tin (nhiều chat cách nhau bằng dấu phẩy)'), chatsIn),
+      h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' },
+        h('button', { class: 'btn btn-sm', type: 'button', disabled: !st.tokenSet, onclick: run(async () => {
+          const r = await api('/api/admin/telegram/detect', { method: 'POST', json: {} });
+          if (!r.chats.length) {
+            setChildren(found, h('p', { class: 'small warn-text' }, 'Chưa thấy tin nhắn nào. Hãy mở bot trên Telegram, bấm Start (hoặc nhắn một tin trong nhóm có bot) rồi bấm lại.'));
+            return;
+          }
+          setChildren(found, h('p', { class: 'small' }, 'Bấm để thêm:'), h('div', { class: 'row', style: 'gap:6px;flex-wrap:wrap' },
+            r.chats.map((c) => h('button', { class: 'btn btn-sm', type: 'button', onclick: () => {
+              const list = chatsIn.value.split(/[\s,;]+/).filter(Boolean);
+              if (!list.includes(c.id)) list.push(c.id);
+              chatsIn.value = list.join(', ');
+            } }, `${c.type === 'private' ? '👤' : '👥'} ${c.name} (${c.id})`))));
+        }) }, '🔍 Tìm Chat ID'),
+        h('button', { class: 'btn btn-primary btn-sm', type: 'button', onclick: run(async () => {
+          await save({ chatIds: chatsIn.value });
+          toast('Đã lưu Chat ID.');
+          load();
+        }) }, 'Lưu Chat ID')),
+      found,
+      h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap;margin-top:12px' },
+        st.enabled
+          ? h('button', { class: 'btn btn-sm', type: 'button', onclick: run(async () => { await save({ enabled: false }); toast('Đã tắt gửi Telegram.'); load(); }) }, 'Tắt')
+          : h('button', { class: 'btn btn-bid btn-sm', type: 'button', disabled: !st.tokenSet || !st.chatIds.length, onclick: run(async () => { await save({ enabled: true }); toast('Đã bật gửi tin Telegram.'); load(); }) }, '✈️ Bật gửi Telegram'),
+        h('button', { class: 'btn btn-sm', type: 'button', disabled: !st.tokenSet || !st.chatIds.length, onclick: run(async () => {
+          const r = await api('/api/admin/telegram/test', { method: 'POST', json: {} });
+          toast(`Đã gửi tin thử tới ${r.sent} chat.`);
+        }) }, 'Gửi tin thử')),
+      h('p', { class: 'muted small', style: 'margin-top:10px' },
+        'Bot gửi: 🆕 đơn đặt giá mới · 💳 khách thanh toán đơn · ✈️ thu phí vận chuyển · 💰 yêu cầu nạp tiền · ❌ khách hủy đơn · 👤 khách mới đăng ký · ⚠️ sao lưu lỗi. ',
+        'Token được mã hóa trên máy chủ, không hiện lại. Link trong tin dùng “Địa chỉ website” ở mục Email.'));
+  };
+  load().catch((ex) => setChildren(body, h('div', { class: 'form-error' }, ex.message)));
+  return panel;
 }
 
 // Thời hạn lưu dữ liệu đơn đã kết thúc (sau đó tự xóa).
@@ -2039,14 +2119,20 @@ function popNote(n) {
 }
 function toggleNotePanel(force) {
   notePanel.hidden = force !== undefined ? !force : !notePanel.hidden;
+  document.body.classList.toggle('np-open', !notePanel.hidden);
   if (notePanel.hidden) return;
+  // Điện thoại: khung cố định ngay dưới header, rộng hết màn hình.
+  const hdr = bellBtn.closest('header');
+  notePanel.style.setProperty('--np-top', `${Math.round((hdr || bellBtn).getBoundingClientRect().bottom) + 6}px`);
   setChildren(notePanel,
     h('div', { class: 'np-head' }, h('b', {}, 'Thông báo'),
-      h('button', { class: 'link-btn small', type: 'button', onclick: async () => {
-        await api('/api/notifications/read-all', { method: 'POST', json: {} }).catch(() => {});
-        await pollAdminNotes();
-        toggleNotePanel(true);
-      } }, 'Đánh dấu đã đọc')),
+      h('div', { class: 'np-actions' },
+        h('button', { class: 'link-btn small', type: 'button', onclick: async () => {
+          await api('/api/notifications/read-all', { method: 'POST', json: {} }).catch(() => {});
+          await pollAdminNotes();
+          toggleNotePanel(true);
+        } }, 'Đánh dấu đã đọc'),
+        h('button', { class: 'np-close', type: 'button', 'aria-label': 'Đóng', onclick: () => toggleNotePanel(false) }, '×'))),
     pushToggle(),
     adminNotes.length
       ? adminNotes.slice(0, 20).map((n) => h('button', { type: 'button', class: `np-item${n.read ? '' : ' unread'}`, onclick: () => { toggleNotePanel(false); openNoteLink(n); setTimeout(pollAdminNotes, 300); } },
@@ -2056,6 +2142,7 @@ function toggleNotePanel(force) {
 document.addEventListener('click', (e) => {
   if (!notePanel.hidden && !notePanel.contains(e.target) && !bellBtn.contains(e.target)) toggleNotePanel(false);
 });
+window.addEventListener('hashchange', () => { if (!notePanel.hidden) toggleNotePanel(false); });
 
 async function pollAdminNotes() {
   let data;

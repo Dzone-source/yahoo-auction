@@ -883,3 +883,10 @@ chưa thanh toán, đang vận chuyển hoặc còn giữ cọc không bị xóa
 Khách bật/tắt ở Tài khoản → "Thông báo qua email" (có nút gửi thử). Email gửi cùng các sự kiện như thông báo trình duyệt:
 bị vượt giá, thắng/thua, đơn cập nhật, hàng tới kho, giao hàng, nạp tiền. Cần cấu hình SMTP và bật "Email thông báo đơn hàng"
 ở Quản trị → Email.
+
+## Bot Telegram cho quản trị viên
+
+Quản trị → Cài đặt → "Bot Telegram cho quản trị viên": dán token từ @BotFather (mã hóa bằng `SECRET_KEY`),
+nhắn Start cho bot (hoặc thêm bot vào nhóm), bấm "Tìm Chat ID", chọn chat, Bật và "Gửi tin thử".
+Bot gửi mọi thông báo của admin: đơn đặt giá mới, khách thanh toán đơn, thu phí vận chuyển, yêu cầu nạp tiền,
+khách hủy đơn, khách mới đăng ký, sao lưu lỗi. Máy chủ cần ra được `api.telegram.org`.
