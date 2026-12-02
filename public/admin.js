@@ -682,7 +682,7 @@ async function processSettingsPanel() {
       h('div', { class: 'desc' }, 'Khách thấy popup khi đăng nhập / vào website, rồi nhắc lại sau số giờ bên dưới (tính riêng từng khách, trên mọi thiết bị).'))),
     h('div', { class: 'row', style: 'gap:8px;align-items:center;margin:8px 0' }, h('span', {}, 'Nhắc lại sau'), hours, h('span', {}, 'giờ'),
       h('span', { class: 'small muted' }, '(mặc định 12 giờ)')),
-    h('p', { class: 'muted small' }, 'Nội dung HTML (tiêu đề, danh sách…) dùng chung cho popup và trang ', h('a', { href: '/process', target: '_blank' }, 'Quy trình đấu giá ↗'), '.'),
+    h('p', { class: 'muted small' }, 'Nội dung HTML (tiêu đề, danh sách…) dùng chung cho popup và trang ', h('a', { href: '/process', target: '_blank' }, 'Quy trình đấu giá ↗'), '. Mã tự điền theo cài đặt: ', h('code', {}, '{{deposit}}'), ' (tiền cọc), ', h('code', {}, '{{minBalance}}'), ' (số dư tối thiểu), ', h('code', {}, '{{topupMin}}'), ' (nạp tối thiểu).'),
     h('div', { class: 'grid2' }, ta, preview),
     h('label', { class: 'check', style: 'margin-top:8px' }, reset, h('span', {}, 'Hiện lại popup cho tất cả khách ở lần vào tới (dùng khi vừa đổi nội dung quan trọng)')),
     h('div', { class: 'row', style: 'gap:8px;margin-top:8px' },

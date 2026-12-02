@@ -230,6 +230,16 @@ test('thống kê biểu đồ: tổng phí đặt hộ đã thu tính theo đơ
 test('quy trình đấu giá: trang công khai, popup nhắc mỗi N giờ (admin chỉnh), đánh dấu đã xem', async () => {
   const pub = (await client().get('/api/process')).data;
   assert.match(pub.html, /Quy trình đấu giá/);
+  // Tiền cọc trong nội dung luôn theo cài đặt admin (kể cả bản lưu từ mặc định cũ ghi cứng 200.000 ₫)
+  assert.match(pub.html, /200\.000 ₫ tiền cọc/);
+  assert.doesNotMatch(pub.html, /\{\{/);
+  assert.equal((await admin.put('/api/admin/settings', { bidDepositVnd: 100000 })).status, 200);
+  assert.match((await client().get('/api/process')).data.html, /100\.000 ₫ tiền cọc/);
+  await query("INSERT INTO settings (skey, value) VALUES ('process_html', '<h2>Quy trình riêng</h2><p>Mỗi đơn giữ <b>200.000 ₫ tiền cọc</b> nhé.</p>') ON DUPLICATE KEY UPDATE value = VALUES(value)");
+  await admin.put('/api/admin/process', { popupEnabled: true }); // làm mới bộ nhớ đệm cài đặt
+  assert.match((await client().get('/api/process')).data.html, /100\.000 ₫ tiền cọc/);
+  await query("UPDATE settings SET value = '' WHERE skey = 'process_html'");
+  assert.equal((await admin.put('/api/admin/settings', { bidDepositVnd: 200000 })).status, 200);
   assert.equal(pub.popupEnabled, true);
   assert.equal(pub.hours, 12);
   let cfg = (await cust.get('/api/config')).data;

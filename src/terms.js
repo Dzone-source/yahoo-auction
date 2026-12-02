@@ -80,7 +80,7 @@ export function cleanTermsHtml(html) {
 }
 
 const vnd = (n) => `${Number(n).toLocaleString('vi-VN')} ₫`;
-function fill(html, s, req) {
+export function fill(html, s, req) {
   const site = (s.siteUrl || (req ? `${req.protocol}://${req.get('host')}` : '')).replace(/^https?:\/\//, '').replace(/\/$/, '') || 'Đấu giá co2.vn';
   const vars = {
     deposit: vnd(s.bidDepositVnd),

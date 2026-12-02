@@ -3,6 +3,7 @@ import express from 'express';
 import { query, getSettings, setSetting, cachedSettings } from './db.js';
 import { HttpError, requireUser, requireAdmin } from './auth.js';
 import { cleanRatesHtml } from './intlship.js';
+import { fill } from './terms.js';
 
 const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
@@ -11,7 +12,7 @@ export const DEFAULT_PROCESS_HTML = `<h2>Quy trình đấu giá Yahoo! Auctions 
 <h3>1. Đăng ký và nạp tiền vào ví</h3>
 <ul>
 <li>Đăng ký tài khoản bằng email và số điện thoại.</li>
-<li>Nạp tiền bằng chuyển khoản / mã QR. Mỗi đơn đặt giá giữ <b>200.000 ₫ tiền cọc</b> (hoàn lại nếu không thắng).</li>
+<li>Nạp tiền bằng chuyển khoản / mã QR. Mỗi đơn đặt giá giữ <b>{{deposit}} tiền cọc</b> (hoàn lại nếu không thắng). Số dư tối thiểu để đặt giá: <b>{{minBalance}}</b>.</li>
 </ul>
 <h3>2. Tìm sản phẩm</h3>
 <ul>
@@ -41,6 +42,13 @@ export const DEFAULT_PROCESS_HTML = `<h2>Quy trình đấu giá Yahoo! Auctions 
 </ul>
 <p>Cần hỗ trợ? Liên hệ chúng tôi qua nút <b>Zalo</b> ở góc màn hình.</p>`;
 
+// Số tiền cọc / số dư tối thiểu luôn lấy theo cài đặt hiện tại ({{deposit}}, {{minBalance}}…).
+// Nội dung đã lưu từ bản mặc định cũ (ghi cứng 200.000 ₫) cũng được đổi sang tiền cọc hiện tại.
+export function fillProcess(html, s, req) {
+  const legacy = String(html || '').replace(/<b>\s*200\.000\s*₫\s*tiền cọc\s*<\/b>/g, '<b>{{deposit}} tiền cọc</b>');
+  return fill(cleanRatesHtml(legacy), s, req);
+}
+
 export function processConfig(s = cachedSettings()) {
   const hours = Number(s?.processPopupHours);
   return {
@@ -54,9 +62,10 @@ export function processConfig(s = cachedSettings()) {
 /** Trang công khai + đánh dấu khách đã xem popup. */
 export function processRouter() {
   const r = express.Router();
-  r.get('/', wrap(async (_req, res) => {
-    const c = processConfig(await getSettings());
-    res.json({ html: cleanRatesHtml(c.html), popupEnabled: c.popupEnabled, hours: c.hours });
+  r.get('/', wrap(async (req, res) => {
+    const s = await getSettings();
+    const c = processConfig(s);
+    res.json({ html: fillProcess(c.html, s, req), popupEnabled: c.popupEnabled, hours: c.hours });
   }));
   r.post('/seen', requireUser, wrap(async (req, res) => {
     await query('UPDATE users SET process_seen_at = UTC_TIMESTAMP() WHERE id = ?', [req.user.id]);
