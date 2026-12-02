@@ -254,11 +254,15 @@ function cachedApi(url) {
   }
   return pageCache.get(url, () => {
     if (location.pathname + location.search !== at) return;
-    const a = document.activeElement;
-    if (document.querySelector('dialog[open]') || (a && a !== document.body && app.contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))) return;
-    if (appEdited) return;
+    if (!canSoftRefresh()) return;
     route({ soft: true });
   });
+}
+// Được tự vẽ lại trang không: không khi khách đang gõ/chọn, đã sửa ô nhập, hoặc đang mở hộp thoại.
+function canSoftRefresh() {
+  const a = document.activeElement;
+  if (document.querySelector('dialog[open]') || (a && a !== document.body && app.contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))) return false;
+  return !appEdited;
 }
 // Khách đã gõ/chọn trên trang hiện tại -> không tự vẽ lại trang.
 let appEdited = false;
@@ -2759,6 +2763,26 @@ let noticeQueue = [];
 let noticeOpen = false;
 let pollTimer = null;
 
+// Đồng bộ ngay với thay đổi từ admin (thắng/thua, giá, phí ship, giao hàng, nạp tiền…): máy chủ trả "dấu phiên bản"
+// dữ liệu của khách; dấu đổi -> bỏ dữ liệu đã lưu đệm và vẽ lại trang đang xem (giữ vị trí cuộn).
+let lastSync = null;
+const SYNC_PAGES = /^\/(orders|cart|account|item\/)/;
+function syncFromServer(data) {
+  if (!data?.syncVersion) return;
+  if (lastSync === null) { lastSync = data.syncVersion; return; }
+  if (data.syncVersion === lastSync) return;
+  pageCache.dropUser();
+  if (currentUser && data.balanceVnd !== undefined && data.balanceVnd !== currentUser.balanceVnd) {
+    currentUser.balanceVnd = data.balanceVnd;
+    renderUserMenu();
+  }
+  if (!SYNC_PAGES.test(location.pathname)) { lastSync = data.syncVersion; return; }
+  // Khách đang thao tác: giữ nguyên, lần kiểm tra sau (hoặc khi đóng hộp thoại) sẽ cập nhật.
+  if (!canSoftRefresh()) return;
+  lastSync = data.syncVersion;
+  route({ soft: true });
+}
+
 async function pollNotifications() {
   if (!currentUser) return;
   let data;
@@ -2767,6 +2791,7 @@ async function pollNotifications() {
   } catch {
     return;
   }
+  syncFromServer(data);
   const open = Number(data.openOrders) || 0;
   if (data.unread !== unreadCount || (data.openOrders !== undefined && open !== (Number(currentUser.openOrders) || 0))) {
     unreadCount = data.unread;
@@ -2835,7 +2860,10 @@ function startNotificationPolling() {
   clearInterval(pollTimer);
   if (!currentUser) return;
   pollNotifications();
-  pollTimer = setInterval(pollNotifications, 60 * 1000);
+  // Vừa đóng hộp thoại (có thể đang hoãn cập nhật) -> kiểm tra lại ngay.
+  document.addEventListener('close', () => setTimeout(() => { if (currentUser) pollNotifications(); }, 300), true);
+  // 15 giây khi đang mở trang; tab ẩn thì không hỏi (mở lại tab -> hỏi ngay).
+  pollTimer = setInterval(() => { if (!document.hidden) pollNotifications(); }, 15 * 1000);
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) pollNotifications(); });
 

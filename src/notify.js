@@ -115,6 +115,25 @@ export async function openOrderCount(userId) {
   return Number((await one("SELECT COUNT(*) AS n FROM bid_requests WHERE user_id = ? AND status IN ('pending','placed')", [userId])).n);
 }
 
+/**
+ * Dấu phiên bản dữ liệu của khách: đổi khi BẤT KỲ thông tin nào của đơn (trạng thái, giá thắng, phí ship, giao hàng,
+ * hành trình…), số dư, yêu cầu nạp tiền hoặc giỏ hàng thay đổi. Trang khách so dấu này mỗi lần kiểm tra để tải lại ngay.
+ */
+export async function userSyncVersion(userId) {
+  const r = await one(
+    `SELECT
+       (SELECT MD5(COALESCE(GROUP_CONCAT(CONCAT_WS('|', id, status, updated_at, max_bid_jpy, final_price_jpy, tax_percent, extra_fee_vnd,
+          ship_fee_jpy, deposit_status, admin_note, intl_fee_vnd, intl_paid_at, intl_surcharge_vnd, jp_tracking, jp_last_status,
+          jp_arrived_at, vn_arrived_at, delivery_method, delivery_status, delivery_tracking, delivery_updated_at, finished_at,
+          yahoo_placed_at, outbid_price_jpy) ORDER BY id SEPARATOR ';'), '')) FROM bid_requests WHERE user_id = ?) AS bids,
+       (SELECT MD5(COALESCE(GROUP_CONCAT(CONCAT_WS('|', id, status, processed_at) ORDER BY id SEPARATOR ';'), '')) FROM topup_requests WHERE user_id = ?) AS topups,
+       (SELECT COUNT(*) FROM cart_items WHERE user_id = ?) AS cart,
+       (SELECT balance_vnd FROM users WHERE id = ?) AS balance`,
+    [userId, userId, userId, userId],
+  );
+  return { version: [r.bids, r.topups, r.cart, r.balance].join('.').slice(0, 200), balanceVnd: Number(r.balance || 0) };
+}
+
 // ---- API: /api/notifications -------------------------------------------------------------
 
 export function notificationsRouter() {
@@ -128,7 +147,8 @@ export function notificationsRouter() {
       [req.user.id],
     );
     const unread = Number((await one('SELECT COUNT(*) AS n FROM notifications WHERE user_id = ? AND read_at IS NULL', [req.user.id])).n);
-    res.json({ notifications: rows.map(publicNotification), unread, openOrders: await openOrderCount(req.user.id) });
+    const sync = await userSyncVersion(req.user.id);
+    res.json({ notifications: rows.map(publicNotification), unread, openOrders: await openOrderCount(req.user.id), syncVersion: sync.version, balanceVnd: sync.balanceVnd });
   }));
 
   r.post('/:id/read', wrap(async (req, res) => {

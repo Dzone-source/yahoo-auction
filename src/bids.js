@@ -63,6 +63,14 @@ const ADMIN_TRANSITIONS = {
 
 /** Giá gồm thuế tiêu dùng Nhật (Yahoo làm tròn xuống). */
 export const withTax = (jpy, taxPct) => (Number(taxPct) > 0 ? Math.floor((Number(jpy) * (100 + Number(taxPct))) / 100) : Number(jpy));
+/** Ngược lại: giá chưa thuế lớn nhất mà cộng thuế không vượt số đã gồm thuế (17.600 ¥ gồm 10% -> 16.000 ¥). */
+export function withoutTax(total, taxPct) {
+  const t = Number(total) || 0;
+  if (!(Number(taxPct) > 0)) return t;
+  let v = Math.floor(((t + 1) * 100) / (100 + Number(taxPct)));
+  while (v > 0 && withTax(v, taxPct) > t) v--;
+  return v;
+}
 
 /** Ước tính: tiền hàng (gồm thuế) + ship nội địa Nhật (quy ra ₫) + phí đặt hộ (tính trên tiền hàng). */
 export function estimate(jpy, rate, feePercent, feeFixedVnd, shipJpy = 0, payFeeJpy = 0, taxPct = 0) {
@@ -545,11 +553,15 @@ export function adminBidsRouter() {
           if (!Number.isInteger(shipFee) || shipFee < 0 || shipFee > 1_000_000) throw new HttpError(400, 'Phí ship phải là số nguyên ¥ không âm.');
           shipStatus = shipFee === 0 && bid.ship_status === 'free' ? 'free' : 'fixed';
         }
+        // Admin nhập giá thắng ĐÃ GỒM THUẾ (finalPriceTaxInJpy, như Yahoo hiện) -> quy về giá chưa thuế theo mức thuế Yahoo.
+        // finalPriceJpy (chưa thuế) vẫn nhận để tương thích. Để trống + phiên đã kết thúc -> lấy giá cuối trên Yahoo.
+        const taxIn = req.body?.finalPriceTaxInJpy;
         const typed = req.body?.finalPriceJpy;
-        // Không nhập và phiên trên Yahoo đã kết thúc -> lấy giá cuối trên Yahoo.
-        finalPrice = (typed === undefined || typed === null || typed === '') && yahooItem?.price && yahooItem.status && yahooItem.status !== 'open'
-          ? Number(yahooItem.price)
-          : parseJpy(typed, 'Giá thắng');
+        const blank = (v) => v === undefined || v === null || v === '';
+        if (!blank(taxIn)) finalPrice = withoutTax(parseJpy(taxIn, 'Giá thắng'), taxPct);
+        else if (blank(typed) && yahooItem?.price && yahooItem.status && yahooItem.status !== 'open') finalPrice = Number(yahooItem.price);
+        else finalPrice = parseJpy(typed, 'Giá thắng');
+        if (!(finalPrice > 0)) throw new HttpError(400, 'Giá thắng không hợp lệ.');
         if (req.body?.extraFeeVnd !== undefined && req.body.extraFeeVnd !== '') {
           extraFee = Number(req.body.extraFeeVnd);
           if (!Number.isInteger(extraFee) || extraFee < 0 || extraFee > MAX_VND) throw new HttpError(400, 'Phụ phí phải là số nguyên ₫ không âm.');

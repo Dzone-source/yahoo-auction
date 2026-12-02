@@ -298,9 +298,18 @@ test('hàng của shop: tiền hàng tính theo giá gồm thuế 10% (ước t�
     assert.equal(bid.taxPercent, 10);
     assert.equal(bid.estimate.goodsJpy, 22000, 'giá tối đa 20.000 ¥ chưa thuế -> 22.000 ¥ gồm thuế');
     assert.equal(bid.estimate.goodsVnd, 22000 * bid.rateVnd);
-    // Thắng 18.000 ¥ -> hóa đơn tính 19.800 ¥
+    // Trang khách tự cập nhật: "dấu phiên bản" đổi mỗi khi admin sửa đơn
+    const v0 = (await cust.get('/api/notifications?unread=1')).data.syncVersion;
+    assert.ok(v0);
+    assert.equal((await cust.get('/api/notifications?unread=1')).data.syncVersion, v0, 'không đổi gì thì giữ nguyên');
     await admin.post(`/api/admin/bids/${bid.id}/status`, { status: 'placed' });
-    await admin.post(`/api/admin/bids/${bid.id}/status`, { status: 'won', finalPriceJpy: 18000 });
+    const v1 = (await cust.get('/api/notifications?unread=1')).data.syncVersion;
+    assert.notEqual(v1, v0, 'admin đặt giá -> dấu đổi');
+    // Admin nhập giá thắng ĐÃ GỒM THUẾ 19.800 ¥ -> lưu giá đặt 18.000 ¥, hóa đơn 19.800 ¥
+    const w = await admin.post(`/api/admin/bids/${bid.id}/status`, { status: 'won', finalPriceTaxInJpy: 19800 });
+    assert.equal(w.status, 200, JSON.stringify(w.data));
+    assert.equal(w.data.bid.finalPriceJpy, 18000);
+    assert.notEqual((await cust.get('/api/notifications?unread=1')).data.syncVersion, v1, 'thắng -> dấu đổi');
     const inv = (await cust.get('/api/bids')).data.bids.find((b) => b.id === bid.id).invoice;
     assert.equal(inv.goodsJpy, 19800);
     assert.equal(inv.goodsVnd, Math.round(19800 * bid.rateVnd));
