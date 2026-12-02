@@ -836,7 +836,57 @@ async function renderSettings() {
     await termsSettingsPanel(),
     bankSettingsPanel(settings),
     bidSettingsPanel(settings),
+    await retentionPanel(),
   );
+}
+
+// Thời hạn lưu dữ liệu đơn đã kết thúc (sau đó tự xóa).
+async function retentionPanel() {
+  const body = h('div', {}, h('div', { class: 'skeleton loading-line' }));
+  const panel = h('section', { class: 'panel', id: 'retention' }, h('h2', {}, '🗑️ Thời hạn lưu dữ liệu đơn'), body);
+  const load = async () => {
+    const r = await api('/api/admin/retention');
+    const input = h('input', { class: 'input', type: 'number', name: 'days', min: 0, max: 3650, step: 1, value: r.days, style: 'max-width:140px' });
+    const err = h('div', { class: 'form-error', hidden: true });
+    setChildren(body,
+      h('p', { class: 'muted small' },
+        'Đơn đã kết thúc được giữ số ngày dưới đây rồi tự xóa hẳn (đơn, hành trình, thông báo, ảnh chụp tự đặt giá). ',
+        'Gồm: đơn không thắng / bị từ chối / khách hủy / mất cọc (tính từ lúc phiên kết thúc) và đơn đã hoàn thành – khách đã nhận hàng (tính từ lúc hoàn thành). ',
+        h('b', {}, 'Đơn đang xử lý, chưa thanh toán, đang vận chuyển hoặc còn giữ cọc không bao giờ bị xóa. '),
+        'Lịch sử ví (nạp, cọc, thanh toán) vẫn được giữ để đối soát; số tiền của đơn đã xóa được lưu ẩn danh nên biểu đồ doanh thu không bị hụt. Nhập 0 để giữ mãi.'),
+      h('form', { class: 'row-form', onsubmit: async (e) => {
+        e.preventDefault();
+        err.hidden = true;
+        try {
+          await api('/api/admin/settings', { method: 'PUT', json: { orderRetentionDays: Number(input.value) } });
+          toast('Đã lưu thời hạn lưu dữ liệu đơn.');
+          load();
+        } catch (ex) {
+          err.textContent = ex.message;
+          err.hidden = false;
+        }
+      } },
+      h('label', { class: 'field' }, h('span', {}, 'Giữ đơn đã kết thúc (ngày)'), input),
+      h('button', { class: 'btn btn-primary', type: 'submit' }, 'Lưu')),
+      err,
+      h('p', { class: 'small' },
+        r.days ? ['Đến hạn xóa: ', h('b', {}, `${r.due} đơn`), ' · tự dọn mỗi 6 giờ. '] : h('span', { class: 'muted' }, 'Đang giữ mãi, không tự xóa. '),
+        `Đã xóa từ trước tới nay: ${r.purgedTotal} đơn${r.lastPurgedAt ? ` (lần gần nhất ${fmtDate(r.lastPurgedAt)})` : ''}.`),
+      r.days && r.due
+        ? h('button', { class: 'btn btn-sm', type: 'button', onclick: async () => {
+            if (!confirm(`Xóa ngay ${r.due} đơn đã kết thúc quá ${r.days} ngày? Không thể khôi phục.`)) return;
+            try {
+              const x = await api('/api/admin/retention/run', { method: 'POST', json: {} });
+              toast(`Đã xóa ${x.deleted} đơn.`);
+              load();
+            } catch (ex) {
+              toast(ex.message, true);
+            }
+          } }, `Xóa ngay ${r.due} đơn đến hạn`)
+        : null);
+  };
+  load().catch((ex) => setChildren(body, h('div', { class: 'form-error' }, ex.message)));
+  return panel;
 }
 
 // ---- Ví người dùng ---------------------------------------------------------------------

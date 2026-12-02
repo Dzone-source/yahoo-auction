@@ -869,3 +869,17 @@ Dữ liệu và hình ảnh thuộc về Yahoo! Auctions và người bán. Hãy
 chế số lần gọi tới Yahoo) và tuân thủ điều khoản sử dụng của Yahoo. Bản dịch tự động chỉ mang tính tham khảo: hãy
 kiểm tra bản gốc trước khi đặt giá. Website này chỉ để xem; đấu giá và thanh toán vẫn thực hiện trên Yahoo (hoặc qua
 dịch vụ mua hộ).
+
+## Thời hạn lưu dữ liệu đơn
+
+Đơn đã kết thúc được giữ **30 ngày** (đổi ở Quản trị → Cài đặt → "Thời hạn lưu dữ liệu đơn", 0 = giữ mãi), sau đó tự xóa hẳn
+(đơn, hành trình, thông báo, ảnh chụp tự đặt giá). Áp dụng cho đơn không thắng / bị từ chối / khách hủy / mất cọc
+(tính từ lúc phiên kết thúc) và đơn đã hoàn thành – khách đã nhận hàng (tính từ lúc hoàn thành). Đơn đang xử lý,
+chưa thanh toán, đang vận chuyển hoặc còn giữ cọc không bị xóa. Lịch sử ví vẫn giữ để đối soát; số tiền của đơn đã xóa
+được lưu ẩn danh (`order_stats_archive`) để biểu đồ doanh thu không bị hụt. Tự dọn mỗi 6 giờ (tắt bằng `ORDER_RETENTION=0`).
+
+## Thông báo qua email cho khách
+
+Khách bật/tắt ở Tài khoản → "Thông báo qua email" (có nút gửi thử). Email gửi cùng các sự kiện như thông báo trình duyệt:
+bị vượt giá, thắng/thua, đơn cập nhật, hàng tới kho, giao hàng, nạp tiền. Cần cấu hình SMTP và bật "Email thông báo đơn hàng"
+ở Quản trị → Email.

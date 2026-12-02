@@ -93,7 +93,7 @@ function baseSiteUrl(s) {
  * Trả về true nếu đã gửi. Lỗi gửi mail không làm hỏng thao tác chính.
  */
 export async function sendNotificationEmail(userId, { type, title, message, link }) {
-  if (!EMAIL_NOTIFY_TYPES.has(type)) return false;
+  if (!EMAIL_NOTIFY_TYPES.has(type) && type !== 'test') return false;
   const s = await getSettings();
   if (!s.orderEmailEnabled || !smtpConfigured(s)) return false;
   const u = await one('SELECT name, email, status, email_notify FROM users WHERE id = ?', [userId]);
@@ -105,7 +105,7 @@ export async function sendNotificationEmail(userId, { type, title, message, link
 <p style="font-size:17px"><b>${escapeHtml(title)}</b></p>
 <p>${escapeHtml(message).replace(/\n/g, '<br>')}</p>
 ${url ? `<p style="margin:22px 0"><a href="${escapeHtml(url)}" style="background:#e5484d;color:#fff;text-decoration:none;padding:11px 20px;border-radius:6px;font-weight:bold;display:inline-block">Xem đơn hàng</a></p>` : ''}
-<p style="color:#888;font-size:12px">Bạn nhận email này vì có đơn hàng tại ${escapeHtml(site)}. Có thể tắt email thông báo ở trang Tài khoản${base ? ` (${escapeHtml(base)}/account)` : ''}.</p>`;
+<p style="color:#888;font-size:12px">Bạn nhận email này vì có đơn hàng tại ${escapeHtml(site)}. Có thể tắt email thông báo ở trang Tài khoản${base ? ` (${escapeHtml(base)}/account#notify)` : ''}.</p>`;
   await sendMail({ to: { name: u.name, address: u.email }, subject: `${title} – ${site}`, html });
   return true;
 }

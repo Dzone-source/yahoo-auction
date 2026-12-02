@@ -226,6 +226,25 @@ test('email thông báo tình trạng đơn hàng: thắng -> gửi email; khác
   await flushEmails();
   assert.equal(inbox.length, n + 1);
   assert.match(qp(inbox.at(-1).raw), /Hàng cấm vận chuyển/);
+
+  // 5) Khung "Thông báo qua email" ở trang Tài khoản: xem trạng thái, tắt/bật, gửi thử
+  let st = (await c.get('/api/auth/email-notify')).data;
+  assert.deepEqual(st, { enabled: true, available: true, email: 'c@example.com' });
+  assert.equal((await c.post('/api/auth/email-notify', { enabled: false })).data.enabled, false);
+  assert.equal((await c.get('/api/auth/me')).data.user.emailNotify, false);
+  assert.equal((await c.post('/api/auth/email-notify/test', {})).status, 400, 'đang tắt thì không gửi thử');
+  st = (await c.post('/api/auth/email-notify', { enabled: true })).data;
+  assert.equal(st.enabled, true);
+  n = inbox.length;
+  const t = await c.post('/api/auth/email-notify/test', {});
+  assert.equal(t.status, 200);
+  assert.equal(inbox.length, n + 1);
+  assert.match(qp(inbox.at(-1).raw), /Email thông báo thử/);
+  assert.equal((await c.post('/api/auth/email-notify/test', {})).status, 429, 'chống gửi liên tục');
+  assert.equal((await client().get('/api/auth/email-notify')).status, 401);
+  // Lưu hồ sơ không gửi emailNotify -> giữ nguyên lựa chọn
+  await c.post('/api/auth/profile', { name: 'C', phone: '0912345678' });
+  assert.equal((await c.get('/api/auth/email-notify')).data.enabled, true);
 });
 
 test('quên mật khẩu: gửi link qua email, đặt mật khẩu mới, link dùng một lần, không lộ email chưa đăng ký', async () => {

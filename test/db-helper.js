@@ -9,7 +9,7 @@ export const skipNoDb = TEST_DB ? false : 'cần TEST_DATABASE_URL (MariaDB) đ�
 export async function resetDb() {
   const conn = await mysql.createConnection(TEST_DB);
   await conn.query('SET FOREIGN_KEY_CHECKS = 0');
-  for (const t of ['yahoo_connect_tokens', 'backups', 'cart_items', 'push_subscriptions', 'order_events', 'warehouses', 'email_tokens', 'notifications', 'wallet_transactions', 'topup_requests', 'bid_requests', 'yahoo_accounts', 'rate_history', 'sessions', 'settings', 'users']) await conn.query(`DROP TABLE IF EXISTS ${t}`);
+  for (const t of ['order_stats_archive', 'yahoo_connect_tokens', 'backups', 'cart_items', 'push_subscriptions', 'order_events', 'warehouses', 'email_tokens', 'notifications', 'wallet_transactions', 'topup_requests', 'bid_requests', 'yahoo_accounts', 'rate_history', 'sessions', 'settings', 'users']) await conn.query(`DROP TABLE IF EXISTS ${t}`);
   await conn.query('SET FOREIGN_KEY_CHECKS = 1');
   await conn.end();
   await closeDb();

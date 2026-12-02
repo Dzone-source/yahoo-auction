@@ -262,3 +262,47 @@ test('quy trình đấu giá: trang công khai, popup nhắc mỗi N giờ (admi
   cfg = (await client().get('/process'));
   assert.equal(cfg.status, 200);
 });
+
+test('lưu dữ liệu đơn 30 ngày: đơn kết thúc quá hạn bị xóa, đơn đang xử lý giữ lại, thống kê không hụt', async () => {
+  const ins = async (status, extra, deposit = 'refunded') => (await query(
+    `INSERT INTO bid_requests (user_id, auction_id, title, max_bid_jpy, final_price_jpy, rate_vnd, fee_percent, fee_fixed_vnd, deposit_vnd, deposit_status, status, end_time, finished_at, created_at, updated_at)
+     VALUES (?, ?, 'テスト', 10000, ?, 170, 3, 20000, 200000, ?, ?, ?, ?, UTC_TIMESTAMP() - INTERVAL 60 DAY, ?)`,
+    [custId, `r${Math.random().toString(36).slice(2, 9)}`, extra.final ?? null, deposit, status, extra.end, extra.finished ?? null, extra.updated])).insertId;
+  const old = 'UTC_TIMESTAMP() - INTERVAL 40 DAY';
+  const [[{ d40 }]] = [await query(`SELECT ${old} AS d40`)];
+  const [[{ d10 }]] = [await query('SELECT UTC_TIMESTAMP() - INTERVAL 10 DAY AS d10')];
+  const lostOld = await ins('lost', { end: d40, updated: d40 });
+  const lostNew = await ins('lost', { end: d10, updated: d10 });
+  const finishedOld = await ins('completed', { end: d40, updated: d40, final: 10000, finished: d40 }, 'captured');
+  const paidNotFinished = await ins('completed', { end: d40, updated: d40, final: 10000 }, 'captured');
+  const wonUnpaid = await ins('won', { end: d40, updated: d40, final: 10000 }, 'held');
+  await query("INSERT INTO order_events (bid_id, kind, title, created_at) VALUES (?, 'paid', 'Đã thanh toán', ?)", [finishedOld, d40]);
+  await query("INSERT INTO notifications (user_id, bid_id, type, title, message, created_at) VALUES (?, ?, 'order', 't', 'm', UTC_TIMESTAMP())", [custId, lostOld]);
+  const tx = (await query("INSERT INTO wallet_transactions (user_id, bid_id, type, amount_vnd, balance_after, created_at) VALUES (?, ?, 'deposit_refund', 200000, 0, UTC_TIMESTAMP())", [custId, lostOld])).insertId;
+
+  const before = (await admin.get('/api/admin/stats/charts?range=365')).data.totals;
+  const info = (await admin.get('/api/admin/retention')).data;
+  assert.equal(info.days, 30, 'mặc định 30 ngày');
+  assert.ok(info.due >= 2);
+  assert.equal((await cust.post('/api/admin/retention/run', {})).status, 403);
+  const run = await admin.post('/api/admin/retention/run', {});
+  assert.equal(run.status, 200);
+  assert.ok(run.data.deleted >= 2);
+  const left = (await query('SELECT id FROM bid_requests')).map((r) => r.id);
+  assert.ok(!left.includes(lostOld) && !left.includes(finishedOld), 'đơn quá hạn đã xóa');
+  for (const id of [lostNew, paidNotFinished, wonUnpaid]) assert.ok(left.includes(id), `giữ đơn ${id}`);
+  assert.equal((await query('SELECT COUNT(*) AS n FROM order_events WHERE bid_id = ?', [finishedOld]))[0].n, 0);
+  assert.equal((await query('SELECT COUNT(*) AS n FROM notifications WHERE bid_id = ?', [lostOld]))[0].n, 0);
+  const keptTx = await query('SELECT bid_id FROM wallet_transactions WHERE id = ?', [tx]);
+  assert.equal(keptTx.length, 1, 'lịch sử ví vẫn còn');
+  assert.equal(keptTx[0].bid_id, null);
+  const afterT = (await admin.get('/api/admin/stats/charts?range=365')).data.totals;
+  assert.equal(afterT.feeAll, before.feeAll, 'tổng phí đặt hộ không đổi sau khi xóa');
+  assert.equal(afterT.goodsAll, before.goodsAll);
+  // 0 = giữ mãi
+  assert.equal((await admin.put('/api/admin/settings', { orderRetentionDays: -1 })).status, 400);
+  assert.equal((await admin.put('/api/admin/settings', { orderRetentionDays: 0 })).status, 200);
+  assert.equal((await admin.post('/api/admin/retention/run', {})).data.deleted, 0);
+  assert.equal((await cust.get('/api/config')).data.orderRetentionDays, 0);
+  await admin.put('/api/admin/settings', { orderRetentionDays: 30 });
+});

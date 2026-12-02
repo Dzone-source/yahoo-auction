@@ -11,6 +11,7 @@ const DEFAULT_SETTINGS = {
   bids_enabled: '1',
   bid_deposit_vnd: '200000',
   payment_fee_jpy: '330', // phí thanh toán mỗi đơn (¥), cộng vào hóa đơn
+  order_retention_days: '30', // xóa đơn đã kết thúc sau N ngày (0 = giữ mãi)
   bid_min_balance_vnd: '200000',
   bid_fee_percent: '0',
   bid_fee_fixed_vnd: '0',
@@ -198,6 +199,22 @@ const SCHEMA = [
      result_ok         TINYINT(1) NULL,
      result_message    VARCHAR(500) NULL,
      KEY idx_ycon_ref (ref)
+   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+  // Số liệu ẩn danh của đơn đã bị xóa theo thời hạn lưu trữ (không có thông tin khách/sản phẩm),
+  // để biểu đồ doanh thu trong admin không bị hụt khi đơn cũ bị xóa.
+  `CREATE TABLE IF NOT EXISTS order_stats_archive (
+     bid_id        INT UNSIGNED NOT NULL PRIMARY KEY,
+     status        VARCHAR(16) NOT NULL,
+     finished      TINYINT(1) NOT NULL DEFAULT 0,
+     created_at    DATETIME NOT NULL,
+     paid_at       DATETIME NULL,
+     goods_vnd     BIGINT NOT NULL DEFAULT 0,
+     fee_vnd       BIGINT NOT NULL DEFAULT 0,
+     extra_vnd     BIGINT NOT NULL DEFAULT 0,
+     intl_fee_vnd  BIGINT NULL,
+     intl_paid_at  DATETIME NULL,
+     forfeit_vnd   BIGINT NOT NULL DEFAULT 0,
+     purged_at     DATETIME NOT NULL
    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
   `CREATE TABLE IF NOT EXISTS backups (
      id            INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
@@ -502,6 +519,7 @@ export async function getSettings() {
     bidsEnabled: map.bids_enabled !== '0',
     bidDepositVnd: Number(map.bid_deposit_vnd ?? DEFAULT_SETTINGS.bid_deposit_vnd),
     paymentFeeJpy: Number(map.payment_fee_jpy ?? DEFAULT_SETTINGS.payment_fee_jpy) || 0,
+    orderRetentionDays: Math.max(0, Math.floor(Number(map.order_retention_days ?? DEFAULT_SETTINGS.order_retention_days) || 0)),
     bidMinBalanceVnd: Number(map.bid_min_balance_vnd ?? DEFAULT_SETTINGS.bid_min_balance_vnd),
     bidFeePercent: Number(map.bid_fee_percent ?? 0),
     bidFeeFixedVnd: Number(map.bid_fee_fixed_vnd ?? 0),

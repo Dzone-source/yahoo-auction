@@ -5,7 +5,7 @@ import crypto from 'node:crypto';
 import { promisify } from 'node:util';
 import express from 'express';
 import { query, one, getSettings } from './db.js';
-import { sendVerificationEmail, consumeVerificationToken, smtpConfigured, sendPasswordResetEmail, findResetToken, useResetToken } from './mailer.js';
+import { sendVerificationEmail, consumeVerificationToken, smtpConfigured, sendPasswordResetEmail, findResetToken, useResetToken, sendNotificationEmail } from './mailer.js';
 
 const scrypt = promisify(crypto.scrypt);
 const COOKIE = 'dgn_session';
@@ -379,6 +379,46 @@ export function authRouter() {
       const emailNotify = req.body?.emailNotify === undefined ? Number(req.user.email_notify ?? 1) : (req.body.emailNotify ? 1 : 0);
       await query('UPDATE users SET name = ?, phone = ?, email_notify = ? WHERE id = ?', [name, phone, emailNotify, req.user.id]);
       res.json({ user: publicUser({ ...req.user, name, phone, email_notify: emailNotify }) });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // Thông báo qua email (giống thông báo trình duyệt): bị vượt giá, thắng đấu giá, đơn cập nhật, hàng tới kho, nạp tiền…
+  const emailNotifyState = async (u) => {
+    const st = await getSettings();
+    return {
+      enabled: u.email_notify === undefined || u.email_notify === null ? true : !!Number(u.email_notify),
+      available: !!st.orderEmailEnabled && smtpConfigured(st),
+      email: u.email,
+    };
+  };
+  r.get('/email-notify', requireUser, async (req, res, next) => {
+    try {
+      res.json(await emailNotifyState(req.user));
+    } catch (err) {
+      next(err);
+    }
+  });
+  r.post('/email-notify', requireUser, async (req, res, next) => {
+    try {
+      const on = req.body?.enabled ? 1 : 0;
+      await query('UPDATE users SET email_notify = ? WHERE id = ?', [on, req.user.id]);
+      res.json(await emailNotifyState({ ...req.user, email_notify: on }));
+    } catch (err) {
+      next(err);
+    }
+  });
+  const lastTestMail = new Map();
+  r.post('/email-notify/test', requireUser, async (req, res, next) => {
+    try {
+      const state = await emailNotifyState(req.user);
+      if (!state.available) throw new HttpError(400, 'Website chưa bật gửi email thông báo. Vui lòng liên hệ quản trị viên.');
+      if (!state.enabled) throw new HttpError(400, 'Hãy bật thông báo qua email trước.');
+      if (Date.now() - (lastTestMail.get(req.user.id) || 0) < 60_000) throw new HttpError(429, 'Vừa gửi email thử, vui lòng đợi 1 phút.');
+      lastTestMail.set(req.user.id, Date.now());
+      await sendNotificationEmail(req.user.id, { type: 'test', title: 'Email thông báo thử', message: 'Bạn sẽ nhận email như thế này khi bị vượt giá, thắng đấu giá, đơn được cập nhật, hàng tới kho hoặc nạp tiền thành công.', link: '/account#notify' });
+      res.json({ ok: true, email: state.email });
     } catch (err) {
       next(err);
     }

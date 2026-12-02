@@ -2083,7 +2083,10 @@ async function renderOrders() {
       h('h1', {}, 'Đơn đấu giá của tôi'),
       h('div', { class: 'balance-chip' }, 'Số dư: ', h('b', {}, fmtBal(data.balanceVnd)), ' · ', h('a', { href: '/account#wallet', 'data-link': true }, 'Nạp tiền / lịch sử'))),
     h('div', { class: 'seg', role: 'group', 'aria-label': 'Lọc đơn' }, tabs),
-    list));
+    list,
+    serverConfig.orderRetentionDays > 0
+      ? h('p', { class: 'muted small retention-note' }, `🗑️ Đơn đã kết thúc (không thắng, đã hủy, hoặc đã nhận hàng) được lưu ${serverConfig.orderRetentionDays} ngày, sau đó tự xóa. Lịch sử ví vẫn được giữ.`)
+      : null));
 }
 
 // ---- Nạp tiền bằng VietQR ---------------------------------------------------------------
@@ -2953,6 +2956,48 @@ function pushPanel() {
   return h('section', { class: 'panel', id: 'push' }, h('h2', {}, 'Thông báo trên trình duyệt'), status, actions);
 }
 
+// Thông báo qua email: cùng các sự kiện như thông báo trình duyệt, bật/tắt cho cả tài khoản.
+function emailNotifyPanel() {
+  const status = h('p', { class: 'small' }, 'Đang kiểm tra…');
+  const actions = h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' });
+  const paint = (st) => {
+    if (!st.available) {
+      setChildren(status, '📭 Website hiện chưa bật gửi email thông báo. Bạn vẫn nhận thông báo trên website và trình duyệt.');
+      setChildren(actions);
+      return;
+    }
+    setChildren(status, st.enabled
+      ? ['✅ Đang bật: email gửi tới ', h('b', {}, st.email), ' khi bị vượt giá, thắng đấu giá, đơn được cập nhật, hàng tới kho, giao hàng, nạp tiền thành công…']
+      : ['🔕 Đang tắt. Bật để nhận các thông báo quan trọng qua email ', h('b', {}, st.email), ' (kể cả khi không mở website).']);
+    const toggle = (on) => async () => {
+      try {
+        const r = await api('/api/auth/email-notify', { method: 'POST', json: { enabled: on } });
+        currentUser.emailNotify = r.enabled;
+        toast(on ? 'Đã bật thông báo qua email.' : 'Đã tắt thông báo qua email.');
+        paint(r);
+      } catch (ex) {
+        toast(ex.message, true);
+      }
+    };
+    setChildren(actions, st.enabled
+      ? [h('button', { class: 'btn btn-sm', type: 'button', onclick: async (e) => {
+          const btn = e.currentTarget;
+          btn.disabled = true;
+          try {
+            const r = await api('/api/auth/email-notify/test', { method: 'POST', json: {} });
+            toast(`Đã gửi email thử tới ${r.email}. Kiểm tra cả hộp thư Spam/Quảng cáo.`);
+          } catch (ex) {
+            toast(ex.message, true);
+          }
+          btn.disabled = false;
+        } }, 'Gửi email thử'),
+        h('button', { class: 'btn btn-sm', type: 'button', onclick: toggle(false) }, 'Tắt')]
+      : h('button', { class: 'btn btn-bid btn-sm', type: 'button', onclick: toggle(true) }, '📧 Bật thông báo qua email'));
+  };
+  api('/api/auth/email-notify').then(paint).catch((ex) => setChildren(status, ex.message));
+  return h('section', { class: 'panel', id: 'notify' }, h('h2', {}, 'Thông báo qua email'), status, actions);
+}
+
 function tierButton(t) {
   const b = hbtn({ icon: '', label: t.label, href: '/account#tier', title: `Hạng thành viên ${t.label} – phí đặt hộ ${feeText(t)}`, cls: `hb-tier tier-${t.key}` });
   b.querySelector('.hb-icon').replaceWith(tierIcon(t.key));
@@ -3315,7 +3360,7 @@ function renderAccount() {
     showFormError(pErr, '');
     pOk.hidden = true;
     try {
-      const data = await api('/api/auth/profile', { method: 'POST', json: { name: profile.name.value, phone: profile.phone.value, emailNotify: profile.emailNotify.checked } });
+      const data = await api('/api/auth/profile', { method: 'POST', json: { name: profile.name.value, phone: profile.phone.value } });
       currentUser = { ...currentUser, ...data.user };
       renderUserMenu();
       pOk.textContent = 'Đã lưu.';
@@ -3329,8 +3374,6 @@ function renderAccount() {
   field('Tên hiển thị', { name: 'name', value: currentUser.name, required: true, maxlength: 60 }),
   field('Số điện thoại (đối soát khi nhận hàng)', { name: 'phone', type: 'tel', inputmode: 'tel', value: currentUser.phone || '', required: true, maxlength: 20, autocomplete: 'tel', placeholder: '0912345678' }),
   !currentUser.phone ? h('div', { class: 'notice' }, '☎ Vui lòng bổ sung số điện thoại để kho đối soát khi bạn nhận hàng.') : null,
-  h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'emailNotify', checked: currentUser.emailNotify !== false }),
-    h('span', {}, '📧 Nhận email thông báo tình trạng đơn hàng (thắng/thua, thanh toán, vận chuyển, nhận hàng…)')),
   h('button', { class: 'btn btn-primary', type: 'submit' }, 'Lưu'));
 
   const wErr = formError();
@@ -3362,6 +3405,7 @@ function renderAccount() {
     walletPanel(),
     tierPanel(),
     pushPanel(),
+    emailNotifyPanel(),
     h('section', { class: 'panel' }, h('h2', {}, 'Thông tin'), profile),
     h('section', { class: 'panel' }, h('h2', {}, 'Đổi mật khẩu'), pw),
     serverConfig.zaloPhone

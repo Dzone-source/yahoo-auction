@@ -2,6 +2,7 @@
 import { tierConfig, tierFor, spentByUser, saveTierConfig, isTierKey } from './tiers.js';
 import express from 'express';
 import { estimate } from './bids.js';
+import { purgeExpiredOrders, countExpiredOrders } from './retention.js';
 
 const withTiers = (s) => ({ ...s, memberTiers: tierConfig(s) });
 import { query, one, getSettings, setSetting } from './db.js';
@@ -105,6 +106,33 @@ export function adminRouter() {
         totals.feeRange += e.feeVnd;
       }
     }
+    // Đơn cũ đã bị xóa theo thời hạn lưu trữ: cộng số liệu ẩn danh đã lưu lại.
+    const archived = await query('SELECT * FROM order_stats_archive');
+    for (const a of archived) {
+      if (a.paid_at) {
+        const feeVnd = Number(a.fee_vnd);
+        totals.paidOrders += 1;
+        totals.feeAll += feeVnd;
+        totals.goodsAll += Number(a.goods_vnd);
+        totals.extraAll += Number(a.extra_vnd);
+        const k = new Date(new Date(a.paid_at).getTime() + VN).toISOString();
+        if (k.slice(0, 7) === nowVn.slice(0, 7)) totals.feeMonth += feeVnd;
+        if (k.slice(0, 10) === nowVn.slice(0, 10)) totals.feeToday += feeVnd;
+        const key = vnKey(a.paid_at);
+        if (key in fee) {
+          fee[key] += feeVnd;
+          totals.feeRange += feeVnd;
+        }
+      }
+      if (a.intl_paid_at) {
+        const key = vnKey(a.intl_paid_at);
+        if (key in intl) intl[key] += Number(a.intl_fee_vnd || 0);
+      }
+      if (new Date(a.created_at).getTime() >= since) {
+        const key = vnKey(a.created_at);
+        if (key in orders) orders[key] += 1;
+      }
+    }
     for (const x of await query('SELECT intl_fee_vnd, intl_paid_at FROM bid_requests WHERE intl_paid_at IS NOT NULL')) {
       const key = vnKey(x.intl_paid_at);
       if (key in intl) intl[key] += Number(x.intl_fee_vnd || 0);
@@ -121,9 +149,16 @@ export function adminRouter() {
       SELECT COALESCE(SUM(CASE WHEN intl_paid_at IS NOT NULL THEN intl_fee_vnd END), 0) AS intlAll,
              COALESCE(SUM(CASE WHEN deposit_status = 'forfeited' THEN deposit_vnd END), 0) AS forfeitAll
       FROM bid_requests`);
+    const arch = await one(`SELECT COALESCE(SUM(intl_fee_vnd), 0) AS intlAll, COALESCE(SUM(forfeit_vnd), 0) AS forfeitAll FROM order_stats_archive`);
+    sums.intlAll = Number(sums.intlAll) + Number(arch.intlAll);
+    sums.forfeitAll = Number(sums.forfeitAll) + Number(arch.forfeitAll);
     const topup = await one("SELECT COALESCE(SUM(COALESCE(credited_vnd, amount_vnd)), 0) AS n FROM topup_requests WHERE status = 'approved'");
     const statusRows = await query('SELECT status, finished_at IS NOT NULL AS fin, COUNT(*) AS n FROM bid_requests GROUP BY status, fin');
     const status = {};
+    for (const a of archived) {
+      const k = a.status === 'completed' && Number(a.finished) ? 'finished' : a.status;
+      status[k] = (status[k] || 0) + 1;
+    }
     for (const s of statusRows) {
       const k = s.status === 'completed' && Number(s.fin) ? 'finished' : s.status;
       status[k] = (status[k] || 0) + Number(s.n);
@@ -137,6 +172,16 @@ export function adminRouter() {
   }));
 
   // ---- Cài đặt / tỷ giá -----------------------------------------------------------
+  // ---- Thời hạn lưu dữ liệu đơn -------------------------------------------------------
+  r.get('/retention', wrap(async (_req, res) => {
+    const days = (await getSettings()).orderRetentionDays;
+    const archived = await one('SELECT COUNT(*) AS n, MAX(purged_at) AS last FROM order_stats_archive');
+    res.json({ days, due: await countExpiredOrders(days), purgedTotal: Number(archived.n), lastPurgedAt: archived.last ? new Date(archived.last).toISOString() : null });
+  }));
+  r.post('/retention/run', wrap(async (_req, res) => {
+    res.json(await purgeExpiredOrders());
+  }));
+
   r.get('/settings', wrap(async (_req, res) => {
     const history = await query(`
       SELECT h.rate, h.changed_at, u.name AS changed_by_name, u.email AS changed_by_email
@@ -190,6 +235,11 @@ export function adminRouter() {
       await setSetting('payment_fee_jpy', n, req.user.id);
     }
     await vndSetting('bidMinBalanceVnd', 'bid_min_balance_vnd', 'Số dư tối thiểu');
+    if (body.orderRetentionDays !== undefined) {
+      const n = Number(body.orderRetentionDays);
+      if (!Number.isInteger(n) || n < 0 || n > 3650) throw new HttpError(400, 'Số ngày lưu dữ liệu đơn phải là số nguyên từ 0 (giữ mãi) đến 3650.');
+      await setSetting('order_retention_days', n, req.user.id);
+    }
     await vndSetting('bidFeeFixedVnd', 'bid_fee_fixed_vnd', 'Phí cố định');
     if (body.bidFeePercent !== undefined) {
       const n = Number(body.bidFeePercent);

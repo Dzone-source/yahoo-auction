@@ -24,6 +24,7 @@ import { autoBidAdminRouter, startAutoBidWorker } from './autobid.js';
 import { topupsRouter, adminTopupsRouter } from './topups.js';
 import { notificationsRouter, startOutbidMonitor } from './notify.js';
 import { backupAdminRouter, startBackupScheduler } from './backup.js';
+import { startRetentionScheduler } from './retention.js';
 import { processRouter, processAdminRouter, processConfig } from './process.js';
 import { pagesRouter, landingHtml, LANDING_SLUGS } from './landing.js';
 import { remoteLoginRouter } from './remote-login.js';
@@ -134,6 +135,7 @@ export function createApp() {
         emailVerifyRequired: s.emailVerifyRequired,
         bidDepositVnd: s.bidDepositVnd,
         bidMinBalanceVnd: s.bidMinBalanceVnd,
+        orderRetentionDays: s.orderRetentionDays,
         bidFeePercent: tier ? tier.feePercent : s.bidFeePercent,
         bidFeeFixedVnd: tier ? tier.feeFixedVnd : s.bidFeeFixedVnd,
         tiers: tierConfig(s),
@@ -397,6 +399,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     if (process.env.OUTBID_MONITOR !== '0') startOutbidMonitor();
     if (process.env.BACKUP_SCHEDULER !== '0') startBackupScheduler();
     if (process.env.TRACKING_CHECK !== '0') startTrackingPoller();
+    if (process.env.ORDER_RETENTION !== '0') startRetentionScheduler();
   } catch (err) {
     console.error(err.message);
     process.exit(1);

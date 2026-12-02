@@ -1350,3 +1350,4 @@ main, .wrap, .card, .order, .orders, .panel { min-width: 0; }
 .hbtn.hb-wallet .hb-label { display: inline-flex; flex-direction: column; align-items: center; line-height: 1.05; max-width: none; text-align: center; }
 .hbtn.hb-wallet .hb-sub { font-size: 10px; font-weight: 700; opacity: .8; }
 .wallet-jpy { font-size: 15px; font-weight: 700; color: var(--price, #d0021b); margin-top: 2px; font-variant-numeric: tabular-nums; }
+.retention-note { margin-top: 16px; text-align: center; }
