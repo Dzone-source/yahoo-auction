@@ -20,7 +20,7 @@ const ENDED = "('lost','rejected','cancelled','forfeited')";
 async function expiredOrders(days, limit = 500) {
   return query(
     `SELECT b.id, b.status, b.finished_at, b.created_at, b.final_price_jpy, b.rate_vnd, b.fee_percent, b.fee_fixed_vnd,
-            b.extra_fee_vnd, b.intl_fee_vnd, b.intl_paid_at, b.deposit_vnd, b.deposit_status, b.auto_screenshot, b.updated_at,
+            b.extra_fee_vnd, b.tax_percent, b.intl_fee_vnd, b.intl_paid_at, b.deposit_vnd, b.deposit_status, b.auto_screenshot, b.updated_at,
             (SELECT MIN(e.created_at) FROM order_events e WHERE e.bid_id = b.id AND e.kind = 'paid') AS paid_event
      FROM bid_requests b
      WHERE b.deposit_status <> 'held'
@@ -36,7 +36,7 @@ async function expiredOrders(days, limit = 500) {
 
 function archiveRow(b) {
   const paid = b.status === 'completed' && b.final_price_jpy !== null;
-  const e = paid ? estimate(b.final_price_jpy, b.rate_vnd, b.fee_percent, b.fee_fixed_vnd) : null;
+  const e = paid ? estimate(b.final_price_jpy, b.rate_vnd, b.fee_percent, b.fee_fixed_vnd, 0, 0, b.tax_percent) : null;
   return [
     b.id, b.status, b.finished_at ? 1 : 0, b.created_at,
     paid ? (b.paid_event || b.updated_at) : null,

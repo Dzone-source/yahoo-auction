@@ -227,6 +227,10 @@ export function parseItemHtml(html) {
     price: numOrNull(it.price),
     priceTaxIn: numOrNull(it.taxinPrice),
     taxRate: numOrNull(it.taxRate),
+    // Thuế thực áp dụng (%): chỉ hàng của shop (giá gồm thuế > giá đặt); người bán cá nhân = 0.
+    taxPercent: numOrNull(it.taxinPrice) > numOrNull(it.price) && numOrNull(it.price) > 0
+      ? (numOrNull(it.taxRate) || Math.round((numOrNull(it.taxinPrice) / numOrNull(it.price) - 1) * 100))
+      : 0,
     initPrice: numOrNull(it.initPrice),
     buyNowPrice: numOrNull(it.bidorbuy) || null,
     buyNowPriceTaxIn: numOrNull(it.taxinBidorbuy) || null,

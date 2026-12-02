@@ -10,9 +10,14 @@ const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures');
 
 // Sản phẩm mẫu: giá 16.000 ¥, chưa có lượt đấu giá; đặt thời gian kết thúc là 3 ngày sau.
 let endIso = new Date(Date.now() + 3 * 86400e3).toISOString();
-const itemHtml = () => fs.readFileSync(path.join(dir, 'item.html'), 'utf8')
-  .replace(/"endTime":"[^"]+"/, `"endTime":"${endIso}"`)
-  .replace(/"status":"[a-z]+"/, '"status":"open"');
+// Mặc định coi như người bán cá nhân (không thuế); test thuế bật useTax để dùng giá gồm thuế 10% của shop.
+let useTax = false;
+const itemHtml = () => {
+  const html = fs.readFileSync(path.join(dir, 'item.html'), 'utf8')
+    .replace(/"endTime":"[^"]+"/, `"endTime":"${endIso}"`)
+    .replace(/"status":"[a-z]+"/, '"status":"open"');
+  return useTax ? html : html.replace(/"taxinPrice":\d+/, '"taxinPrice":0');
+};
 
 const realFetch = globalThis.fetch;
 globalThis.fetch = async (input, init = {}) => {
@@ -120,7 +125,7 @@ test('admin nạp tiền, khách đặt giá: trừ cọc 200.000 ₫, ước t�
   assert.equal(bid.depositStatus, 'held');
   assert.equal(bid.depositVnd, 200000);
   // 20.000 ¥ × 170 = 3.400.000; phí 5% = 170.000 + 30.000 = 200.000
-  assert.deepEqual(bid.estimate, { goodsVnd: 3400000, shipVnd: 0, feeVnd: 200000, payFeeJpy: 0, payFeeVnd: 0, totalVnd: 3600000 });
+  assert.deepEqual(bid.estimate, { goodsJpy: 20000, taxPercent: 0, goodsVnd: 3400000, shipVnd: 0, feeVnd: 200000, payFeeJpy: 0, payFeeVnd: 0, totalVnd: 3600000 });
   assert.equal(bid.shipStatus, 'unknown'); // test không giả lập API ship của Yahoo
 
   // Đơn trùng sản phẩm -> 409 (sau khi nạp thêm cho đủ số dư)
@@ -274,6 +279,34 @@ test('khách hủy đơn đã thắng chưa thanh toán: phải xác nhận, m�
   const notes = (await admin.get('/api/notifications')).data.notifications;
   assert.ok(notes.some((n) => n.title.includes(`Khách hủy đơn đã thắng #${id}`)));
   assert.equal((await cust.post(`/api/bids/${id}/cancel`, { confirmForfeit: true })).status, 400, 'không hủy lần hai');
+});
+
+test('hàng của shop: tiền hàng tính theo giá gồm thuế 10% (ước tính và hóa đơn)', async () => {
+  await dbQuery("UPDATE bid_requests SET status = 'cancelled', deposit_status = 'refunded' WHERE user_id = ? AND status IN ('pending','placed')", [custId]);
+  await admin.post(`/api/admin/users/${custId}/wallet`, { amountVnd: 300000, note: 'test thuế' });
+  const { clearItemCache } = await import('../src/items.js');
+  useTax = true;
+  clearItemCache();
+  try {
+    const item = (await cust.get('/api/item/u1253589055')).data;
+    assert.equal(item.taxPercent, 10);
+    assert.equal(item.priceTaxIn, 17600);
+    const r = await cust.post('/api/bids', { auctionId: 'u1253589055', maxBidJpy: 20000 });
+    assert.equal(r.status, 201, JSON.stringify(r.data));
+    const bid = r.data.bid;
+    assert.equal(bid.taxPercent, 10);
+    assert.equal(bid.estimate.goodsJpy, 22000, 'giá tối đa 20.000 ¥ chưa thuế -> 22.000 ¥ gồm thuế');
+    assert.equal(bid.estimate.goodsVnd, 22000 * bid.rateVnd);
+    // Thắng 18.000 ¥ -> hóa đơn tính 19.800 ¥
+    await admin.post(`/api/admin/bids/${bid.id}/status`, { status: 'placed' });
+    await admin.post(`/api/admin/bids/${bid.id}/status`, { status: 'won', finalPriceJpy: 18000 });
+    const inv = (await cust.get('/api/bids')).data.bids.find((b) => b.id === bid.id).invoice;
+    assert.equal(inv.goodsJpy, 19800);
+    assert.equal(inv.goodsVnd, Math.round(19800 * bid.rateVnd));
+  } finally {
+    useTax = false;
+    clearItemCache();
+  }
 });
 
 test('phí thanh toán 330 ¥/đơn: chốt theo đơn lúc đặt, cộng vào ước tính và hóa đơn', async () => {

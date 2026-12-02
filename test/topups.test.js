@@ -45,7 +45,8 @@ nodeTest('nội dung chuyển khoản bỏ dấu và ký tự đặc biệt', ()
 const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures');
 const itemHtml = () => fs.readFileSync(path.join(dir, 'item.html'), 'utf8')
   .replace(/"endTime":"[^"]+"/, `"endTime":"${new Date(Date.now() + 3 * 86400e3).toISOString()}"`)
-  .replace(/"status":"[a-z]+"/, '"status":"open"');
+  .replace(/"status":"[a-z]+"/, '"status":"open"')
+  .replace(/"taxinPrice":\d+/, '"taxinPrice":0'); // test này dùng hàng không thuế (thuế có test riêng ở bids.test.js)
 const realFetch = globalThis.fetch;
 globalThis.fetch = async (input, init = {}) => {
   const url = String(input);

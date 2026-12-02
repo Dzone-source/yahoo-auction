@@ -6,6 +6,8 @@ import * as yahoo from './yahoo.js';
 export const PRICE_SYNC_MS = Math.max(15000, Number(process.env.PRICE_SYNC_MS) || 60 * 1000);
 const itemCache = new TTLCache({ ttlMs: PRICE_SYNC_MS, max: 1000 });
 const shipCache = new TTLCache({ ttlMs: 30 * 60 * 1000, max: 2000 });
+/** Xóa bộ nhớ đệm sản phẩm (dùng trong kiểm thử). */
+export const clearItemCache = () => { itemCache.map.clear(); shipCache.map.clear(); };
 
 /** Phí ship từ người bán tới tỉnh nhận (mặc định Osaka), lưu đệm 30 phút. */
 export function getShippingCached(item, prefCode = '27') {

@@ -334,6 +334,10 @@ async function migrate(p) {
   }
   // Phụ phí thu thêm khi giao hàng (vd: hàng cồng kềnh, đóng gói lại) + lý do; intl_fee_vnd là tổng phải trả.
   // Phí thanh toán (¥) chốt theo từng đơn lúc đặt; đơn cũ để NULL = không tính.
+  // Thuế tiêu dùng Nhật (%) của sản phẩm lúc đặt (hàng shop thường 10%, người bán cá nhân 0): tiền hàng tính theo giá gồm thuế.
+  if (!(await column('bid_requests', 'tax_percent'))) {
+    await p.query('ALTER TABLE bid_requests ADD COLUMN tax_percent DECIMAL(5,2) NOT NULL DEFAULT 0');
+  }
   if (!(await column('bid_requests', 'payment_fee_jpy'))) {
     await p.query('ALTER TABLE bid_requests ADD COLUMN payment_fee_jpy INT NULL');
   }

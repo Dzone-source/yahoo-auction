@@ -273,7 +273,7 @@ function rememberItem(item) {
     id: item.id,
     title: item.vi?.title || item.title,
     image: item.images[0]?.thumb || null,
-    price: item.price,
+    price: taxedPrice(item),
   });
   store.set('recent', list.slice(0, 12));
 }
@@ -982,17 +982,19 @@ function startLiveSync(item, bidBox) {
     if (!priceChanged) return;
     item.price = live.price;
     item.bids = live.bids;
-    set('price', yen(live.price));
-    set('price-vnd', vnd(live.price));
-    set('total', yen(live.price + ship));
-    set('total-vnd', vnd(live.price + ship));
-    set('bar', yen(live.price + ship));
-    set('bar-vnd', vnd(live.price + ship));
+    const tp = taxedPrice(item, live.price);
+    set('price', yen(tp));
+    set('price-vnd', vnd(tp));
+    set('price-notax', yen(live.price));
+    set('total', yen(tp + ship));
+    set('total-vnd', vnd(tp + ship));
+    set('bar', yen(tp + ship));
+    set('bar-vnd', vnd(tp + ship));
     set('bids', live.bids);
     // Cập nhật khung đặt giá (giá tối thiểu mới) nếu khách không đang nhập giá.
     const typing = bidBox.contains(document.activeElement) || [...bidBox.querySelectorAll('input')].some((i) => i.value);
     if (!typing) renderBidBox(bidBox, item);
-    else toast(`Giá trên Yahoo vừa đổi: ${yen(live.price)} (${live.bids} lượt). Giá tối thiểu mới: ${yen(minNextBid(item))}.`);
+    else toast(`Giá trên Yahoo vừa đổi: ${yen(tp)}${itemTax(item) ? ' (gồm thuế)' : ''} (${live.bids} lượt). Giá tối thiểu mới: ${yen(minNextBid(item))}.`);
   };
   liveTimer = setInterval(tick, 60 * 1000);
 }
@@ -1163,7 +1165,7 @@ async function renderItem(id) {
         h('a', { href: location.pathname, onclick: (e) => { e.preventDefault(); route(); } }, 'Thử dịch lại'), '.')
     : null;
 
-  const mainLabel = isBuyNowOnly ? 'Giá mua ngay' : closed ? 'Giá cuối' : 'Giá hiện tại';
+  const mainLabel = `${isBuyNowOnly ? 'Giá mua ngay' : closed ? 'Giá cuối' : 'Giá hiện tại'}${itemTax(item) ? ' (gồm thuế)' : ''}`;
   const bidBox = h('div', { class: 'bid-box', id: 'bid-box' });
   renderBidBox(bidBox, item);
 
@@ -1184,13 +1186,15 @@ async function renderItem(id) {
         h('div', { class: 'bb-row' },
           h('span', { class: 'bb-label' }, mainLabel),
           h('div', { class: 'bb-value' },
-            h('div', { class: 'price', 'data-live': 'price' }, yen(item.price)),
-            h('div', { class: 'vnd', 'data-live': 'price-vnd' }, vnd(item.price)),
-            item.priceTaxIn && item.priceTaxIn !== item.price ? h('div', { class: 'tax' }, `Gồm thuế: ${yen(item.priceTaxIn)}`) : null)),
+            h('div', { class: 'price', 'data-live': 'price' }, yen(taxedPrice(item))),
+            h('div', { class: 'vnd', 'data-live': 'price-vnd' }, vnd(taxedPrice(item))),
+            itemTax(item)
+              ? h('div', { class: 'tax' }, `Đã gồm thuế ${itemTax(item)}% · giá đặt trên Yahoo (chưa thuế): `, h('span', { 'data-live': 'price-notax' }, yen(item.price)))
+              : null)),
         hasBuyNow
           ? h('div', { class: 'bb-row' },
               h('span', { class: 'bb-label' }, 'Giá mua ngay'),
-              h('div', { class: 'bb-value' }, h('div', { class: 'price sm' }, yen(item.buyNowPrice)), h('div', { class: 'vnd' }, vnd(item.buyNowPrice))))
+              h('div', { class: 'bb-value' }, h('div', { class: 'price sm' }, yen(taxedPrice(item, item.buyNowPrice))), h('div', { class: 'vnd' }, vnd(taxedPrice(item, item.buyNowPrice)))))
           : null,
         h('div', { class: 'bb-row ship-row' },
           h('span', { class: 'bb-label' }, 'Phí ship nội địa'),
@@ -1202,8 +1206,8 @@ async function renderItem(id) {
           ? h('div', { class: 'bb-row total-row' },
               h('span', { class: 'bb-label' }, 'Giá + ship'),
               h('div', { class: 'bb-value' },
-                h('div', { class: 'price sm', 'data-live': 'total' }, yen(item.price + item.shipping.feeJpy)),
-                h('div', { class: 'vnd', 'data-live': 'total-vnd' }, vnd(item.price + item.shipping.feeJpy))))
+                h('div', { class: 'price sm', 'data-live': 'total' }, yen(taxedPrice(item) + item.shipping.feeJpy)),
+                h('div', { class: 'vnd', 'data-live': 'total-vnd' }, vnd(taxedPrice(item) + item.shipping.feeJpy))))
           : null),
       h('div', { class: 'bb-stats' },
         isBuyNowOnly
@@ -1227,8 +1231,8 @@ async function renderItem(id) {
   const mobileBar = h('div', { class: 'mobile-bar' },
     h('div', { class: 'mb-price' },
       h('div', { class: 'small muted' }, shipKnown(item.shipping) ? 'Giá + ship' : mainLabel, ' · ', makeCountdown()),
-      h('span', { class: 'price', 'data-live': 'bar' }, yen(item.price + (shipKnown(item.shipping) ? item.shipping.feeJpy : 0))), ' ',
-      h('span', { class: 'vnd', 'data-live': 'bar-vnd' }, vnd(item.price + (shipKnown(item.shipping) ? item.shipping.feeJpy : 0)))),
+      h('span', { class: 'price', 'data-live': 'bar' }, yen(taxedPrice(item) + (shipKnown(item.shipping) ? item.shipping.feeJpy : 0))), ' ',
+      h('span', { class: 'vnd', 'data-live': 'bar-vnd' }, vnd(taxedPrice(item) + (shipKnown(item.shipping) ? item.shipping.feeJpy : 0)))),
     cartToggle(item, { compact: true }),
     !currentUser
       ? h('a', { class: 'btn btn-bid', href: `/register?next=${encodeURIComponent(location.pathname)}`, 'data-link': true }, 'Đăng ký')
@@ -1318,15 +1322,20 @@ const DEPOSIT_STATUS = {
 const TX_TYPE = { topup: 'Nạp tiền', adjust: 'Điều chỉnh', deposit_hold: 'Giữ cọc', deposit_refund: 'Hoàn cọc', payment: 'Thanh toán' };
 const statusBadge = (st) => h('span', { class: `badge ${BID_STATUS[st]?.[1] || ''}` }, BID_STATUS[st]?.[0] || st);
 const OPEN_BID = ['pending', 'placed'];
+// Giá gồm thuế tiêu dùng Nhật: hàng của shop trên Yahoo đặt giá theo giá chưa thuế, khi thanh toán cộng thuế (thường 10%).
+const withTax = (jpy, pct) => (Number(pct) > 0 ? Math.floor((Number(jpy) * (100 + Number(pct))) / 100) : Number(jpy));
+const itemTax = (item) => Number(item?.taxPercent) || 0;
+const taxedPrice = (item, jpy = item.price) => withTax(jpy, itemTax(item));
 
-function estimateLocal(jpy, st, shipJpy = 0) {
-  const goodsVnd = Math.round(jpy * st.rateVnd);
+function estimateLocal(jpy, st, shipJpy = 0, taxPct = 0) {
+  const goodsJpy = withTax(jpy, taxPct);
+  const goodsVnd = Math.round(goodsJpy * st.rateVnd);
   const shipVnd = Math.round((shipJpy || 0) * st.rateVnd);
   const feeVnd = Math.round((goodsVnd * st.feePercent) / 100) + st.feeFixedVnd;
   // Phí thanh toán: số Yên cố định mỗi đơn (giống cách máy chủ tính hóa đơn).
   const payFeeJpy = Number(st.paymentFeeJpy || 0);
   const payFeeVnd = Math.round(payFeeJpy * st.rateVnd);
-  return { goodsVnd, shipVnd, feeVnd, payFeeJpy, payFeeVnd, totalVnd: goodsVnd + shipVnd + feeVnd + payFeeVnd };
+  return { goodsJpy, goodsVnd, shipVnd, feeVnd, payFeeJpy, payFeeVnd, totalVnd: goodsVnd + shipVnd + feeVnd + payFeeVnd };
 }
 
 // Mô tả phí ship nội địa Nhật tới tỉnh nhận (mặc định Osaka).
@@ -1423,12 +1432,14 @@ function bidStepper(min, { placeholder, label = 'Giá tối đa (¥)', onChange 
 // Khung ước tính tiền (dùng chung cho đặt giá và nâng giá):
 // tiền hàng + ship nội địa Nhật + phí đặt hộ = giá dự kiến.
 // Tiền cọc không trừ ở đây: chỉ trừ vào hóa đơn khi khách thanh toán cuối cùng.
-function bidEstimate(st, ship) {
+function bidEstimate(st, ship, taxPct = 0) {
   const el = h('div', { class: 'bid-est' });
   const update = (v) => {
-    const e = estimateLocal(v, st, shipKnown(ship) ? ship.feeJpy : 0);
+    const e = estimateLocal(v, st, shipKnown(ship) ? ship.feeJpy : 0, taxPct);
     setChildren(el,
-      estRow(`Tiền hàng (${yen(v)} × ${Number(st.rateVnd).toLocaleString('vi-VN')})`, fmtVnd(e.goodsVnd)),
+      taxPct
+        ? estRow(`Tiền hàng gồm thuế ${taxPct}% (${yen(e.goodsJpy)} × ${Number(st.rateVnd).toLocaleString('vi-VN')})`, fmtVnd(e.goodsVnd))
+        : estRow(`Tiền hàng (${yen(v)} × ${Number(st.rateVnd).toLocaleString('vi-VN')})`, fmtVnd(e.goodsVnd)),
       estRow(`Phí ship nội địa (${shipText(ship)})`, shipKnown(ship) ? fmtVnd(e.shipVnd) : 'chưa tính'),
       estRow(`Phí đặt hộ${st.tier ? ` – hạng ${st.tier.label}` : ''} (${feeText(st)})`, fmtVnd(e.feeVnd)),
       e.payFeeJpy ? estRow(`Phí thanh toán (${yen(e.payFeeJpy)})`, fmtVnd(e.payFeeVnd)) : null,
@@ -1509,7 +1520,7 @@ async function renderBidBox(box, item, opts = {}) {
   if (open) {
     const raiseMin =Math.max(minRaise(open.maxBidJpy), minBid);
     // Ước tính theo tỷ giá và phí đã chốt khi tạo đơn.
-    const raiseEst = bidEstimate({ rateVnd: open.rateVnd, feePercent: open.feePercent, feeFixedVnd: open.feeFixedVnd, paymentFeeJpy: open.paymentFeeJpy, tier: st.tier }, item.shipping);
+    const raiseEst = bidEstimate({ rateVnd: open.rateVnd, feePercent: open.feePercent, feeFixedVnd: open.feeFixedVnd, paymentFeeJpy: open.paymentFeeJpy, tier: st.tier }, item.shipping, open.taxPercent || itemTax(item));
     const raise = bidStepper(raiseMin, { placeholder: `Từ ${yen(raiseMin)}`, label: 'Giá tối đa mới (¥)',
       onChange: () => raiseEst.update(Number(raiseIn.value) >= raiseMin ? Number(raiseIn.value) : raiseMin) });
     const raiseIn = raise.input;
@@ -1573,7 +1584,7 @@ async function renderBidBox(box, item, opts = {}) {
   const stepper = bidStepper(minBid, { placeholder: `Từ ${yen(minBid)}`, onChange: () => update() });
   const input = stepper.input;
   const noteIn = h('input', { type: 'text', maxlength: 500, placeholder: 'Ghi chú cho chúng tôi (không bắt buộc)', 'aria-label': 'Ghi chú' });
-  const estBox = bidEstimate(st, item.shipping);
+  const estBox = bidEstimate(st, item.shipping, itemTax(item));
   const est = estBox.el;
   const update = () => estBox.update(Number(input.value) >= minBid ? Number(input.value) : minBid);
   update();
@@ -1611,7 +1622,8 @@ async function renderBidBox(box, item, opts = {}) {
       submit.disabled = !enough;
     }
   } },
-  h('div', { class: 'field' }, h('span', {}, 'Giá tối đa bạn chấp nhận (¥)'), stepper.el),
+  h('div', { class: 'field' }, h('span', {}, itemTax(item) ? 'Giá tối đa bạn chấp nhận (¥, giá đặt trên Yahoo – chưa thuế)' : 'Giá tối đa bạn chấp nhận (¥)'), stepper.el,
+    itemTax(item) ? h('span', { class: 'small muted' }, `Hàng của shop: Yahoo đặt giá theo giá chưa thuế, khi thanh toán cộng thêm thuế ${itemTax(item)}%. "Giá dự kiến" bên dưới đã gồm thuế.`) : null),
   h('label', { class: 'field' }, noteIn),
   est,
   h('div', { class: 'bid-balance' },
@@ -2047,7 +2059,7 @@ async function renderOrders() {
     const canPay = data.balanceVnd >= inv.dueVnd;
     return h('div', { class: `invoice${inv.paid ? ' paid' : ''}` },
       h('div', { class: 'invoice-title' }, inv.paid ? '✓ Hóa đơn đã thanh toán' : b.status === 'won' ? 'Hóa đơn – chờ thanh toán' : 'Hóa đơn'),
-      row(`Tiền hàng (${yen(b.finalPriceJpy)} × ${b.rateVnd.toLocaleString('vi-VN')})`, fmtVnd(inv.goodsVnd)),
+      row(b.taxPercent ? `Tiền hàng gồm thuế ${b.taxPercent}% (${yen(b.finalPriceJpy)} → ${yen(inv.goodsJpy)} × ${b.rateVnd.toLocaleString('vi-VN')})` : `Tiền hàng (${yen(b.finalPriceJpy)} × ${b.rateVnd.toLocaleString('vi-VN')})`, fmtVnd(inv.goodsVnd)),
       row(`Ship nội địa Nhật${inv.shipFeeJpy !== null && inv.shipFeeJpy !== undefined ? ` (${yen(inv.shipFeeJpy)})` : ''}`, inv.shipPending ? 'chưa có' : fmtVnd(inv.shipVnd)),
       row('Phí đặt hộ', fmtVnd(inv.feeVnd)),
       inv.payFeeJpy ? row(`Phí thanh toán (${yen(inv.payFeeJpy)})`, fmtVnd(inv.payFeeVnd)) : null,
@@ -2396,7 +2408,7 @@ async function toggleCart(item) {
       else await api('/api/cart', { method: 'POST', json: { auctionId: id } });
     } else {
       const list = guestCart().filter((x) => x.id !== id);
-      if (!on) list.unshift({ id, title: item.title, image: item.images?.[0]?.thumb || item.images?.[0]?.url || null, price: item.price, endTime: item.endTime, addedAt: new Date().toISOString() });
+      if (!on) list.unshift({ id, title: item.title, image: item.images?.[0]?.thumb || item.images?.[0]?.url || null, price: taxedPrice(item), endTime: item.endTime, addedAt: new Date().toISOString() });
       store.set('guestCart', list.slice(0, 100));
     }
     if (on) cart.ids.delete(id);

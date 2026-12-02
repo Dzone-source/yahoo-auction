@@ -34,7 +34,8 @@ nodeTest('tierConfig: chưa cấu hình thì suy ra từ phí chung; tierFor the
 let endIso = new Date(Date.now() + 3 * 86400e3).toISOString();
 const itemHtml = () => fs.readFileSync(path.join(dir, 'item.html'), 'utf8')
   .replace(/"endTime":"[^"]+"/, `"endTime":"${endIso}"`)
-  .replace(/"status":"[a-z]+"/, '"status":"open"');
+  .replace(/"status":"[a-z]+"/, '"status":"open"')
+  .replace(/"taxinPrice":\d+/, '"taxinPrice":0'); // test này dùng hàng không thuế (thuế có test riêng ở bids.test.js)
 const realFetch = globalThis.fetch;
 globalThis.fetch = async (input, init = {}) => {
   const url = String(input);

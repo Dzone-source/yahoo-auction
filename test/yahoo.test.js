@@ -71,6 +71,15 @@ test('parseItemHtml đọc ảnh, giá, mô tả', () => {
   assert.ok(!/<script/i.test(it.descriptionHtml));
   assert.ok(it.categoryPath.length > 0);
   assert.ok(it.seller.isStore);
+  // Hàng shop: giá đặt 16.000 ¥ chưa thuế, gồm thuế 17.600 ¥ -> thuế 10%
+  assert.equal(it.price, 16000);
+  assert.equal(it.priceTaxIn, 17600);
+  assert.equal(it.taxPercent, 10);
+});
+
+test('parseItemHtml: người bán cá nhân (không có giá gồm thuế) -> thuế 0', () => {
+  const it = parseItemHtml(fixture('item.html').replace(/"taxinPrice":\d+/, '"taxinPrice":0'));
+  assert.equal(it.taxPercent, 0);
 });
 
 test('parse báo lỗi rõ ràng khi trang không có dữ liệu', () => {
@@ -158,7 +167,12 @@ test('getShipping: miễn phí / báo sau / trả khi nhận / lỗi', async () 
 
 test('estimate: tiền hàng + ship + phí (phí % chỉ tính trên tiền hàng)', () => {
   // 10.000 ¥ × 170 = 1.700.000; ship 910 ¥ = 154.700; phí 5% = 85.000 + 30.000
-  assert.deepEqual(estimate(10000, 170, 5, 30000, 910), { goodsVnd: 1700000, shipVnd: 154700, feeVnd: 115000, payFeeJpy: 0, payFeeVnd: 0, totalVnd: 1969700 });
+  assert.deepEqual(estimate(10000, 170, 5, 30000, 910), { goodsJpy: 10000, taxPercent: 0, goodsVnd: 1700000, shipVnd: 154700, feeVnd: 115000, payFeeJpy: 0, payFeeVnd: 0, totalVnd: 1969700 });
+  // Hàng của shop: tiền hàng theo giá gồm thuế 10% (Yahoo làm tròn xuống): 72.728 ¥ -> 80.000 ¥
+  const t = estimate(72728, 170, 5, 30000, 0, 0, 10);
+  assert.equal(t.goodsJpy, 80000);
+  assert.equal(t.goodsVnd, 80000 * 170);
+  assert.equal(t.feeVnd, Math.round(80000 * 170 * 0.05) + 30000, 'phí đặt hộ tính trên giá gồm thuế');
   // Phí thanh toán 330 ¥/đơn: 330 × 170 = 56.100 ₫ cộng vào tổng
   const e = estimate(10000, 170, 5, 30000, 910, 330);
   assert.equal(e.payFeeVnd, 56100);
