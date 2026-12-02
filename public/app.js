@@ -1326,6 +1326,14 @@ const OPEN_BID = ['pending', 'placed'];
 // Giá gồm thuế tiêu dùng Nhật: hàng của shop trên Yahoo đặt giá theo giá chưa thuế, khi thanh toán cộng thuế (thường 10%).
 const withTax = (jpy, pct) => (Number(pct) > 0 ? Math.floor((Number(jpy) * (100 + Number(pct))) / 100) : Number(jpy));
 const itemTax = (item) => Number(item?.taxPercent) || 0;
+// Ngược lại: giá đặt trên Yahoo lớn nhất mà cộng thuế vẫn không vượt số khách nhập (25.000 ¥ gồm 10% -> 22.728 ¥).
+function untax(total, pct) {
+  const t = Number(total) || 0;
+  if (!(Number(pct) > 0)) return t;
+  let v = Math.floor(((t + 1) * 100) / (100 + Number(pct)));
+  while (v > 0 && withTax(v, pct) > t) v--;
+  return v;
+}
 const taxedPrice = (item, jpy = item.price) => withTax(jpy, itemTax(item));
 
 function estimateLocal(jpy, st, shipJpy = 0, taxPct = 0) {
@@ -1388,7 +1396,7 @@ const minNextBid = (item) => (item.bids > 0 ? item.price + bidIncrement(item.pri
 // (chưa thuế, đúng bước giá Yahoo) để gửi máy chủ. Người bán cá nhân: tax = 0, hai giá như nhau.
 function bidStepper(min, { placeholder, label = 'Giá tối đa (¥)', onChange, tax = 0 } = {}) {
   const show = (v) => withTax(v, tax);
-  const back = (t) => (tax ? Math.floor((Number(t) * 100) / (100 + tax)) : Number(t));
+  const back = (t) => untax(t, tax);
   // Ô chữ (không phải type=number) để hiện dấu chấm phân cách hàng nghìn: 22.000
   const input = h('input', { type: 'text', inputmode: 'numeric', autocomplete: 'off', required: true, placeholder, 'aria-label': label, class: 'bs-input' });
   const fmt = (n) => (n ? Number(n).toLocaleString('vi-VN') : '');
@@ -1509,9 +1517,10 @@ async function renderBidBox(box, item, opts = {}) {
   const st = data.settings;
   setBalance(data.balanceVnd);
   const minBid = minNextBid(item);
-  const open = data.bids.find((b) => OPEN_BID.includes(b.status));
+  // opts.bidId: mở đúng đơn được chọn (vd: nút "Đổi giá" ở trang Đơn).
+  const open = (opts.bidId && data.bids.find((b) => b.id === opts.bidId && OPEN_BID.includes(b.status))) || data.bids.find((b) => OPEN_BID.includes(b.status));
   const won = data.bids.find((b) => ['won', 'completed'].includes(b.status));
-  if (won) {
+  if (won && !(opts.bidId && open)) {
     // Đã thắng phiên này: không cho đặt giá tiếp, chỉ dẫn tới đơn hàng (đồng bộ với giỏ hàng và Đơn đấu giá).
     setChildren(box, head, h('div', { class: 'won-box' },
       h('div', { class: 'won-title' }, '🎉 Bạn đã thắng phiên đấu giá này'),
@@ -2056,20 +2065,8 @@ async function renderOrders() {
           : null,
         b.adminNote ? h('div', { class: 'order-note' }, 'Ghi chú từ chúng tôi: ', b.adminNote) : null,
         h('div', { class: 'order-actions' },
-          OPEN_BID.includes(b.status) ? h('button', { class: 'btn btn-sm', type: 'button', onclick: async () => {
-            const liveMin = b.live?.price ? b.live.price + bidIncrement(b.live.price) : 0;
-            const next = Math.max(liveMin, 1);
-            const tx = Number(b.taxPercent) || 0;
-            const v = prompt(`Giá tối đa mới (¥${tx ? ', đã gồm thuế' : ''}), từ giá hiện tại trên Yahoo + một bước giá – tối thiểu ${withTax(next, tx).toLocaleString('vi-VN')} ¥:`, withTax(next, tx).toLocaleString('vi-VN'));
-            if (!v) return;
-            try {
-              await api(`/api/bids/${b.id}`, { method: 'PATCH', json: { maxBidJpy: tx ? Math.floor((Number(v.replace(/[^\d]/g, '')) * 100) / (100 + tx)) : Number(v.replace(/[^\d]/g, '')) } });
-              toast(b.placedOnYahoo ? 'Đã đổi giá. Chúng tôi sẽ cập nhật trên Yahoo.' : 'Đã đổi giá tối đa.');
-              renderOrders();
-            } catch (ex) {
-              toast(ex.message, true);
-            }
-          } }, 'Đổi giá') : null,
+          // Đổi giá: cùng hộp đặt giá như giỏ hàng (ô nhập có dấu chấm, nút bước giá, ước tính tiền).
+          OPEN_BID.includes(b.status) ? h('button', { class: 'btn btn-sm btn-primary', type: 'button', onclick: () => quickBidDialog(b.auctionId, { bidId: b.id, onDone: () => renderOrders() }) }, '✏️ Đổi giá') : null,
           cancelOrderButton(b),
 
           b.status === 'completed' && !b.finishedAt
@@ -2466,7 +2463,7 @@ function cartButton() {
 }
 
 // Popup đặt giá nhanh (dùng lại đúng khung đặt giá của trang sản phẩm: bước giá, ước tính, cọc, số dư).
-async function quickBidDialog(auctionId, { onDone } = {}) {
+async function quickBidDialog(auctionId, { onDone, bidId } = {}) {
   if (!currentUser) return navigate(`/login?next=${encodeURIComponent('/cart')}`);
   const body = h('div', { class: 'qb-body' }, h('div', { class: 'skeleton', style: 'height:220px' }));
   const dlg = h('dialog', { class: 'dialog quickbid-dialog' },
@@ -2501,12 +2498,13 @@ async function quickBidDialog(auctionId, { onDone } = {}) {
       item.images?.[0] ? img(item.images[0].thumb || item.images[0].url, { class: 'qb-img' }) : null,
       h('div', { class: 'qb-info' },
         h('div', { class: 'qb-title' }, item.title),
-        h('div', {}, h('span', { class: 'price' }, yen(item.price)), ' ', h('span', { class: 'vnd small' }, vnd(item.price)),
-          h('span', { class: 'small muted' }, ` · ${item.bids} lượt`)),
+        h('div', {}, h('span', { class: 'price' }, yen(taxedPrice(item))), ' ', h('span', { class: 'vnd small' }, vnd(taxedPrice(item))),
+          h('span', { class: 'small muted' }, `${itemTax(item) ? ' · gồm thuế' : ''} · ${item.bids} lượt`)),
         h('div', { class: 'small' }, shipKnown(item.shipping) ? `Ship nội địa: ${yen(ship)} · ` : '', left))),
     box,
     h('a', { class: 'small qb-more', href: `/item/${item.id}`, 'data-link': true, onclick: () => dlg.close() }, 'Xem chi tiết sản phẩm ›'));
   await renderBidBox(box, item, {
+    bidId,
     onDone: (kind, bid) => {
       dlg.close();
       onDone?.(kind, bid);
