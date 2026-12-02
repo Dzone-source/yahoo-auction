@@ -169,8 +169,8 @@ test('quy trình admin: đặt giá -> thắng -> hoàn tất giữ cọc; khác
   assert.equal((await admin.post(`/api/admin/bids/${id}/status`, { status: 'placed', adminNote: 'Đã đặt 18.000' })).status, 200);
   assert.equal((await cust.post(`/api/bids/${id}/cancel`)).status, 400);
 
-  // Khách nâng giá -> quay về chờ duyệt
-  r = await cust.patch(`/api/bids/${id}`, { maxBidJpy: 17000 });
+  // Khách đổi giá -> quay về chờ cập nhật; dưới giá hiện tại trên Yahoo thì bị từ chối
+  r = await cust.patch(`/api/bids/${id}`, { maxBidJpy: 15000 });
   assert.equal(r.status, 400);
   r = await cust.patch(`/api/bids/${id}`, { maxBidJpy: 19000 });
   assert.equal(r.data.bid.status, 'pending');
@@ -364,13 +364,16 @@ test('đơn đã đặt trên Yahoo: không hủy được (kể cả sau khi n�
   r = await cust.patch(`/api/bids/${id}`, { maxBidJpy: 18000 });
   assert.equal(r.status, 200, JSON.stringify(r.data));
   assert.equal(r.data.bid.maxBidJpy, 18000);
-  // Admin đặt trên Yahoo -> khách không hủy được, không hạ được
+  // Admin đặt trên Yahoo -> khách không hủy được; vẫn đổi giá (lên/xuống) từ giá Yahoo + bước giá
   await admin.post(`/api/admin/bids/${id}/status`, { status: 'placed' });
   assert.equal((await cust.post(`/api/bids/${id}/cancel`)).status, 400);
+  r = await cust.patch(`/api/bids/${id}`, { maxBidJpy: 15000 });
+  assert.equal(r.status, 400, 'dưới giá hiện tại trên Yahoo');
+  assert.match(r.data.error, /Giá tối đa phải từ/);
   r = await cust.patch(`/api/bids/${id}`, { maxBidJpy: 17000 });
-  assert.equal(r.status, 400);
-  assert.match(r.data.error, /chỉ nâng được/);
-  // Nâng giá -> quay về chờ cập nhật nhưng vẫn không hủy được; admin được báo
+  assert.equal(r.status, 200, 'hạ giá được nếu vẫn >= giá Yahoo + bước giá');
+  await admin.post(`/api/admin/bids/${id}/status`, { status: 'placed' });
+  // Đổi giá -> quay về chờ cập nhật nhưng vẫn không hủy được; admin được báo
   r = await cust.patch(`/api/bids/${id}`, { maxBidJpy: 19000 });
   assert.equal(r.status, 200);
   assert.equal(r.data.bid.status, 'pending');

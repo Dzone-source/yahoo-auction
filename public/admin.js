@@ -1216,7 +1216,7 @@ async function renderBids() {
       } }) : null),
       h('div', { class: 'order-body' },
         h('div', { class: 'order-top' }, h('span', { class: 'small muted' }, h('b', { class: 'order-code' }, b.code), ` · ${b.auctionId} · tạo ${fmtDate(b.createdAt)}`),
-          h('span', {}, statusBadge(b.status), b.status === 'pending' && b.placedOnYahoo ? h('span', { class: 'badge badge-buy', title: 'Đơn đã đặt trên Yahoo, khách vừa nâng giá tối đa: cập nhật giá mới trên Yahoo' }, ' ↑ Khách nâng giá') : null)),
+          h('span', {}, statusBadge(b.status), b.status === 'pending' && b.placedOnYahoo ? h('span', { class: 'badge badge-buy', title: 'Đơn đã đặt trên Yahoo, khách vừa đổi giá tối đa: cập nhật giá mới trên Yahoo' }, ' ↕ Khách đổi giá') : null)),
         h('a', { class: 'order-title', href: `/item/${b.auctionId}`, target: '_blank', title: b.title }, b.titleVi || b.title),
         h('div', { class: 'order-facts' },
           h('div', {}, h('span', {}, 'Khách'), h('b', {}, b.user?.name || ''), h('div', { class: 'small muted' }, b.user?.email || '')),

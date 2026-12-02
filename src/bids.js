@@ -12,7 +12,7 @@ import QRCode from 'qrcode';
 import { journeyOf, addEvent } from './tracking.js';
 import { deliveryOf } from './delivery.js';
 import { requireTermsAccepted } from './terms.js';
-import { bidIncrement, minNextBid, minRaise } from './increment.js';
+import { bidIncrement, minNextBid } from './increment.js';
 import { userTier } from './tiers.js';
 import express from 'express';
 import { query, one, withTransaction, getSettings } from './db.js';
@@ -401,12 +401,8 @@ export function bidsRouter() {
     if (!bid) throw new HttpError(404, 'Không tìm thấy đơn.');
     if (!OPEN_STATUSES.includes(bid.status)) throw new HttpError(400, 'Đơn này không còn sửa được.');
     if (maxBid === Number(bid.max_bid_jpy)) throw new HttpError(400, 'Giá mới giống giá tối đa hiện tại.');
-    // Đã đặt trên Yahoo: Yahoo không cho hạ giá đã đặt -> chỉ được nâng (cao hơn giá tối đa cũ một bước giá).
-    // Chưa đặt: được sửa lên hoặc xuống. Cả hai trường hợp đều phải cao hơn giá hiện tại trên Yahoo (kiểm tra ở checkAuction).
-    if (bid.yahoo_placed_at && maxBid < minRaise(bid.max_bid_jpy)) {
-      const tx = Number(bid.tax_percent) || 0;
-      throw new HttpError(400, `Đơn đã đặt giá trên Yahoo nên chỉ nâng được: giá mới phải từ ${withTax(minRaise(bid.max_bid_jpy), tx).toLocaleString('ja-JP')} ¥ trở lên${tx ? ' (đã gồm thuế)' : ''}.`);
-    }
+    // Sửa giá (lên hoặc xuống, kể cả đơn đã đặt trên Yahoo) miễn giá mới >= giá hiện tại trên Yahoo + một bước giá
+    // (kiểm tra ở checkAuction, theo giá mới nhất từ Yahoo).
     await checkAuction(bid.auction_id, maxBid);
     const result = await withTransaction(async (c) => {
       const cur = await c.one('SELECT status FROM bid_requests WHERE id = ? FOR UPDATE', [id]);
@@ -423,8 +419,8 @@ export function bidsRouter() {
     if (bid.yahoo_placed_at) {
       await notifyAdmins({
         type: 'admin_raise', bidId: id, link: '/admin#bids',
-        title: `⬆️ Khách nâng giá đơn ${orderCode(id)}`,
-        message: `${req.user.name} (${req.user.email}) nâng giá tối đa từ ${Number(bid.max_bid_jpy).toLocaleString('ja-JP')} ¥ lên ${maxBid.toLocaleString('ja-JP')} ¥ (giá đặt trên Yahoo, chưa thuế) cho "${String(bid.title_vi || bid.title || '').slice(0, 80)}". Cập nhật giá mới trên Yahoo.`,
+        title: `${maxBid > Number(bid.max_bid_jpy) ? '⬆️' : '⬇️'} Khách đổi giá đơn ${orderCode(id)}`,
+        message: `${req.user.name} (${req.user.email}) đổi giá tối đa từ ${Number(bid.max_bid_jpy).toLocaleString('ja-JP')} ¥ lên ${maxBid.toLocaleString('ja-JP')} ¥ (giá đặt trên Yahoo, chưa thuế) cho "${String(bid.title_vi || bid.title || '').slice(0, 80)}". Cập nhật giá mới trên Yahoo.`,
       }).catch(() => {});
     }
     res.json({ bid: publicBid(result) });

@@ -1382,7 +1382,6 @@ function bidIncrement(price) {
   return p < 1000 ? 10 : p < 5000 ? 100 : p < 10000 ? 250 : p < 50000 ? 500 : 1000;
 }
 const minNextBid = (item) => (item.bids > 0 ? item.price + bidIncrement(item.price) : item.price);
-const minRaise = (oldMax) => oldMax + bidIncrement(oldMax);
 
 // Ô nhập giá có nút −/+ theo bước giá, nút nhanh +1/+2/+5 bước và dòng gợi ý bước giá.
 // Ô nhập giá tối đa. Khách luôn nhập và thấy giá ĐÃ GỒM THUẾ (tax %); value() trả về giá đặt trên Yahoo
@@ -1534,8 +1533,8 @@ async function renderBidBox(box, item, opts = {}) {
   }
 
   if (open) {
-    // Đã đặt trên Yahoo: chỉ nâng (Yahoo không cho hạ). Chưa đặt: sửa lên/xuống, miễn cao hơn giá hiện tại trên Yahoo.
-    const raiseMin = open.placedOnYahoo ? Math.max(minRaise(open.maxBidJpy), minBid) : minBid;
+    // Sửa giá lên/xuống (kể cả đơn đã đặt trên Yahoo), tối thiểu = giá hiện tại trên Yahoo + một bước giá.
+    const raiseMin = minBid;
     // Ước tính theo tỷ giá và phí đã chốt khi tạo đơn.
     const raiseEst = bidEstimate({ rateVnd: open.rateVnd, feePercent: open.feePercent, feeFixedVnd: open.feeFixedVnd, paymentFeeJpy: open.paymentFeeJpy, tier: st.tier }, item.shipping, item.taxPercent !== undefined ? itemTax(item) : Number(open.taxPercent) || 0);
     const raiseTax = item.taxPercent !== undefined ? itemTax(item) : Number(open.taxPercent) || 0;
@@ -1548,14 +1547,14 @@ async function renderBidBox(box, item, opts = {}) {
       err.hidden = true;
       try {
         await api(`/api/bids/${open.id}`, { method: 'PATCH', json: { maxBidJpy: raise.value() } });
-        toast(open.placedOnYahoo ? 'Đã nâng giá tối đa. Chúng tôi sẽ cập nhật trên Yahoo.' : 'Đã đổi giá tối đa.');
+        toast(open.placedOnYahoo ? 'Đã đổi giá tối đa. Chúng tôi sẽ cập nhật trên Yahoo.' : 'Đã đổi giá tối đa.');
         if (opts.onDone) opts.onDone('raised', open);
         else again();
       } catch (ex) {
         err.textContent = ex.message;
         err.hidden = false;
       }
-    } }, raise.el, raiseEst.el, h('button', { class: 'btn btn-primary btn-block', type: 'submit' }, open.placedOnYahoo ? 'Nâng giá' : 'Đổi giá tối đa'));
+    } }, raise.el, raiseEst.el, h('button', { class: 'btn btn-primary btn-block', type: 'submit' }, 'Đổi giá tối đa'));
     setChildren(box, head,
       h('div', { class: `bid-current placed${open.status === 'pending' ? ' is-pending' : ''}` },
         h('div', { class: 'placed-title' }, h('span', { class: 'placed-ico', 'aria-hidden': 'true' }, '✓'),
@@ -1567,12 +1566,12 @@ async function renderBidBox(box, item, opts = {}) {
         open.status === 'pending' && !open.placedOnYahoo
           ? h('div', { class: 'placed-note' }, 'Omise đã nhận đơn và sẽ đặt giá trên Yahoo cho bạn. Có kết quả sẽ báo qua thông báo và email.')
           : h('div', { class: 'placed-note' }, open.status === 'pending'
-            ? 'Bạn vừa nâng giá: Omise sẽ cập nhật giá mới trên Yahoo. Đơn đã đặt trên Yahoo nên không hủy được.'
-            : '🔒 Đã đặt giá trên Yahoo: không hủy được. Bạn chỉ có thể nâng giá tối đa (cao hơn giá hiện tại trên Yahoo).'),
+            ? 'Bạn vừa đổi giá: Omise sẽ cập nhật giá mới trên Yahoo. Đơn đã đặt trên Yahoo nên không hủy được.'
+            : '🔒 Đã đặt giá trên Yahoo: không hủy được. Bạn vẫn đổi được giá tối đa (từ giá hiện tại trên Yahoo + một bước giá).'),
         h('div', { class: 'placed-max' }, 'Giá tối đa của bạn: ', h('b', {}, yen(withTax(open.maxBidJpy, itemTax(item) || open.taxPercent))), h('span', { class: 'vnd' }, ` · tổng ước tính ${fmtVnd(open.estimate.totalVnd)}`)),
         h('div', { class: 'small muted' }, `Cọc ${fmtVnd(open.depositVnd)}: ${DEPOSIT_STATUS[open.depositStatus]}`),
         item.price > open.maxBidJpy ? h('div', { class: 'warn-text' }, 'Giá hiện tại đã vượt giá tối đa của bạn. Nâng giá nếu muốn tiếp tục.') : null),
-      tooLate ? lateNotice : [h('div', { class: 'raise-label' }, open.placedOnYahoo ? 'Muốn nâng giá tối đa?' : 'Muốn đổi giá tối đa? (phải cao hơn giá hiện tại trên Yahoo)'), err, raiseForm],
+      tooLate ? lateNotice : [h('div', { class: 'raise-label' }, 'Muốn đổi giá tối đa? (từ giá hiện tại trên Yahoo + một bước giá)'), err, raiseForm],
       h('div', { class: 'bid-links' },
         open.status === 'pending' && !open.placedOnYahoo
           ? h('button', { class: 'link-btn', type: 'button', onclick: async () => {
@@ -2059,18 +2058,18 @@ async function renderOrders() {
         h('div', { class: 'order-actions' },
           OPEN_BID.includes(b.status) ? h('button', { class: 'btn btn-sm', type: 'button', onclick: async () => {
             const liveMin = b.live?.price ? b.live.price + bidIncrement(b.live.price) : 0;
-            const next = b.placedOnYahoo ? Math.max(minRaise(b.maxBidJpy), liveMin) : Math.max(liveMin, 1);
+            const next = Math.max(liveMin, 1);
             const tx = Number(b.taxPercent) || 0;
-            const v = prompt(`${b.placedOnYahoo ? 'Đơn đã đặt trên Yahoo nên chỉ nâng được.\n' : ''}Giá tối đa mới (¥${tx ? ', đã gồm thuế' : ''}), phải cao hơn giá hiện tại trên Yahoo – tối thiểu ${withTax(next, tx).toLocaleString('vi-VN')} ¥:`, withTax(next, tx).toLocaleString('vi-VN'));
+            const v = prompt(`Giá tối đa mới (¥${tx ? ', đã gồm thuế' : ''}), từ giá hiện tại trên Yahoo + một bước giá – tối thiểu ${withTax(next, tx).toLocaleString('vi-VN')} ¥:`, withTax(next, tx).toLocaleString('vi-VN'));
             if (!v) return;
             try {
               await api(`/api/bids/${b.id}`, { method: 'PATCH', json: { maxBidJpy: tx ? Math.floor((Number(v.replace(/[^\d]/g, '')) * 100) / (100 + tx)) : Number(v.replace(/[^\d]/g, '')) } });
-              toast(b.placedOnYahoo ? 'Đã nâng giá. Chúng tôi sẽ cập nhật trên Yahoo.' : 'Đã đổi giá tối đa.');
+              toast(b.placedOnYahoo ? 'Đã đổi giá. Chúng tôi sẽ cập nhật trên Yahoo.' : 'Đã đổi giá tối đa.');
               renderOrders();
             } catch (ex) {
               toast(ex.message, true);
             }
-          } }, b.placedOnYahoo ? 'Nâng giá' : 'Đổi giá') : null,
+          } }, 'Đổi giá') : null,
           cancelOrderButton(b),
 
           b.status === 'completed' && !b.finishedAt
