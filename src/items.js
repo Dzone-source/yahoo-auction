@@ -36,6 +36,9 @@ export async function liveInfo(ids, { fresh = false } = {}) {
         const it = await getItemCached(id, { fresh });
         out.set(id, {
           price: it.price,
+          // Giá gồm thuế và mức thuế lấy đúng theo Yahoo (hàng shop 10% / 8%; người bán cá nhân 0).
+          priceTaxIn: it.priceTaxIn && it.priceTaxIn > it.price ? it.priceTaxIn : it.price,
+          taxPercent: Number(it.taxPercent) || 0,
           bids: it.bids,
           endTime: it.endTime,
           status: it.status,

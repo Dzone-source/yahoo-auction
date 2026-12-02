@@ -511,6 +511,12 @@ export function adminBidsRouter() {
     const id = Number(req.params.id);
     const next = String(req.body?.status || '');
     const adminNote = req.body?.adminNote !== undefined ? String(req.body.adminNote).trim().slice(0, 500) || null : undefined;
+    // Thắng: đọc lại trang Yahoo để lấy mức thuế (và giá thắng nếu admin không nhập) đúng như Yahoo.
+    let yahooItem = null;
+    if (next === 'won') {
+      const row = await one('SELECT auction_id FROM bid_requests WHERE id = ?', [id]);
+      if (row) yahooItem = await getItemCached(row.auction_id, { fresh: true }).catch(() => null);
+    }
     const result = await withTransaction(async (c) => {
       const bid = await c.one('SELECT * FROM bid_requests WHERE id = ? FOR UPDATE', [id]);
       if (!bid) throw new HttpError(404, 'Không tìm thấy đơn.');
@@ -522,22 +528,28 @@ export function adminBidsRouter() {
       let extraFee = Number(bid.extra_fee_vnd || 0);
       let shipFee = bid.ship_fee_jpy;
       let shipStatus = bid.ship_status;
+      let taxPct = Number(bid.tax_percent || 0);
       if (next === 'won') {
+        if (yahooItem && Number.isFinite(Number(yahooItem.taxPercent))) taxPct = Number(yahooItem.taxPercent);
         if (req.body?.shipFeeJpy !== undefined && req.body.shipFeeJpy !== '' && req.body.shipFeeJpy !== null) {
           shipFee = Number(req.body.shipFeeJpy);
           if (!Number.isInteger(shipFee) || shipFee < 0 || shipFee > 1_000_000) throw new HttpError(400, 'Phí ship phải là số nguyên ¥ không âm.');
           shipStatus = shipFee === 0 && bid.ship_status === 'free' ? 'free' : 'fixed';
         }
-        finalPrice = parseJpy(req.body?.finalPriceJpy, 'Giá thắng');
+        const typed = req.body?.finalPriceJpy;
+        // Không nhập và phiên trên Yahoo đã kết thúc -> lấy giá cuối trên Yahoo.
+        finalPrice = (typed === undefined || typed === null || typed === '') && yahooItem?.price && yahooItem.status && yahooItem.status !== 'open'
+          ? Number(yahooItem.price)
+          : parseJpy(typed, 'Giá thắng');
         if (req.body?.extraFeeVnd !== undefined && req.body.extraFeeVnd !== '') {
           extraFee = Number(req.body.extraFeeVnd);
           if (!Number.isInteger(extraFee) || extraFee < 0 || extraFee > MAX_VND) throw new HttpError(400, 'Phụ phí phải là số nguyên ₫ không âm.');
         }
       }
       await c.q(
-        `UPDATE bid_requests SET status = ?, final_price_jpy = ?, extra_fee_vnd = ?, ship_fee_jpy = ?, ship_status = ?,
+        `UPDATE bid_requests SET status = ?, final_price_jpy = ?, extra_fee_vnd = ?, ship_fee_jpy = ?, ship_status = ?, tax_percent = ?,
            admin_note = COALESCE(?, admin_note), updated_at = UTC_TIMESTAMP(), updated_by = ? WHERE id = ?`,
-        [next, finalPrice, extraFee, shipFee, shipStatus, adminNote ?? null, req.user.id, id],
+        [next, finalPrice, extraFee, shipFee, shipStatus, taxPct, adminNote ?? null, req.user.id, id],
       );
       if (['rejected', 'lost'].includes(next)) {
         await refundDeposit(c, bid, req.user.id, next === 'lost' ? 'không thắng' : 'đơn bị từ chối');

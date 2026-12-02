@@ -12,10 +12,11 @@ const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures');
 let endIso = new Date(Date.now() + 3 * 86400e3).toISOString();
 // Mặc định coi như người bán cá nhân (không thuế); test thuế bật useTax để dùng giá gồm thuế 10% của shop.
 let useTax = false;
+let itemStatus = 'open';
 const itemHtml = () => {
   const html = fs.readFileSync(path.join(dir, 'item.html'), 'utf8')
     .replace(/"endTime":"[^"]+"/, `"endTime":"${endIso}"`)
-    .replace(/"status":"[a-z]+"/, '"status":"open"');
+    .replace(/"status":"[a-z]+"/, `"status":"${itemStatus}"`);
   return useTax ? html : html.replace(/"taxinPrice":\d+/, '"taxinPrice":0');
 };
 
@@ -305,6 +306,48 @@ test('hàng của shop: tiền hàng tính theo giá gồm thuế 10% (ước t�
     assert.equal(inv.goodsVnd, Math.round(19800 * bid.rateVnd));
   } finally {
     useTax = false;
+    clearItemCache();
+  }
+});
+
+test('thuế cập nhật theo Yahoo: giá trực tiếp gồm thuế, bộ theo dõi đồng bộ thuế của đơn, thắng lấy thuế và giá cuối từ Yahoo', async () => {
+  const { clearItemCache } = await import('../src/items.js');
+  const { checkOutbids } = await import('../src/notify.js');
+  await dbQuery("UPDATE bid_requests SET status = 'cancelled', deposit_status = 'refunded' WHERE user_id = ? AND status IN ('pending','placed')", [custId]);
+  await admin.post(`/api/admin/users/${custId}/wallet`, { amountVnd: 300000, note: 'test thuế 2' });
+  clearItemCache();
+  // Đặt khi Yahoo chưa báo thuế -> đơn thuế 0
+  const r = await cust.post('/api/bids', { auctionId: 'u1253589055', maxBidJpy: 20000 });
+  assert.equal(r.status, 201, JSON.stringify(r.data));
+  const id = r.data.bid.id;
+  assert.equal(r.data.bid.taxPercent, 0);
+  useTax = true;
+  clearItemCache();
+  try {
+    // Giá trực tiếp trả giá gồm thuế theo Yahoo
+    const live = (await cust.get('/api/item/u1253589055/live')).data;
+    assert.equal(live.price, 16000);
+    assert.equal(live.priceTaxIn, 17600);
+    assert.equal(live.taxPercent, 10);
+    // Bộ theo dõi định kỳ cập nhật thuế của đơn đang xử lý
+    await checkOutbids();
+    let b = (await cust.get('/api/bids?live=0')).data.bids.find((x) => x.id === id);
+    assert.equal(b.taxPercent, 10);
+    assert.equal(b.estimate.goodsJpy, 22000);
+    // Admin báo thắng không nhập giá: phiên còn mở -> bắt nhập; đã kết thúc -> lấy giá cuối và thuế đúng như Yahoo
+    await dbQuery('UPDATE bid_requests SET tax_percent = 0 WHERE id = ?', [id]);
+    await admin.post(`/api/admin/bids/${id}/status`, { status: 'placed' });
+    assert.equal((await admin.post(`/api/admin/bids/${id}/status`, { status: 'won' })).status, 400);
+    itemStatus = 'closed';
+    clearItemCache();
+    const won = await admin.post(`/api/admin/bids/${id}/status`, { status: 'won' });
+    assert.equal(won.status, 200, JSON.stringify(won.data));
+    assert.equal(won.data.bid.finalPriceJpy, 16000);
+    assert.equal(won.data.bid.taxPercent, 10);
+    assert.equal(won.data.bid.invoice.goodsJpy, 17600, 'hóa đơn = giá gồm thuế Yahoo hiện');
+  } finally {
+    useTax = false;
+    itemStatus = 'open';
     clearItemCache();
   }
 });

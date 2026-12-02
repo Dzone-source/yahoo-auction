@@ -976,13 +976,17 @@ function startLiveSync(item, bidBox) {
     } catch {
       return;
     }
-    const priceChanged = live.price !== item.price || live.bids !== item.bids;
+    // Mức thuế theo Yahoo (có thể đổi) -> cập nhật luôn giá gồm thuế.
+    const taxChanged = live.taxPercent !== undefined && Number(live.taxPercent) !== itemTax(item);
+    if (taxChanged) item.taxPercent = Number(live.taxPercent);
+    const priceChanged = live.price !== item.price || live.bids !== item.bids || taxChanged;
     item.endTime = live.endTime || item.endTime; // Yahoo tự gia hạn -> đồng hồ cập nhật theo
     if (live.status && live.status !== 'open') item.status = live.status;
     if (!priceChanged) return;
     item.price = live.price;
     item.bids = live.bids;
-    const tp = taxedPrice(item, live.price);
+    if (live.priceTaxIn) item.priceTaxIn = live.priceTaxIn;
+    const tp = live.priceTaxIn || taxedPrice(item, live.price);
     set('price', yen(tp));
     set('price-vnd', vnd(tp));
     set('price-notax', yen(live.price));
@@ -1520,7 +1524,7 @@ async function renderBidBox(box, item, opts = {}) {
   if (open) {
     const raiseMin =Math.max(minRaise(open.maxBidJpy), minBid);
     // Ước tính theo tỷ giá và phí đã chốt khi tạo đơn.
-    const raiseEst = bidEstimate({ rateVnd: open.rateVnd, feePercent: open.feePercent, feeFixedVnd: open.feeFixedVnd, paymentFeeJpy: open.paymentFeeJpy, tier: st.tier }, item.shipping, open.taxPercent || itemTax(item));
+    const raiseEst = bidEstimate({ rateVnd: open.rateVnd, feePercent: open.feePercent, feeFixedVnd: open.feeFixedVnd, paymentFeeJpy: open.paymentFeeJpy, tier: st.tier }, item.shipping, item.taxPercent !== undefined ? itemTax(item) : open.taxPercent);
     const raise = bidStepper(raiseMin, { placeholder: `Từ ${yen(raiseMin)}`, label: 'Giá tối đa mới (¥)',
       onChange: () => raiseEst.update(Number(raiseIn.value) >= raiseMin ? Number(raiseIn.value) : raiseMin) });
     const raiseIn = raise.input;
@@ -2012,7 +2016,7 @@ async function renderOrders() {
         h('div', { class: 'order-facts' },
           h('div', {}, h('span', {}, 'Giá tối đa'), h('b', {}, yen(b.maxBidJpy))),
           b.finalPriceJpy ? h('div', {}, h('span', {}, 'Giá thắng'), h('b', { class: 'price' }, yen(b.finalPriceJpy))) : null,
-          live ? h('div', {}, h('span', {}, 'Giá hiện tại'), h('b', { class: outbid ? 'price' : '' }, yen(live.price)), h('small', {}, ` · ${live.bids} lượt`)) : null,
+          live ? h('div', {}, h('span', {}, live.taxPercent ? `Giá hiện tại (gồm thuế ${live.taxPercent}%)` : 'Giá hiện tại'), h('b', { class: outbid ? 'price' : '' }, yen(live.priceTaxIn || live.price)), h('small', {}, `${live.taxPercent ? ` · đặt trên Yahoo ${yen(live.price)}` : ''} · ${live.bids} lượt`)) : null,
           left ? h('div', {}, h('span', {}, 'Còn lại'), h('b', { class: left.soon ? 'price' : '' }, left.text)) : null,
           h('div', {}, h('span', {}, `${b.finalPriceJpy ? 'Tổng' : 'Tổng tối đa'} ${b.shipFeeJpy !== null ? '(gồm ship)' : '(chưa ship)'}`), h('b', {}, fmtVnd(b.estimate.totalVnd))),
           h('div', {}, h('span', {}, 'Tiền cọc'), h('b', {}, fmtVnd(b.depositVnd)), h('small', {}, ` · ${DEPOSIT_STATUS[b.depositStatus]}`)),

@@ -1153,10 +1153,10 @@ function bidActions(b) {
   } else if (b.status === 'placed') {
     list.push(
       btn('🏆 Thắng', withNote(`Đơn #${b.id} thắng`, 'won', 'Xác nhận thắng',
-        [field('Giá thắng (¥)', h('input', { name: 'final', type: 'number', min: 1, step: 1, required: true, value: b.live?.price || '' })),
+        [field('Giá thắng (¥, chưa thuế – như Yahoo hiện). Để trống = lấy giá cuối trên Yahoo khi phiên đã kết thúc; thuế tự lấy theo Yahoo', h('input', { name: 'final', type: 'number', min: 1, step: 1, value: b.live?.price || '', placeholder: 'Tự lấy từ Yahoo' })),
           field(`Phí ship nội địa tới kho (¥)${b.shipStatus === 'later' ? ' – người bán vừa báo' : ''}`, h('input', { name: 'ship', type: 'number', min: 0, step: 1, value: b.shipFeeJpy ?? '', placeholder: 'Nhập khi người bán báo phí' })),
           field('Phụ phí khác (₫, không bắt buộc)', h('input', { name: 'extra', type: 'number', min: 0, step: 1000, value: 0 }))],
-        (f) => ({ finalPriceJpy: Number(f.final.value), shipFeeJpy: f.ship.value === '' ? null : Number(f.ship.value), extraFeeVnd: Number(f.extra.value || 0) })), 'btn-primary'),
+        (f) => ({ finalPriceJpy: f.final.value === '' ? undefined : Number(f.final.value), shipFeeJpy: f.ship.value === '' ? null : Number(f.ship.value), extraFeeVnd: Number(f.extra.value || 0) })), 'btn-primary'),
       btn('Không thắng (hoàn cọc)', withNote(`Đơn #${b.id} không thắng`, 'lost', 'Xác nhận, hoàn cọc')),
       btn('Từ chối', withNote(`Từ chối đơn #${b.id} (hoàn cọc)`, 'rejected', 'Từ chối đơn'), 'btn-danger'));
   } else if (b.status === 'won') {
@@ -1221,7 +1221,7 @@ async function renderBids() {
           h('div', {}, h('span', {}, 'Khách'), h('b', {}, b.user?.name || ''), h('div', { class: 'small muted' }, b.user?.email || '')),
           h('div', {}, h('span', {}, 'Giá tối đa của khách'), h('b', { style: 'font-size:16px' }, yen(b.maxBidJpy))),
           b.finalPriceJpy ? h('div', {}, h('span', {}, 'Giá thắng'), h('b', { class: 'price' }, yen(b.finalPriceJpy)), b.taxPercent ? h('div', { class: 'small muted' }, `gồm thuế ${b.taxPercent}%: ${yen(b.estimate.goodsJpy)}`) : null) : null,
-          live ? h('div', {}, h('span', {}, 'Giá hiện tại trên Yahoo'), h('b', { class: over ? 'price' : '' }, yen(live.price)), h('small', {}, ` · ${live.bids} lượt`)) : null,
+          live ? h('div', {}, h('span', {}, 'Giá hiện tại trên Yahoo'), h('b', { class: over ? 'price' : '' }, yen(live.price)), h('small', {}, `${live.taxPercent ? ` · gồm thuế ${live.taxPercent}%: ${yen(live.priceTaxIn)}` : ''} · ${live.bids} lượt`)) : null,
           h('div', {}, h('span', {}, 'Kết thúc'), h('b', {}, timeLeftText(live?.endTime || b.endTime)), h('div', { class: 'small muted' }, fmtDate(live?.endTime || b.endTime))),
           h('div', {}, h('span', {}, `Ship nội địa (${{ free: 'miễn phí', fixed: 'có giá', later: 'báo sau', arrival: 'trả khi nhận', unknown: 'chưa rõ' }[b.shipStatus] || 'chưa rõ'})`),
             h('b', {}, b.shipFeeJpy !== null ? yen(b.shipFeeJpy) : '—')),

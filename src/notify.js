@@ -51,7 +51,7 @@ function publicNotification(n) {
 /** Kiểm tra một lượt; trả về số thông báo đã tạo. */
 export async function checkOutbids({ fresh = false } = {}) {
   const rows = await query(
-    `SELECT id, user_id, auction_id, title, title_vi, max_bid_jpy, outbid_price_jpy FROM bid_requests
+    `SELECT id, user_id, auction_id, title, title_vi, max_bid_jpy, outbid_price_jpy, tax_percent FROM bid_requests
      WHERE status IN ('pending','placed') AND (end_time IS NULL OR end_time > UTC_TIMESTAMP())
      ORDER BY end_time ASC LIMIT 500`,
   );
@@ -60,6 +60,10 @@ export async function checkOutbids({ fresh = false } = {}) {
   let created = 0;
   for (const r of rows) {
     const l = live.get(r.auction_id);
+    // Đồng bộ mức thuế của đơn theo Yahoo (người bán có thể đổi; ước tính của khách luôn khớp giá thực).
+    if (l && Number.isFinite(l.taxPercent) && Number(r.tax_percent) !== l.taxPercent) {
+      await query('UPDATE bid_requests SET tax_percent = ? WHERE id = ?', [l.taxPercent, r.id]);
+    }
     if (!l || (l.status && l.status !== 'open')) continue;
     if (!(l.price > r.max_bid_jpy)) continue;
     const first = r.outbid_price_jpy === null;
