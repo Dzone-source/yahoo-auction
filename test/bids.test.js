@@ -462,6 +462,51 @@ test('đổi tỷ giá: đơn chưa thanh toán tính theo tỷ giá mới, đơ
   await admin.put('/api/admin/settings', { jpyToVnd: old });
 });
 
+test('hạn thanh toán 3 ngày: hiện hạn cho khách, nhắc trước 24 giờ, quá hạn báo admin; bật tự xử lý -> mất cọc', async () => {
+  const { checkPaymentDeadlines } = await import('../src/paydeadline.js');
+  const s0 = (await admin.get('/api/admin/settings')).data.settings;
+  assert.equal(s0.paymentDeadlineDays, 3);
+  assert.equal(s0.paymentAutoForfeit, false);
+  const mk = (hoursAgo) => dbQuery(
+    `INSERT INTO bid_requests (user_id, auction_id, title, max_bid_jpy, final_price_jpy, final_total_jpy, rate_vnd, fee_percent, fee_fixed_vnd, deposit_vnd, deposit_status, status, won_at, created_at, updated_at)
+     VALUES (?, ?, 'テスト', 20000, 10000, 10000, 170, 0, 0, 100000, 'held', 'won', UTC_TIMESTAMP() - INTERVAL ? HOUR, UTC_TIMESTAMP(), UTC_TIMESTAMP())`,
+    [custId, `pd${hoursAgo}${String(Date.now()).slice(-6)}`, hoursAgo]).then((r) => r.insertId);
+  const fresh = await mk(1);
+  const soon = await mk(60);
+  const late = await mk(80);
+  const get = async (id) => (await cust.get('/api/bids?live=0')).data.bids.find((b) => b.id === id);
+  const f = await get(fresh);
+  assert.ok(Math.abs(new Date(f.payDueAt).getTime() - (Date.now() + 71 * 3600e3)) < 120e3, 'hạn = lúc thắng + 3 ngày');
+  assert.equal(f.payOverdue, false);
+  assert.equal((await get(late)).payOverdue, true);
+
+  let r = await checkPaymentDeadlines();
+  assert.ok(r.reminded >= 1 && r.overdue >= 1);
+  const notes = (await cust.get('/api/notifications')).data.notifications;
+  assert.ok(notes.some((n) => n.bidId === soon && /còn khoảng/.test(n.title)), 'nhắc đơn sắp hết hạn');
+  assert.ok(!notes.some((n) => n.bidId === fresh), 'đơn mới thắng chưa nhắc');
+  assert.ok(notes.some((n) => n.bidId === late && /quá hạn/.test(n.title)));
+  assert.ok((await admin.get('/api/notifications')).data.notifications.some((n) => n.type === 'admin_overdue' && n.bidId === late));
+  assert.equal((await get(late)).status, 'won', 'mặc định chỉ báo, không tự hủy');
+  r = await checkPaymentDeadlines();
+  assert.equal(r.reminded + r.overdue, 0, 'không nhắc lặp lại');
+
+  // Bật tự xử lý quá hạn -> mất cọc
+  assert.equal((await admin.put('/api/admin/settings', { paymentAutoForfeit: true })).status, 200);
+  r = await checkPaymentDeadlines();
+  assert.equal(r.forfeited, 1);
+  const l = (await cust.get('/api/bids?live=0')).data.bids.find((b) => b.id === late);
+  assert.equal(l.status, 'forfeited');
+  assert.equal(l.depositStatus, 'forfeited');
+  // Đổi hạn sang 5 ngày -> đơn 80 giờ chưa quá hạn nữa
+  assert.equal((await admin.put('/api/admin/settings', { paymentDeadlineDays: 0 })).status, 400);
+  await admin.put('/api/admin/settings', { paymentDeadlineDays: 5, paymentAutoForfeit: false });
+  assert.equal((await get(soon)).payOverdue, false);
+  assert.match((await client().get('/api/process')).data.html, /trong 5 ngày/);
+  await admin.put('/api/admin/settings', { paymentDeadlineDays: 3 });
+  await dbQuery("UPDATE bid_requests SET status = 'cancelled', deposit_status = 'refunded' WHERE id IN (?, ?)", [fresh, soon]);
+});
+
 test('phí thanh toán 330 ¥/đơn: chốt theo đơn lúc đặt, cộng vào ước tính và hóa đơn', async () => {
   assert.equal((await admin.put('/api/admin/settings', { paymentFeeJpy: -1 })).status, 400);
   let r = await admin.put('/api/admin/settings', { paymentFeeJpy: 330 });

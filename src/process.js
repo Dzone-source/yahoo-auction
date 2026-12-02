@@ -27,7 +27,7 @@ export const DEFAULT_PROCESS_HTML = `<h2>Quy trình đấu giá Yahoo! Auctions 
 </ul>
 <h3>4. Kết quả phiên đấu giá</h3>
 <ul>
-<li><b>Thắng:</b> thanh toán hóa đơn bằng số dư ví (tiền cọc được trừ vào hóa đơn). Không thanh toán đúng hạn sẽ <b>mất tiền cọc</b>.</li>
+<li><b>Thắng:</b> thanh toán hóa đơn bằng số dư ví <b>trong {{payDays}} ngày</b> kể từ khi thắng (tiền cọc được trừ vào hóa đơn). Quá hạn sẽ <b>mất tiền cọc</b>.</li>
 <li><b>Không thắng:</b> tiền cọc được hoàn về ví ngay.</li>
 </ul>
 <h3>5. Vận chuyển về Việt Nam</h3>

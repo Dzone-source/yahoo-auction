@@ -66,6 +66,19 @@ function vnd(n) {
   return `≈ ${Math.round(v).toLocaleString('vi-VN')} ₫`;
 }
 
+// Hạn thanh toán đơn thắng: "⏰ Hạn thanh toán: 18:30 05/12 (còn 2 ngày 4 giờ)"; còn < 24 giờ tô đỏ; quá hạn báo rõ.
+function payDueLine(b, { compact = false } = {}) {
+  if (b.status !== 'won' || !b.payDueAt) return null;
+  const due = new Date(b.payDueAt);
+  const when = due.toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' });
+  const l = timeLeft(b.payDueAt);
+  const overdue = !l || l.ended;
+  const soon = !overdue && due.getTime() - Date.now() < 24 * 3600e3;
+  return h('div', { class: `pay-due${overdue ? ' overdue' : soon ? ' soon' : ''}${compact ? ' compact' : ''}` },
+    overdue ? `⚠️ Đã quá hạn thanh toán (${when}) – vui lòng thanh toán ngay, đơn có thể bị hủy và mất cọc.`
+      : [`⏰ Hạn thanh toán: `, h('b', {}, when), ` (còn ${l.text})`]);
+}
+
 function timeLeft(endTime) {
   if (!endTime) return null;
   const ms = new Date(endTime).getTime() - Date.now();
@@ -2049,6 +2062,7 @@ async function renderOrders() {
         h('div', { class: 'order-facts' },
           h('div', {}, h('span', {}, b.taxPercent ? 'Giá tối đa (gồm thuế)' : 'Giá tối đa'), h('b', {}, yen(withTax(b.maxBidJpy, b.taxPercent)))),
           b.finalPriceJpy ? h('div', {}, h('span', {}, 'Giá thắng'), h('b', { class: 'price' }, yen(b.finalTotalJpy ?? b.finalPriceJpy))) : null,
+          b.status === 'won' && b.payDueAt ? h('div', {}, h('span', {}, 'Hạn thanh toán'), h('b', { class: b.payOverdue ? 'price' : '' }, new Date(b.payDueAt).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' }))) : null,
           live ? h('div', {}, h('span', {}, live.taxPercent ? 'Giá hiện tại (gồm thuế)' : 'Giá hiện tại'), h('b', { class: outbid ? 'price' : '' }, yen(live.priceTaxIn || live.price)), h('small', {}, ` · ${live.bids} lượt`)) : null,
           left ? h('div', {}, h('span', {}, 'Còn lại'), h('b', { class: left.soon ? 'price' : '' }, left.text)) : null,
           h('div', {}, h('span', {}, `${b.finalPriceJpy ? 'Tổng' : 'Tổng tối đa'} ${b.shipFeeJpy !== null ? '(gồm ship)' : '(chưa ship)'}`), h('b', {}, fmtVnd(b.estimate.totalVnd))),
@@ -2095,6 +2109,7 @@ async function renderOrders() {
       inv.depositAppliedVnd ? row('Trừ tiền cọc', `−${fmtVnd(inv.depositAppliedVnd)}`) : null,
       inv.depositRefundVnd ? row('Cọc dư hoàn về ví khi thanh toán', `+${fmtVnd(inv.depositRefundVnd)}`) : null,
       row(inv.paid ? 'Đã thanh toán' : 'Còn phải trả', fmtVnd(inv.dueVnd), 'strong due'),
+      inv.paid ? null : payDueLine(b),
       h('div', { class: 'small muted', style: 'margin-top:4px' }, 'Chưa gồm phí vận chuyển Nhật–Việt (cân và thanh toán khi hàng về kho Việt Nam). ',
         h('a', { href: '/shipping', 'data-link': true }, 'Bảng giá ship')),
       b.status === 'won'

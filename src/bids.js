@@ -15,13 +15,20 @@ import { requireTermsAccepted } from './terms.js';
 import { bidIncrement, minNextBid } from './increment.js';
 import { userTier } from './tiers.js';
 import express from 'express';
-import { query, one, withTransaction, getSettings } from './db.js';
+import { query, one, withTransaction, getSettings, cachedSettings } from './db.js';
 import { HttpError, requireUser, requireAdmin, publicUser } from './auth.js';
 import { addItem as addCartItem, cartCount } from './cart.js';
 import { createNotification, notifyAdmins } from './notify.js';
 
 const fmtJpy = (n) => `${Number(n || 0).toLocaleString('ja-JP')} ¥`;
 const fmtVnd = (n) => `${Number(n || 0).toLocaleString('vi-VN')} ₫`;
+
+/** Hạn thanh toán của đơn thắng: lúc thắng + N ngày (cài đặt "Hạn thanh toán", mặc định 3). */
+export function payDueAt(r, days = cachedSettings()?.paymentDeadlineDays ?? 3) {
+  if (!r.won_at) return null;
+  return new Date(new Date(r.won_at).getTime() + days * 86400e3);
+}
+const fmtDue = (d) => (d ? d.toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', year: 'numeric' }) : '');
 
 /** Báo khách (trên web + trình duyệt + email) khi trạng thái đơn đổi. */
 export async function notifyOrderStatus(bid, status, { note = null } = {}) {
@@ -30,7 +37,7 @@ export async function notifyOrderStatus(bid, status, { note = null } = {}) {
   const why = note ? `\nGhi chú: ${note}` : '';
   const m = {
     placed: [`${ref}: đã đặt giá trên Yahoo`, `Chúng tôi đã đặt giá cho "${name}" với giá tối đa ${fmtJpy(withTax(bid.max_bid_jpy, bid.tax_percent))}${Number(bid.tax_percent) ? ' (gồm thuế)' : ''}. Bạn sẽ được báo khi phiên kết thúc.`],
-    won: [`🎉 ${ref}: bạn đã thắng đấu giá`, `Chúc mừng! Bạn đã thắng "${name}" với giá ${fmtJpy(goodsOf(bid))}. Vui lòng thanh toán ở mục Đơn đấu giá để chúng tôi xử lý tiếp.`],
+    won: [`🎉 ${ref}: bạn đã thắng đấu giá`, `Chúc mừng! Bạn đã thắng "${name}" với giá ${fmtJpy(goodsOf(bid))}. Vui lòng thanh toán ở mục Đơn đấu giá${payDueAt(bid) ? ` trước ${fmtDue(payDueAt(bid))} (hạn ${cachedSettings()?.paymentDeadlineDays ?? 3} ngày)` : ''}; quá hạn sẽ mất tiền cọc.`],
     lost: [`${ref}: không thắng đấu giá`, `Rất tiếc, "${name}" đã có người trả giá cao hơn. Tiền cọc ${fmtVnd(bid.deposit_vnd)} đã được hoàn về ví của bạn.`],
     rejected: [`${ref}: đơn không được thực hiện`, `Đơn đặt giá "${name}" không được thực hiện. Tiền cọc ${fmtVnd(bid.deposit_vnd)} đã được hoàn về ví của bạn.`],
     completed: [`${ref}: đã nhận thanh toán`, `Chúng tôi đã nhận thanh toán cho "${name}". Hàng sẽ được chuyển về kho Nhật rồi về Việt Nam; bạn có thể theo dõi ở tab Hành trình đơn hàng.`],
@@ -172,6 +179,9 @@ export function publicBid(r, live = null) {
     taxPercent: Number(r.tax_percent || 0),
     finalTotalJpy: r.final_price_jpy != null ? goodsOf(r) : null,
     placedOnYahoo: !!r.yahoo_placed_at,
+    wonAt: iso(r.won_at),
+    payDueAt: r.status === 'won' && r.won_at ? payDueAt(r).toISOString() : null,
+    payOverdue: r.status === 'won' && r.won_at ? payDueAt(r).getTime() < Date.now() : false,
     depositVnd: Number(r.deposit_vnd),
     depositStatus: r.deposit_status,
     status: r.status,
@@ -639,8 +649,9 @@ export function adminBidsRouter() {
       await c.q(
         `UPDATE bid_requests SET status = ?, final_price_jpy = ?, final_total_jpy = ?, extra_fee_vnd = ?, ship_fee_jpy = ?, ship_status = ?, tax_percent = ?,
            yahoo_placed_at = IF(? IN ('placed','won'), COALESCE(yahoo_placed_at, UTC_TIMESTAMP()), yahoo_placed_at),
+           won_at = IF(? = 'won', COALESCE(won_at, UTC_TIMESTAMP()), won_at),
            admin_note = COALESCE(?, admin_note), updated_at = UTC_TIMESTAMP(), updated_by = ? WHERE id = ?`,
-        [next, finalPrice, finalTotal, extraFee, shipFee, shipStatus, taxPct, next, adminNote ?? null, req.user.id, id],
+        [next, finalPrice, finalTotal, extraFee, shipFee, shipStatus, taxPct, next, next, adminNote ?? null, req.user.id, id],
       );
       if (['rejected', 'lost'].includes(next)) {
         await refundDeposit(c, bid, req.user.id, next === 'lost' ? 'không thắng' : 'đơn bị từ chối');

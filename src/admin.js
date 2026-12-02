@@ -232,6 +232,12 @@ export function adminRouter() {
       await setSetting('payment_fee_jpy', n, req.user.id);
     }
     await vndSetting('bidMinBalanceVnd', 'bid_min_balance_vnd', 'Số dư tối thiểu');
+    if (body.paymentDeadlineDays !== undefined) {
+      const n = Number(body.paymentDeadlineDays);
+      if (!Number.isInteger(n) || n < 1 || n > 30) throw new HttpError(400, 'Hạn thanh toán phải từ 1 đến 30 ngày.');
+      await setSetting('payment_deadline_days', n, req.user.id);
+    }
+    if (body.paymentAutoForfeit !== undefined) await setSetting('payment_auto_forfeit', body.paymentAutoForfeit ? '1' : '0', req.user.id);
     if (body.orderRetentionDays !== undefined) {
       const n = Number(body.orderRetentionDays);
       if (!Number.isInteger(n) || n < 0 || n > 3650) throw new HttpError(400, 'Số ngày lưu dữ liệu đơn phải là số nguyên từ 0 (giữ mãi) đến 3650.');

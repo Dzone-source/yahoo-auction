@@ -38,7 +38,7 @@ export const DEFAULT_TERMS_HTML = `<h2>1. Giới thiệu dịch vụ</h2>
 <li>Để đặt giá, số dư ví cần tối thiểu {{minBalance}}. Mỗi đơn đặt giá được giữ <b>{{deposit}}</b> tiền cọc từ ví.</li>
 <li><b>Hoàn cọc 100% về ví</b> khi: không thắng đấu giá; đơn bị từ chối; khách hủy đơn lúc còn "Chờ đặt giá"; phiên bị người bán hủy.</li>
 <li>Khi thắng và thanh toán, tiền cọc được trừ vào hóa đơn; phần cọc dư (nếu hóa đơn nhỏ hơn tiền cọc) được hoàn về ví.</li>
-<li><b>Mất cọc</b> khi khách thắng đấu giá nhưng không thanh toán trong thời hạn chúng tôi thông báo (mặc định 3 ngày kể từ khi phiên kết thúc). Tiền cọc dùng để bù chi phí và tiền phạt mà Yahoo/người bán áp dụng khi hủy giao dịch.</li>
+<li><b>Mất cọc</b> khi khách thắng đấu giá nhưng không thanh toán trong <b>{{payDays}} ngày</b> kể từ khi thắng đấu giá. Tiền cọc dùng để bù chi phí và tiền phạt mà Yahoo/người bán áp dụng khi hủy giao dịch.</li>
 </ul>
 
 <h2>6. Giá và phí</h2>
@@ -84,6 +84,7 @@ export function fill(html, s, req) {
   const site = (s.siteUrl || (req ? `${req.protocol}://${req.get('host')}` : '')).replace(/^https?:\/\//, '').replace(/\/$/, '') || 'Đấu giá co2.vn';
   const vars = {
     deposit: vnd(s.bidDepositVnd),
+    payDays: String(s.paymentDeadlineDays ?? 3),
     minBalance: vnd(Math.max(s.bidMinBalanceVnd, s.bidDepositVnd)),
     topupMin: vnd(s.topupMinVnd),
     bank: `${s.bank.name} ${s.bank.account} – ${s.bank.accountName}`,

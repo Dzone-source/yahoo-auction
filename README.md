@@ -915,3 +915,10 @@ https://sendmoney.co.jp/vi/fx-rate + số ₫ cộng thêm (mặc định +10); 
 https://www.smileswallet.com/japan/vi/ty-gia/ty-gia-jpy-vnd/. Bấm "Cập nhật ngay từ DCOM" để cập nhật tay,
 hoặc bật tự cập nhật theo chu kỳ (mặc định 30 phút). Tự động không áp dụng khi tỷ giá mới lệch quá 10% hoặc DCOM lỗi
 (giữ tỷ giá cũ và báo admin/Telegram). Mọi lần đổi ghi vào lịch sử tỷ giá. Tắt bộ hẹn giờ bằng `RATE_AUTO=0`.
+
+## Hạn thanh toán sau khi thắng
+
+Mặc định **3 ngày** kể từ lúc admin báo thắng (Quản trị → Cài đặt → "Đặt giá hộ & tiền cọc"). Khách thấy hạn và thời gian
+còn lại trên hóa đơn; còn 24 giờ thì được nhắc (web, trình duyệt, email). Quá hạn: báo khách và admin (kèm Telegram);
+nếu bật "Quá hạn thì tự chuyển Mất cọc" thì đơn tự chuyển "Mất cọc". Kiểm tra mỗi 10 phút (tắt bằng `PAY_DEADLINE=0`).
+Nội dung Quy trình / Điều khoản dùng `{{payDays}}` để luôn ghi đúng số ngày.

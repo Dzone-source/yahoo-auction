@@ -12,6 +12,8 @@ const DEFAULT_SETTINGS = {
   bid_deposit_vnd: '200000',
   payment_fee_jpy: '330', // phí thanh toán mỗi đơn (¥), cộng vào hóa đơn
   order_retention_days: '30', // xóa đơn đã kết thúc sau N ngày (0 = giữ mãi)
+  payment_deadline_days: '3', // hạn thanh toán sau khi thắng (ngày)
+  payment_auto_forfeit: '0', // quá hạn: '1' = tự chuyển "mất cọc", '0' = chỉ báo admin
   bid_min_balance_vnd: '200000',
   bid_fee_percent: '0',
   bid_fee_fixed_vnd: '0',
@@ -339,6 +341,13 @@ async function migrate(p) {
   // Nguồn của mỗi lần đổi tỷ giá: NULL = admin nhập tay, 'dcom' = bấm cập nhật từ DCOM, 'dcom-auto' = tự động.
   // Tiền hàng khách phải trả cho đơn thắng (¥) đúng như admin nhập / Yahoo báo (đã gồm thuế nếu đơn có thuế).
   // NULL (đơn cũ) = tính từ giá thắng + thuế của đơn.
+  // Lúc đơn thắng (tính hạn thanh toán), lúc đã nhắc sắp hết hạn, lúc ghi nhận quá hạn.
+  if (!(await column('bid_requests', 'won_at'))) {
+    await p.query('ALTER TABLE bid_requests ADD COLUMN won_at DATETIME NULL, ADD COLUMN pay_reminded_at DATETIME NULL, ADD COLUMN pay_overdue_at DATETIME NULL');
+    await p.query(`UPDATE bid_requests b SET won_at = COALESCE(
+        (SELECT MIN(e.created_at) FROM order_events e WHERE e.bid_id = b.id AND e.kind = 'won'), b.updated_at)
+      WHERE b.status IN ('won','completed','forfeited') AND b.won_at IS NULL`);
+  }
   if (!(await column('bid_requests', 'final_total_jpy'))) {
     await p.query('ALTER TABLE bid_requests ADD COLUMN final_total_jpy INT UNSIGNED NULL');
   }
@@ -536,6 +545,8 @@ export async function getSettings() {
     requireLogin: map.require_login === '1',
     bidsEnabled: map.bids_enabled !== '0',
     bidDepositVnd: Number(map.bid_deposit_vnd ?? DEFAULT_SETTINGS.bid_deposit_vnd),
+    paymentDeadlineDays: Math.min(30, Math.max(1, Math.floor(Number(map.payment_deadline_days ?? DEFAULT_SETTINGS.payment_deadline_days)) || 3)),
+    paymentAutoForfeit: map.payment_auto_forfeit === '1',
     paymentFeeJpy: Number(map.payment_fee_jpy ?? DEFAULT_SETTINGS.payment_fee_jpy) || 0,
     orderRetentionDays: Math.max(0, Math.floor(Number(map.order_retention_days ?? DEFAULT_SETTINGS.order_retention_days) || 0)),
     bidMinBalanceVnd: Number(map.bid_min_balance_vnd ?? DEFAULT_SETTINGS.bid_min_balance_vnd),

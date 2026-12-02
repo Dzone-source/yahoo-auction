@@ -1377,3 +1377,8 @@ html:has(dialog.quickbid-dialog[open]) { overflow: hidden; } /* khóa cuộn tra
 .inv-short { display: grid; gap: 8px; width: 100%; }
 .inv-short .btn { justify-self: start; white-space: nowrap; }
 @media (max-width: 480px) { .inv-short .btn { justify-self: stretch; } }
+
+/* Hạn thanh toán đơn thắng */
+.pay-due { margin-top: 8px; padding: 8px 10px; border-radius: 8px; font-size: 13px; background: var(--info-soft); }
+.pay-due.soon { background: color-mix(in srgb, var(--price) 10%, var(--surface)); color: var(--price); font-weight: 600; }
+.pay-due.overdue { background: color-mix(in srgb, var(--price) 16%, var(--surface)); color: var(--price); font-weight: 700; border: 1px solid var(--price); }
