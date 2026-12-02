@@ -115,12 +115,16 @@ export async function payFromWallet(bidId, opts) {
   return bid;
 }
 
-async function payFromWalletTx(bidId, { userId = null, by }) {
+async function payFromWalletTx(bidId, { userId = null, by, expectedDueVnd = null }) {
   return withTransaction(async (c) => {
     const bid = await c.one(`SELECT * FROM bid_requests WHERE id = ?${userId ? ' AND user_id = ?' : ''} FOR UPDATE`, userId ? [bidId, userId] : [bidId]);
     if (!bid) throw new HttpError(404, 'Không tìm thấy đơn.');
     if (bid.status !== 'won') throw new HttpError(400, 'Chỉ thanh toán được đơn đã thắng và chưa thanh toán.');
     const inv = invoiceOf(bid);
+    // Khách xác nhận số tiền đang thấy: nếu hóa đơn vừa đổi (tỷ giá / admin sửa giá) thì không trừ, báo số mới.
+    if (expectedDueVnd !== null && expectedDueVnd !== undefined && Number(expectedDueVnd) !== inv.dueVnd) {
+      throw Object.assign(new HttpError(409, `Số tiền cần thanh toán vừa thay đổi thành ${inv.dueVnd.toLocaleString('vi-VN')} ₫ (tỷ giá hoặc hóa đơn được cập nhật). Vui lòng xem lại và xác nhận lại.`), { code: 'amount_changed' });
+    }
     const u = await c.one('SELECT balance_vnd FROM users WHERE id = ? FOR UPDATE', [bid.user_id]);
     if (Number(u.balance_vnd) < inv.dueVnd) {
       throw new HttpError(402, `Số dư ${Number(u.balance_vnd).toLocaleString('vi-VN')} ₫ chưa đủ để thanh toán ${inv.dueVnd.toLocaleString('vi-VN')} ₫. Vui lòng nạp thêm.`);
@@ -435,7 +439,7 @@ export function bidsRouter() {
 
   // Khách thanh toán đơn thắng bằng số dư.
   r.post('/:id/pay', wrap(async (req, res) => {
-    const bid = await payFromWallet(Number(req.params.id), { userId: req.user.id, by: req.user.id });
+    const bid = await payFromWallet(Number(req.params.id), { userId: req.user.id, by: req.user.id, expectedDueVnd: req.body?.expectedDueVnd ?? null });
     const u = await one('SELECT balance_vnd FROM users WHERE id = ?', [req.user.id]);
     res.json({ bid: publicBid(bid), balanceVnd: Number(u.balance_vnd) });
   }));

@@ -69,7 +69,7 @@ export async function spentByUser(userIds) {
   const map = new Map(ids.map((id) => [id, 0]));
   if (!ids.length) return map;
   const rows = await query(
-    `SELECT user_id, SUM(ROUND(final_price_jpy * rate_vnd)) AS spent FROM bid_requests
+    `SELECT user_id, SUM(ROUND(COALESCE(final_total_jpy, FLOOR(final_price_jpy * (100 + tax_percent) / 100)) * rate_vnd)) AS spent FROM bid_requests
      WHERE status = 'completed' AND final_price_jpy IS NOT NULL AND user_id IN (${ids.map(() => '?').join(',')})
      GROUP BY user_id`,
     ids,

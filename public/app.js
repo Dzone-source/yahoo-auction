@@ -2103,20 +2103,21 @@ async function renderOrders() {
               ? h('button', { class: 'btn btn-primary', type: 'button', onclick: async () => {
                   if (!confirm(`Thanh toán ${fmtVnd(inv.dueVnd)} cho đơn #${b.id} bằng số dư ví?`)) return;
                   try {
-                    const r = await api(`/api/bids/${b.id}/pay`, { method: 'POST', json: {} });
+                    const r = await api(`/api/bids/${b.id}/pay`, { method: 'POST', json: { expectedDueVnd: inv.dueVnd } });
                     setBalance(r.balanceVnd);
                     toast('Đã thanh toán. Cảm ơn bạn!');
                     renderOrders();
                   } catch (ex) {
                     toast(ex.message, true);
+                    if (ex.code === 'amount_changed') renderOrders(); // hiện số tiền mới
                   }
                 } }, `Thanh toán ${fmtVnd(inv.dueVnd)} bằng số dư`)
-              : [h('span', { class: 'warn-text' }, `Số dư ${fmtBal(data.balanceVnd)} chưa đủ, còn thiếu ${fmtVnd(inv.dueVnd - data.balanceVnd)}. `),
+              : h('div', { class: 'inv-short' },
+                  h('div', { class: 'warn-text' }, `Số dư ${fmtBal(data.balanceVnd)} chưa đủ, còn thiếu ${fmtVnd(inv.dueVnd - data.balanceVnd)}.`),
                   h('button', { class: 'btn btn-primary', type: 'button', onclick: () => openTopupDialog(() => renderOrders(), {
                     amount: inv.dueVnd - data.balanceVnd,
                     reason: `Nạp thêm để thanh toán đơn ${b.code || `#${b.id}`} (còn phải trả ${fmtVnd(inv.dueVnd)}, số dư ${fmtVnd(data.balanceVnd)}).`,
-                  }) }, `Nạp ${fmtVnd(Math.ceil((inv.dueVnd - data.balanceVnd) / 1000) * 1000)}`)],
-            h('span', { class: 'small muted' }, 'Không thanh toán sẽ mất tiền cọc.'))
+                  }) }, `Nạp ${fmtVnd(Math.ceil((inv.dueVnd - data.balanceVnd) / 1000) * 1000)}`)))
         : null);
   }
 
@@ -2767,7 +2768,37 @@ let pollTimer = null;
 // dữ liệu của khách; dấu đổi -> bỏ dữ liệu đã lưu đệm và vẽ lại trang đang xem (giữ vị trí cuộn).
 let lastSync = null;
 const SYNC_PAGES = /^\/(orders|cart|account|item\/)/;
+// Tỷ giá đổi (admin sửa / tự cập nhật DCOM) -> áp dụng ngay cho trang đang mở: giá VND, ước tính, số dư ~¥.
+let rateRefreshPending = false;
+function applyServerRate(next) {
+  const v = Number(next);
+  if (!(v > 0)) return;
+  if (v !== Number(serverConfig.jpyToVnd)) {
+    serverConfig.jpyToVnd = v;
+    renderRateBadge();
+    if (currentUser) renderUserMenu();
+    pageCache.dropUser(); // ước tính của đơn chưa thanh toán đổi theo tỷ giá mới
+    rateRefreshPending = true;
+  }
+  if (rateRefreshPending && canSoftRefresh()) {
+    rateRefreshPending = false;
+    route({ soft: true });
+  }
+}
+
+// Khách chưa đăng nhập không có vòng kiểm tra thông báo -> hỏi lại cấu hình (tỷ giá) mỗi 2 phút khi đang xem trang.
+async function refreshGuestConfig() {
+  if (currentUser || document.hidden) return;
+  try {
+    const cfg = await api('/api/config');
+    applyServerRate(cfg.jpyToVnd);
+  } catch { /* bỏ qua */ }
+}
+setInterval(refreshGuestConfig, 2 * 60 * 1000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshGuestConfig(); });
+
 function syncFromServer(data) {
+  if (data?.jpyToVnd) applyServerRate(data.jpyToVnd);
   if (!data?.syncVersion) return;
   if (lastSync === null) { lastSync = data.syncVersion; return; }
   if (data.syncVersion === lastSync) return;

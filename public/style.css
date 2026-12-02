@@ -1372,3 +1372,8 @@ main, .wrap, .card, .order, .orders, .panel { min-width: 0; }
 @media (max-width: 760px) { .hdr-actions .hb-dot { top: 0; left: 8px; } }
 
 html:has(dialog.quickbid-dialog[open]) { overflow: hidden; } /* khóa cuộn trang phía sau khi mở hộp đặt giá */
+
+/* Hóa đơn: báo thiếu số dư một dòng, nút nạp tiền một dòng riêng */
+.inv-short { display: grid; gap: 8px; width: 100%; }
+.inv-short .btn { justify-self: start; white-space: nowrap; }
+@media (max-width: 480px) { .inv-short .btn { justify-self: stretch; } }

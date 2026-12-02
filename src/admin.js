@@ -3,6 +3,7 @@ import { tierConfig, tierFor, spentByUser, saveTierConfig, isTierKey } from './t
 import express from 'express';
 import { estimate } from './bids.js';
 import { purgeExpiredOrders, countExpiredOrders } from './retention.js';
+import { applyRate } from './fxrate.js';
 
 const withTiers = (s) => ({ ...s, memberTiers: tierConfig(s) });
 import { query, one, getSettings, setSetting } from './db.js';
@@ -207,12 +208,7 @@ export function adminRouter() {
         throw new HttpError(400, 'Tỷ giá phải là số dương (ví dụ 170 hoặc 168.5).');
       }
       const rounded = Math.round(rate * 10000) / 10000;
-      if (rounded !== current.jpyToVnd) {
-        await setSetting('jpy_vnd_rate', rounded, req.user.id);
-        await query('INSERT INTO rate_history (rate, changed_at, changed_by) VALUES (?, UTC_TIMESTAMP(), ?)', [
-          rounded, req.user.id,
-        ]);
-      }
+      if (rounded !== current.jpyToVnd) await applyRate(rounded, { by: req.user.id });
     }
     if (body.allowRegistration !== undefined) {
       await setSetting('allow_registration', body.allowRegistration ? '1' : '0', req.user.id);

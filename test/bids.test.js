@@ -427,6 +427,41 @@ test('admin sửa giá đơn đã thắng (giá gồm thuế, phí ship, phụ p
   assert.match(done.data.error, /đã thanh toán/);
 });
 
+test('đổi tỷ giá: đơn chưa thanh toán tính theo tỷ giá mới, đơn đã thanh toán giữ nguyên; thanh toán báo lại nếu số tiền vừa đổi', async () => {
+  const mk = (status) => dbQuery(
+    `INSERT INTO bid_requests (user_id, auction_id, title, max_bid_jpy, final_price_jpy, final_total_jpy, rate_vnd, fee_percent, fee_fixed_vnd, deposit_vnd, deposit_status, status, created_at, updated_at)
+     VALUES (?, ?, 'テスト', 20000, ?, ?, 160, 0, 0, 100000, ?, ?, UTC_TIMESTAMP(), UTC_TIMESTAMP())`,
+    [custId, `rt${status.slice(0, 2)}${String(Date.now()).slice(-8)}`, status === 'pending' ? null : 10000, status === 'pending' ? null : 10000, status === 'completed' ? 'captured' : 'held', status]).then((r) => r.insertId);
+  const pendingId = await mk('pending');
+  const wonId = await mk('won');
+  const paidId = await mk('completed');
+  const v0 = (await cust.get('/api/notifications?unread=1')).data.syncVersion;
+  const old = (await admin.get('/api/admin/settings')).data.settings.jpyToVnd;
+  assert.equal((await admin.put('/api/admin/settings', { jpyToVnd: 175 })).status, 200);
+  const poll = (await cust.get('/api/notifications?unread=1')).data;
+  assert.equal(poll.jpyToVnd, 175, 'trang đang mở nhận tỷ giá mới qua vòng kiểm tra');
+  assert.notEqual(poll.syncVersion, v0, 'đơn đổi tỷ giá -> trang khách tự tải lại');
+  const bids = (await cust.get('/api/bids?live=0')).data.bids;
+  const byId = (id) => bids.find((b) => b.id === id);
+  assert.equal(byId(pendingId).rateVnd, 175);
+  assert.equal(byId(wonId).rateVnd, 175);
+  assert.equal(byId(wonId).invoice.goodsVnd, 10000 * 175);
+  assert.equal(byId(paidId).rateVnd, 160, 'đã thanh toán: giữ tỷ giá lúc thanh toán');
+  // Khách xác nhận số tiền cũ (tỷ giá 160) -> không trừ, báo số mới
+  await admin.post(`/api/admin/users/${custId}/wallet`, { amountVnd: 3000000, note: 'test tỷ giá' });
+  const stale = await cust.post(`/api/bids/${wonId}/pay`, { expectedDueVnd: 10000 * 160 - 100000 });
+  assert.equal(stale.status, 409);
+  assert.match(stale.data.error, /vừa thay đổi/);
+  assert.equal(byId(wonId).status, 'won');
+  const ok = await cust.post(`/api/bids/${wonId}/pay`, { expectedDueVnd: byId(wonId).invoice.dueVnd });
+  assert.equal(ok.status, 200, JSON.stringify(ok.data));
+  await admin.put('/api/admin/settings', { jpyToVnd: 177 });
+  const after = (await cust.get('/api/bids?live=0')).data.bids.find((b) => b.id === wonId);
+  assert.equal(after.rateVnd, 175, 'đã thanh toán thì tỷ giá chốt, không đổi nữa');
+  await dbQuery("UPDATE bid_requests SET status = 'cancelled', deposit_status = 'refunded' WHERE id = ?", [pendingId]);
+  await admin.put('/api/admin/settings', { jpyToVnd: old });
+});
+
 test('phí thanh toán 330 ¥/đơn: chốt theo đơn lúc đặt, cộng vào ước tính và hóa đơn', async () => {
   assert.equal((await admin.put('/api/admin/settings', { paymentFeeJpy: -1 })).status, 400);
   let r = await admin.put('/api/admin/settings', { paymentFeeJpy: 330 });

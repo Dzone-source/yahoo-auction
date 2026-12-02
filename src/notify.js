@@ -4,7 +4,7 @@
 import { sendNotificationEmail } from './mailer.js';
 import { sendPush } from './push.js';
 import express from 'express';
-import { query, one } from './db.js';
+import { query, one, getSettings } from './db.js';
 import { HttpError, requireUser } from './auth.js';
 import { liveInfo, PRICE_SYNC_MS } from './items.js';
 import { sendAdminTelegram } from './telegram.js';
@@ -122,7 +122,7 @@ export async function openOrderCount(userId) {
 export async function userSyncVersion(userId) {
   const r = await one(
     `SELECT
-       (SELECT MD5(COALESCE(GROUP_CONCAT(CONCAT_WS('|', id, status, updated_at, max_bid_jpy, final_price_jpy, final_total_jpy, tax_percent, extra_fee_vnd,
+       (SELECT MD5(COALESCE(GROUP_CONCAT(CONCAT_WS('|', id, status, updated_at, max_bid_jpy, final_price_jpy, final_total_jpy, tax_percent, rate_vnd, extra_fee_vnd,
           ship_fee_jpy, deposit_status, admin_note, intl_fee_vnd, intl_paid_at, intl_surcharge_vnd, jp_tracking, jp_last_status,
           jp_arrived_at, vn_arrived_at, delivery_method, delivery_status, delivery_tracking, delivery_updated_at, finished_at,
           yahoo_placed_at, outbid_price_jpy) ORDER BY id SEPARATOR ';'), '')) FROM bid_requests WHERE user_id = ?) AS bids,
@@ -148,7 +148,10 @@ export function notificationsRouter() {
     );
     const unread = Number((await one('SELECT COUNT(*) AS n FROM notifications WHERE user_id = ? AND read_at IS NULL', [req.user.id])).n);
     const sync = await userSyncVersion(req.user.id);
-    res.json({ notifications: rows.map(publicNotification), unread, openOrders: await openOrderCount(req.user.id), syncVersion: sync.version, balanceVnd: sync.balanceVnd });
+    res.json({
+      notifications: rows.map(publicNotification), unread, openOrders: await openOrderCount(req.user.id),
+      syncVersion: sync.version, balanceVnd: sync.balanceVnd, jpyToVnd: (await getSettings()).jpyToVnd,
+    });
   }));
 
   r.post('/:id/read', wrap(async (req, res) => {

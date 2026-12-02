@@ -15,6 +15,20 @@ export const SMILES_URL = () => process.env.SMILES_RATE_URL || 'https://www.smil
 export const SOURCES = { dcom: 'DCOM Money Express', smiles: 'SmilesWallet (dự phòng)' };
 const MAX_JUMP = 0.1; // tự động: bỏ qua nếu tỷ giá mới lệch > 10% so với đang dùng (tránh lỗi dữ liệu)
 
+/**
+ * Đổi tỷ giá đang dùng: lưu cài đặt, ghi lịch sử và cho các đơn CHƯA THANH TOÁN (chờ đặt / đã đặt / thắng chờ
+ * thanh toán) tính theo tỷ giá mới – tỷ giá chỉ chốt khi khách thanh toán. Trả về số đơn được cập nhật.
+ */
+export async function applyRate(rate, { by = null, source = null } = {}) {
+  await setSetting('jpy_vnd_rate', rate, by);
+  await query('INSERT INTO rate_history (rate, changed_at, changed_by, source) VALUES (?, UTC_TIMESTAMP(), ?, ?)', [rate, by, source]);
+  const r = await query(
+    "UPDATE bid_requests SET rate_vnd = ? WHERE status IN ('pending','placed','won') AND rate_vnd <> ?",
+    [rate, rate],
+  );
+  return r.affectedRows || 0;
+}
+
 /** Đọc tỷ giá JPY -> VND từ HTML trang tỷ giá của DCOM. */
 export function parseDcomRate(html) {
   const s = String(html || '');
@@ -140,8 +154,7 @@ export async function updateRateFromDcom({ auto = false, by = null } = {}) {
       await notifyAdmins({ type: 'admin_rate', title: '⚠️ Tỷ giá DCOM thay đổi bất thường', message: skipped, link: '/admin#rate' }).catch(() => {});
     }
   } else if (next !== current) {
-    await setSetting('jpy_vnd_rate', next, by);
-    await query('INSERT INTO rate_history (rate, changed_at, changed_by, source) VALUES (?, UTC_TIMESTAMP(), ?, ?)', [next, by, `${dcom.source}${auto ? '-auto' : ''}`]);
+    await applyRate(next, { by, source: `${dcom.source}${auto ? '-auto' : ''}` });
     applied = true;
   }
   const last = {

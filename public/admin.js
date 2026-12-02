@@ -1845,11 +1845,12 @@ async function renderFinance() {
                 h('button', { class: 'btn btn-sm btn-primary', type: 'button', disabled: !enough, title: enough ? '' : 'Số dư ví khách chưa đủ', onclick: async () => {
                   if (!confirm(`Trừ ${fmtVnd(inv.dueVnd)} từ ví của ${b.user.email} để thanh toán đơn #${b.id}?`)) return;
                   try {
-                    await api(`/api/admin/bids/${b.id}/charge-wallet`, { method: 'POST', json: {} });
+                    await api(`/api/admin/bids/${b.id}/charge-wallet`, { method: 'POST', json: { expectedDueVnd: inv.dueVnd } });
                     toast('Đã thu tiền từ ví, đơn hoàn tất.');
                     renderFinance();
                   } catch (ex) {
                     toast(ex.message, true);
+                    if (ex.code === 'amount_changed') renderFinance();
                   }
                 } }, `Thu ${fmtVnd(inv.dueVnd)} từ ví`),
                 h('button', { class: 'btn btn-sm', type: 'button', onclick: async () => {

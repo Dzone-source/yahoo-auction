@@ -201,7 +201,7 @@ export function adminTopupsRouter() {
 
   // Thu tiền hóa đơn từ số dư ví của khách.
   r.post('/bids/:id/charge-wallet', wrap(async (req, res) => {
-    const bid = await payFromWallet(Number(req.params.id), { by: req.user.id });
+    const bid = await payFromWallet(Number(req.params.id), { by: req.user.id, expectedDueVnd: req.body?.expectedDueVnd ?? null });
     res.json({ bid: publicBid(bid), invoice: invoiceOf(bid) });
   }));
 
