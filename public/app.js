@@ -1528,7 +1528,7 @@ async function renderBidBox(box, item, opts = {}) {
     // Đã thắng phiên này: không cho đặt giá tiếp, chỉ dẫn tới đơn hàng (đồng bộ với giỏ hàng và Đơn đấu giá).
     setChildren(box, head, h('div', { class: 'won-box' },
       h('div', { class: 'won-title' }, '🎉 Bạn đã thắng phiên đấu giá này'),
-      h('div', {}, `Đơn ${won.code || `#${won.id}`} · giá thắng `, h('b', {}, yen(won.invoice?.goodsJpy || withTax(won.finalPriceJpy, won.taxPercent)))),
+      h('div', {}, `Đơn ${won.code || `#${won.id}`} · giá thắng `, h('b', {}, yen(won.finalTotalJpy ?? won.finalPriceJpy))),
       h('a', { class: `btn btn-block ${won.status === 'won' ? 'btn-bid' : 'btn-primary'}`, href: '/orders', 'data-link': true },
         won.status === 'won' ? '💳 Thanh toán đơn hàng' : '📦 Xem đơn hàng')));
     const mb = document.querySelector('.mobile-bar button.btn-bid');
@@ -1605,7 +1605,7 @@ async function renderBidBox(box, item, opts = {}) {
   }
 
   const wonNotice = won
-    ? h('div', { class: 'notice' }, `Bạn đã thắng sản phẩm này (đơn ${won.code || `#${won.id}`}, giá ${yen(withTax(won.finalPriceJpy, won.taxPercent))}). `, h('a', { href: '/orders', 'data-link': true }, 'Xem đơn'))
+    ? h('div', { class: 'notice' }, `Bạn đã thắng sản phẩm này (đơn ${won.code || `#${won.id}`}, giá ${yen(won.finalTotalJpy ?? won.finalPriceJpy)}). `, h('a', { href: '/orders', 'data-link': true }, 'Xem đơn'))
     : null;
   if (tooLate) {
     setChildren(box, head, wonNotice, lateNotice);
@@ -2048,7 +2048,7 @@ async function renderOrders() {
         h('a', { class: 'order-title', href: `/item/${b.auctionId}`, 'data-link': true, title: b.title }, b.titleVi || b.title),
         h('div', { class: 'order-facts' },
           h('div', {}, h('span', {}, b.taxPercent ? 'Giá tối đa (gồm thuế)' : 'Giá tối đa'), h('b', {}, yen(withTax(b.maxBidJpy, b.taxPercent)))),
-          b.finalPriceJpy ? h('div', {}, h('span', {}, b.taxPercent ? 'Giá thắng (gồm thuế)' : 'Giá thắng'), h('b', { class: 'price' }, yen(withTax(b.finalPriceJpy, b.taxPercent)))) : null,
+          b.finalPriceJpy ? h('div', {}, h('span', {}, 'Giá thắng'), h('b', { class: 'price' }, yen(b.finalTotalJpy ?? b.finalPriceJpy))) : null,
           live ? h('div', {}, h('span', {}, live.taxPercent ? 'Giá hiện tại (gồm thuế)' : 'Giá hiện tại'), h('b', { class: outbid ? 'price' : '' }, yen(live.priceTaxIn || live.price)), h('small', {}, ` · ${live.bids} lượt`)) : null,
           left ? h('div', {}, h('span', {}, 'Còn lại'), h('b', { class: left.soon ? 'price' : '' }, left.text)) : null,
           h('div', {}, h('span', {}, `${b.finalPriceJpy ? 'Tổng' : 'Tổng tối đa'} ${b.shipFeeJpy !== null ? '(gồm ship)' : '(chưa ship)'}`), h('b', {}, fmtVnd(b.estimate.totalVnd))),
@@ -2086,7 +2086,7 @@ async function renderOrders() {
     const canPay = data.balanceVnd >= inv.dueVnd;
     return h('div', { class: `invoice${inv.paid ? ' paid' : ''}` },
       h('div', { class: 'invoice-title' }, inv.paid ? '✓ Hóa đơn đã thanh toán' : b.status === 'won' ? 'Hóa đơn – chờ thanh toán' : 'Hóa đơn'),
-      row(`Tiền hàng (${yen(inv.goodsJpy)}${b.taxPercent ? ' gồm thuế' : ''} × ${b.rateVnd.toLocaleString('vi-VN')})`, fmtVnd(inv.goodsVnd)),
+      row(`Tiền hàng (${yen(inv.goodsJpy)} × ${b.rateVnd.toLocaleString('vi-VN')})`, fmtVnd(inv.goodsVnd)),
       row(`Ship nội địa Nhật${inv.shipFeeJpy !== null && inv.shipFeeJpy !== undefined ? ` (${yen(inv.shipFeeJpy)})` : ''}`, inv.shipPending ? 'chưa có' : fmtVnd(inv.shipVnd)),
       row('Phí đặt hộ', fmtVnd(inv.feeVnd)),
       inv.payFeeJpy ? row(`Phí thanh toán (${yen(inv.payFeeJpy)})`, fmtVnd(inv.payFeeVnd)) : null,
@@ -2568,7 +2568,7 @@ async function renderCart() {
           it.bids !== null && it.bids !== undefined ? h('span', { class: 'small muted' }, ` · ${it.bids} lượt`) : null),
         won ? h('div', { class: 'cart-order cart-won' },
           h('b', {}, `Đơn ${it.order.code || `#${it.order.id}`}`), ' ', statusBadge(it.order.status),
-          it.order.finalPriceJpy ? [' · giá thắng ', h('b', {}, yen(withTax(it.order.finalPriceJpy, it.order.taxPercent)))] : null,
+          it.order.finalPriceJpy ? [' · giá thắng ', h('b', {}, yen(it.order.finalTotalJpy ?? it.order.finalPriceJpy))] : null,
           h('div', { class: 'small' }, it.order.status === 'won' ? 'Bạn đã thắng phiên này. Vui lòng thanh toán ở mục Đơn đấu giá.' : 'Đơn đã thanh toán – theo dõi vận chuyển ở mục Đơn đấu giá.'))
         : it.order ? h('div', { class: `cart-order${it.price > it.order.maxBidJpy ? ' outbid' : ''}` },
           h('b', {}, `Đơn ${it.order.code || `#${it.order.id}`}`), ' ', statusBadge(it.order.status), ' · giá tối đa của bạn ', h('b', {}, yen(withTax(it.order.maxBidJpy, it.order.taxPercent))),

@@ -337,6 +337,11 @@ async function migrate(p) {
   // Thuế tiêu dùng Nhật (%) của sản phẩm lúc đặt (hàng shop thường 10%, người bán cá nhân 0): tiền hàng tính theo giá gồm thuế.
   // Lúc đơn được đặt giá trên Yahoo lần đầu: từ đó khách không hủy được nữa (kể cả khi nâng giá, đơn quay về chờ cập nhật).
   // Nguồn của mỗi lần đổi tỷ giá: NULL = admin nhập tay, 'dcom' = bấm cập nhật từ DCOM, 'dcom-auto' = tự động.
+  // Tiền hàng khách phải trả cho đơn thắng (¥) đúng như admin nhập / Yahoo báo (đã gồm thuế nếu đơn có thuế).
+  // NULL (đơn cũ) = tính từ giá thắng + thuế của đơn.
+  if (!(await column('bid_requests', 'final_total_jpy'))) {
+    await p.query('ALTER TABLE bid_requests ADD COLUMN final_total_jpy INT UNSIGNED NULL');
+  }
   if (!(await column('rate_history', 'source'))) {
     await p.query('ALTER TABLE rate_history ADD COLUMN source VARCHAR(20) NULL');
   }

@@ -87,13 +87,13 @@ export function adminRouter() {
 
     // Phí đặt hộ của đơn đã thanh toán, tính theo thời điểm thanh toán (sự kiện "paid", không có thì lúc cập nhật).
     const paid = await query(`
-      SELECT b.final_price_jpy, b.rate_vnd, b.fee_percent, b.fee_fixed_vnd, b.extra_fee_vnd, b.tax_percent,
+      SELECT b.final_price_jpy, b.final_total_jpy, b.rate_vnd, b.fee_percent, b.fee_fixed_vnd, b.extra_fee_vnd, b.tax_percent,
              COALESCE((SELECT MIN(e.created_at) FROM order_events e WHERE e.bid_id = b.id AND e.kind = 'paid'), b.updated_at) AS paid_at
       FROM bid_requests b WHERE b.status = 'completed' AND b.final_price_jpy IS NOT NULL`);
     const nowVn = new Date(now + VN).toISOString();
     const totals = { feeAll: 0, feeMonth: 0, feeToday: 0, feeRange: 0, goodsAll: 0, extraAll: 0, paidOrders: paid.length };
     for (const b of paid) {
-      const e = estimate(b.final_price_jpy, b.rate_vnd, b.fee_percent, b.fee_fixed_vnd, 0, 0, b.tax_percent);
+      const e = estimate(b.final_price_jpy, b.rate_vnd, b.fee_percent, b.fee_fixed_vnd, 0, 0, b.tax_percent, b.final_total_jpy);
       totals.feeAll += e.feeVnd;
       totals.goodsAll += e.goodsVnd;
       totals.extraAll += Number(b.extra_fee_vnd || 0);

@@ -30,7 +30,7 @@ export async function notifyOrderStatus(bid, status, { note = null } = {}) {
   const why = note ? `\nGhi chú: ${note}` : '';
   const m = {
     placed: [`${ref}: đã đặt giá trên Yahoo`, `Chúng tôi đã đặt giá cho "${name}" với giá tối đa ${fmtJpy(withTax(bid.max_bid_jpy, bid.tax_percent))}${Number(bid.tax_percent) ? ' (gồm thuế)' : ''}. Bạn sẽ được báo khi phiên kết thúc.`],
-    won: [`🎉 ${ref}: bạn đã thắng đấu giá`, `Chúc mừng! Bạn đã thắng "${name}" với giá ${fmtJpy(withTax(bid.final_price_jpy, bid.tax_percent))}${Number(bid.tax_percent) ? ' (gồm thuế)' : ''}. Vui lòng thanh toán ở mục Đơn đấu giá để chúng tôi xử lý tiếp.`],
+    won: [`🎉 ${ref}: bạn đã thắng đấu giá`, `Chúc mừng! Bạn đã thắng "${name}" với giá ${fmtJpy(goodsOf(bid))}. Vui lòng thanh toán ở mục Đơn đấu giá để chúng tôi xử lý tiếp.`],
     lost: [`${ref}: không thắng đấu giá`, `Rất tiếc, "${name}" đã có người trả giá cao hơn. Tiền cọc ${fmtVnd(bid.deposit_vnd)} đã được hoàn về ví của bạn.`],
     rejected: [`${ref}: đơn không được thực hiện`, `Đơn đặt giá "${name}" không được thực hiện. Tiền cọc ${fmtVnd(bid.deposit_vnd)} đã được hoàn về ví của bạn.`],
     completed: [`${ref}: đã nhận thanh toán`, `Chúng tôi đã nhận thanh toán cho "${name}". Hàng sẽ được chuyển về kho Nhật rồi về Việt Nam; bạn có thể theo dõi ở tab Hành trình đơn hàng.`],
@@ -63,18 +63,16 @@ const ADMIN_TRANSITIONS = {
 
 /** Giá gồm thuế tiêu dùng Nhật (Yahoo làm tròn xuống). */
 export const withTax = (jpy, taxPct) => (Number(taxPct) > 0 ? Math.floor((Number(jpy) * (100 + Number(taxPct))) / 100) : Number(jpy));
-/** Ngược lại: giá chưa thuế lớn nhất mà cộng thuế không vượt số đã gồm thuế (17.600 ¥ gồm 10% -> 16.000 ¥). */
-export function withoutTax(total, taxPct) {
-  const t = Number(total) || 0;
-  if (!(Number(taxPct) > 0)) return t;
-  let v = Math.floor(((t + 1) * 100) / (100 + Number(taxPct)));
-  while (v > 0 && withTax(v, taxPct) > t) v--;
-  return v;
-}
 
-/** Ước tính: tiền hàng (gồm thuế) + ship nội địa Nhật (quy ra ₫) + phí đặt hộ (tính trên tiền hàng). */
-export function estimate(jpy, rate, feePercent, feeFixedVnd, shipJpy = 0, payFeeJpy = 0, taxPct = 0) {
-  const goodsJpy = withTax(jpy, taxPct);
+/** Tiền hàng khách trả cho đơn thắng: số đã chốt (admin nhập / Yahoo báo) hoặc, với đơn cũ, giá thắng + thuế. */
+export const goodsOf = (r) => (r.final_total_jpy !== null && r.final_total_jpy !== undefined ? Number(r.final_total_jpy) : withTax(r.final_price_jpy, r.tax_percent));
+
+/**
+ * Ước tính: tiền hàng (gồm thuế) + ship nội địa Nhật (quy ra ₫) + phí đặt hộ (tính trên tiền hàng).
+ * goodsJpy: tiền hàng đã chốt (bỏ qua jpy + thuế).
+ */
+export function estimate(jpy, rate, feePercent, feeFixedVnd, shipJpy = 0, payFeeJpy = 0, taxPct = 0, goodsJpyFixed = null) {
+  const goodsJpy = goodsJpyFixed !== null && goodsJpyFixed !== undefined ? Number(goodsJpyFixed) : withTax(jpy, taxPct);
   const goodsVnd = Math.round(goodsJpy * Number(rate));
   const shipVnd = Math.round(Number(shipJpy || 0) * Number(rate));
   const feeVnd = Math.round((goodsVnd * Number(feePercent)) / 100) + Number(feeFixedVnd);
@@ -86,7 +84,7 @@ export function estimate(jpy, rate, feePercent, feeFixedVnd, shipJpy = 0, payFee
 /** Hóa đơn của đơn thắng: tiền hàng + phí đặt hộ + phụ phí − cọc (nếu còn giữ). */
 export function invoiceOf(r) {
   if (!r.final_price_jpy) return null;
-  const est = estimate(r.final_price_jpy, r.rate_vnd, r.fee_percent, r.fee_fixed_vnd, r.ship_fee_jpy, r.payment_fee_jpy, r.tax_percent);
+  const est = estimate(r.final_price_jpy, r.rate_vnd, r.fee_percent, r.fee_fixed_vnd, r.ship_fee_jpy, r.payment_fee_jpy, r.tax_percent, r.final_total_jpy);
   const extraFeeVnd = Number(r.extra_fee_vnd || 0);
   const totalVnd = est.totalVnd + extraFeeVnd;
   // Cọc chỉ được trừ tối đa bằng tổng hóa đơn; phần dư hoàn về ví khi thanh toán.
@@ -168,6 +166,7 @@ export function publicBid(r, live = null) {
     feeFixedVnd: Number(r.fee_fixed_vnd),
     paymentFeeJpy: Number(r.payment_fee_jpy || 0),
     taxPercent: Number(r.tax_percent || 0),
+    finalTotalJpy: r.final_price_jpy != null ? goodsOf(r) : null,
     placedOnYahoo: !!r.yahoo_placed_at,
     depositVnd: Number(r.deposit_vnd),
     depositStatus: r.deposit_status,
@@ -183,7 +182,7 @@ export function publicBid(r, live = null) {
     delivery: r.user_email ? deliveryOf(r) : maskDelivery(deliveryOf(r), r),
     intl: intlOf(r),
     journey: journeyOf(r),
-    estimate: estimate(jpy, r.rate_vnd, r.fee_percent, r.fee_fixed_vnd, r.ship_fee_jpy, r.payment_fee_jpy, r.tax_percent),
+    estimate: estimate(jpy, r.rate_vnd, r.fee_percent, r.fee_fixed_vnd, r.ship_fee_jpy, r.payment_fee_jpy, r.tax_percent, r.final_price_jpy != null ? r.final_total_jpy : null),
     live,
     user: r.user_email ? { id: r.user_id, email: r.user_email, name: r.user_name, phone: r.user_phone || null } : undefined,
     // Thông tin tự đặt giá: chỉ trả cho quản trị viên (truy vấn admin có kèm user_email).
@@ -534,11 +533,12 @@ export function adminBidsRouter() {
       const bid = await c.one('SELECT * FROM bid_requests WHERE id = ? FOR UPDATE', [id]);
       if (!bid) throw new HttpError(404, 'Không tìm thấy đơn.');
       if (bid.status !== 'won') throw new HttpError(400, bid.status === 'completed' ? 'Đơn đã thanh toán, không sửa giá được nữa.' : 'Chỉ sửa giá được đơn đã thắng, chưa thanh toán.');
-      const tax = Number(bid.tax_percent) || 0;
       let finalPrice = Number(bid.final_price_jpy);
+      let finalTotal = goodsOf(bid);
       if (b.finalPriceTaxInJpy !== undefined && b.finalPriceTaxInJpy !== '' && b.finalPriceTaxInJpy !== null) {
-        finalPrice = withoutTax(parseJpy(b.finalPriceTaxInJpy, 'Giá thắng'), tax);
-        if (!(finalPrice > 0)) throw new HttpError(400, 'Giá thắng không hợp lệ.');
+        // Số admin nhập = tiền hàng khách phải trả (đã gồm thuế nếu có) -> chốt nguyên số.
+        finalTotal = parseJpy(b.finalPriceTaxInJpy, 'Giá thắng');
+        if (finalTotal !== goodsOf(bid)) finalPrice = finalTotal;
       }
       let shipFee = bid.ship_fee_jpy;
       let shipStatus = bid.ship_status;
@@ -558,17 +558,16 @@ export function adminBidsRouter() {
       }
       const before = invoiceOf(bid);
       await c.q(
-        `UPDATE bid_requests SET final_price_jpy = ?, ship_fee_jpy = ?, ship_status = ?, extra_fee_vnd = ?, updated_at = UTC_TIMESTAMP(), updated_by = ? WHERE id = ?`,
-        [finalPrice, shipFee, shipStatus, extraFee, req.user.id, id],
+        `UPDATE bid_requests SET final_price_jpy = ?, final_total_jpy = ?, ship_fee_jpy = ?, ship_status = ?, extra_fee_vnd = ?, updated_at = UTC_TIMESTAMP(), updated_by = ? WHERE id = ?`,
+        [finalPrice, finalTotal, shipFee, shipStatus, extraFee, req.user.id, id],
       );
       const after = await c.one('SELECT b.*, u.email AS user_email, u.name AS user_name, u.phone AS user_phone FROM bid_requests b JOIN users u ON u.id = b.user_id WHERE b.id = ?', [id]);
       return { before, after };
     });
     const { before, after } = result;
     const inv = invoiceOf(after);
-    const tax = Number(after.tax_percent) || 0;
     const lines = [];
-    if (before.goodsJpy !== inv.goodsJpy) lines.push(`giá thắng ${fmtJpy(before.goodsJpy)} → ${fmtJpy(inv.goodsJpy)}${tax ? ' (gồm thuế)' : ''}`);
+    if (before.goodsJpy !== inv.goodsJpy) lines.push(`giá thắng ${fmtJpy(before.goodsJpy)} → ${fmtJpy(inv.goodsJpy)}`);
     if ((before.shipFeeJpy ?? null) !== (inv.shipFeeJpy ?? null)) lines.push(`phí ship nội địa ${before.shipFeeJpy === null || before.shipFeeJpy === undefined ? 'chưa có' : fmtJpy(before.shipFeeJpy)} → ${inv.shipFeeJpy === null || inv.shipFeeJpy === undefined ? 'chưa có' : fmtJpy(inv.shipFeeJpy)}`);
     if (before.extraFeeVnd !== inv.extraFeeVnd) lines.push(`phụ phí ${fmtVnd(before.extraFeeVnd)} → ${fmtVnd(inv.extraFeeVnd)}`);
     if (!lines.length) throw new HttpError(400, 'Không có gì thay đổi.');
@@ -603,6 +602,7 @@ export function adminBidsRouter() {
       let shipFee = bid.ship_fee_jpy;
       let shipStatus = bid.ship_status;
       let taxPct = Number(bid.tax_percent || 0);
+      let finalTotal = bid.final_total_jpy;
       if (next === 'won') {
         if (yahooItem && Number.isFinite(Number(yahooItem.taxPercent))) taxPct = Number(yahooItem.taxPercent);
         if (req.body?.shipFeeJpy !== undefined && req.body.shipFeeJpy !== '' && req.body.shipFeeJpy !== null) {
@@ -612,12 +612,20 @@ export function adminBidsRouter() {
         }
         // Admin nhập giá thắng ĐÃ GỒM THUẾ (finalPriceTaxInJpy, như Yahoo hiện) -> quy về giá chưa thuế theo mức thuế Yahoo.
         // finalPriceJpy (chưa thuế) vẫn nhận để tương thích. Để trống + phiên đã kết thúc -> lấy giá cuối trên Yahoo.
+        // finalPriceTaxInJpy = TIỀN HÀNG KHÁCH PHẢI TRẢ (đúng số Yahoo báo, đã gồm thuế nếu đơn có thuế) -> chốt nguyên số đó.
         const taxIn = req.body?.finalPriceTaxInJpy;
         const typed = req.body?.finalPriceJpy;
         const blank = (v) => v === undefined || v === null || v === '';
-        if (!blank(taxIn)) finalPrice = withoutTax(parseJpy(taxIn, 'Giá thắng'), taxPct);
-        else if (blank(typed) && yahooItem?.price && yahooItem.status && yahooItem.status !== 'open') finalPrice = Number(yahooItem.price);
-        else finalPrice = parseJpy(typed, 'Giá thắng');
+        if (!blank(taxIn)) {
+          finalPrice = parseJpy(taxIn, 'Giá thắng');
+          finalTotal = finalPrice;
+        } else if (blank(typed) && yahooItem?.price && yahooItem.status && yahooItem.status !== 'open') {
+          finalPrice = Number(yahooItem.price);
+          finalTotal = yahooItem.priceTaxIn && yahooItem.priceTaxIn > yahooItem.price ? Number(yahooItem.priceTaxIn) : withTax(finalPrice, taxPct);
+        } else {
+          finalPrice = parseJpy(typed, 'Giá thắng');
+          finalTotal = withTax(finalPrice, taxPct);
+        }
         if (!(finalPrice > 0)) throw new HttpError(400, 'Giá thắng không hợp lệ.');
         if (req.body?.extraFeeVnd !== undefined && req.body.extraFeeVnd !== '') {
           extraFee = Number(req.body.extraFeeVnd);
@@ -625,10 +633,10 @@ export function adminBidsRouter() {
         }
       }
       await c.q(
-        `UPDATE bid_requests SET status = ?, final_price_jpy = ?, extra_fee_vnd = ?, ship_fee_jpy = ?, ship_status = ?, tax_percent = ?,
+        `UPDATE bid_requests SET status = ?, final_price_jpy = ?, final_total_jpy = ?, extra_fee_vnd = ?, ship_fee_jpy = ?, ship_status = ?, tax_percent = ?,
            yahoo_placed_at = IF(? IN ('placed','won'), COALESCE(yahoo_placed_at, UTC_TIMESTAMP()), yahoo_placed_at),
            admin_note = COALESCE(?, admin_note), updated_at = UTC_TIMESTAMP(), updated_by = ? WHERE id = ?`,
-        [next, finalPrice, extraFee, shipFee, shipStatus, taxPct, next, adminNote ?? null, req.user.id, id],
+        [next, finalPrice, finalTotal, extraFee, shipFee, shipStatus, taxPct, next, adminNote ?? null, req.user.id, id],
       );
       if (['rejected', 'lost'].includes(next)) {
         await refundDeposit(c, bid, req.user.id, next === 'lost' ? 'không thắng' : 'đơn bị từ chối');
@@ -649,7 +657,7 @@ export function adminBidsRouter() {
       }
       return c.one('SELECT b.*, u.email AS user_email, u.name AS user_name, u.phone AS user_phone FROM bid_requests b JOIN users u ON u.id = b.user_id WHERE b.id = ?', [id]);
     });
-    if (next === 'won') await addEvent(id, 'won', 'Thắng đấu giá', `Giá thắng ${withTax(result.final_price_jpy, result.tax_percent).toLocaleString('ja-JP')} ¥${Number(result.tax_percent) ? ' (gồm thuế)' : ''}`);
+    if (next === 'won') await addEvent(id, 'won', 'Thắng đấu giá', `Giá thắng ${goodsOf(result).toLocaleString('ja-JP')} ¥`);
     if (next === 'completed') await addEvent(id, 'paid', 'Đã thanh toán');
     await notifyOrderStatus(result, next, { note: ['rejected', 'forfeited'].includes(next) ? adminNote || null : null });
     res.json({ bid: publicBid(result) });
