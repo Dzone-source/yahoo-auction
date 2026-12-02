@@ -393,6 +393,34 @@ test('đơn đã đặt trên Yahoo: không hủy được (kể cả sau khi n�
   assert.ok((await admin.get('/api/notifications')).data.notifications.some((n) => n.type === 'admin_raise' && n.bidId === id));
 });
 
+test('admin sửa giá đơn đã thắng (giá gồm thuế, phí ship, phụ phí): bắt buộc lý do, báo khách; đơn đã thanh toán không sửa được', async () => {
+  const id = (await dbQuery(
+    `INSERT INTO bid_requests (user_id, auction_id, title, max_bid_jpy, final_price_jpy, rate_vnd, fee_percent, fee_fixed_vnd, deposit_vnd, deposit_status, status, tax_percent, ship_fee_jpy, ship_status, created_at, updated_at)
+     VALUES (?, 'fix1', 'テスト', 20000, 18000, 170, 0, 0, 200000, 'held', 'won', 10, 500, 'fixed', UTC_TIMESTAMP(), UTC_TIMESTAMP())`, [custId])).insertId;
+  let b = (await cust.get('/api/bids?live=0')).data.bids.find((x) => x.id === id);
+  assert.equal(b.invoice.goodsJpy, 19800);
+  const before = b.invoice.dueVnd;
+  assert.equal((await admin.post(`/api/admin/bids/${id}/price`, { finalPriceTaxInJpy: 20900 })).status, 400, 'thiếu lý do');
+  assert.equal((await cust.post(`/api/admin/bids/${id}/price`, { finalPriceTaxInJpy: 20900, reason: 'x' })).status, 403);
+  const r = await admin.post(`/api/admin/bids/${id}/price`, { finalPriceTaxInJpy: 20900, shipFeeJpy: 800, extraFeeVnd: 30000, reason: 'Nhập nhầm giá' });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.equal(r.data.bid.finalPriceJpy, 19000, '20.900 ¥ gồm thuế 10% -> 19.000 ¥');
+  assert.equal(r.data.changes.length, 3);
+  b = (await cust.get('/api/bids?live=0')).data.bids.find((x) => x.id === id);
+  assert.equal(b.invoice.goodsJpy, 20900);
+  assert.equal(b.invoice.shipFeeJpy, 800);
+  assert.equal(b.invoice.extraFeeVnd, 30000);
+  assert.ok(b.invoice.dueVnd > before);
+  const n = (await cust.get('/api/notifications')).data.notifications.find((x) => x.bidId === id);
+  assert.match(n.title, /cập nhật hóa đơn/);
+  assert.match(n.message, /20,900 ¥.*Nhập nhầm giá/);
+  assert.equal((await admin.post(`/api/admin/bids/${id}/price`, { finalPriceTaxInJpy: 20900, shipFeeJpy: 800, extraFeeVnd: 30000, reason: 'lại' })).status, 400, 'không có gì thay đổi');
+  await dbQuery("UPDATE bid_requests SET status = 'completed' WHERE id = ?", [id]);
+  const done = await admin.post(`/api/admin/bids/${id}/price`, { finalPriceTaxInJpy: 1000, reason: 'x' });
+  assert.equal(done.status, 400);
+  assert.match(done.data.error, /đã thanh toán/);
+});
+
 test('phí thanh toán 330 ¥/đơn: chốt theo đơn lúc đặt, cộng vào ước tính và hóa đơn', async () => {
   assert.equal((await admin.put('/api/admin/settings', { paymentFeeJpy: -1 })).status, 400);
   let r = await admin.put('/api/admin/settings', { paymentFeeJpy: 330 });

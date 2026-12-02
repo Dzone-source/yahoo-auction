@@ -1228,7 +1228,21 @@ function bidActions(b) {
       btn('Không thắng (hoàn cọc)', withNote(`Đơn #${b.id} không thắng`, 'lost', 'Xác nhận, hoàn cọc')),
       btn('Từ chối', withNote(`Từ chối đơn #${b.id} (hoàn cọc)`, 'rejected', 'Từ chối đơn'), 'btn-danger'));
   } else if (b.status === 'won') {
+    const tax = Number(b.taxPercent) || 0;
     list.push(
+      btn('✏️ Sửa giá', () => openForm(`Sửa giá đơn ${b.code || `#${b.id}`} (đã thắng, chưa thanh toán)`, [
+        field(`Giá thắng (¥, ĐÃ GỒM THUẾ${tax ? ` ${tax}%` : ''})`, h('input', { name: 'final', type: 'number', min: 1, step: 1, required: true, value: b.invoice?.goodsJpy ?? '' })),
+        field('Phí ship nội địa tới kho (¥) – để trống nếu chưa có', h('input', { name: 'ship', type: 'number', min: 0, step: 1, value: b.shipFeeJpy ?? '' })),
+        field('Phụ phí khác (₫)', h('input', { name: 'extra', type: 'number', min: 0, step: 1000, value: b.invoice?.extraFeeVnd ?? 0 })),
+        field('Lý do sửa (gửi cho khách) *', h('input', { name: 'reason', maxlength: 300, required: true, placeholder: 'VD: Nhập nhầm giá / người bán báo lại phí ship' })),
+      ], 'Lưu và báo khách', async (f) => {
+        const r = await api(`/api/admin/bids/${b.id}/price`, { method: 'POST', json: {
+          finalPriceTaxInJpy: Number(f.final.value), shipFeeJpy: f.ship.value === '' ? null : Number(f.ship.value),
+          extraFeeVnd: Number(f.extra.value || 0), reason: f.reason.value,
+        } });
+        toast(`Đã sửa: ${r.changes.join('; ')}. Khách đã được báo.`);
+        renderBids();
+      })),
       btn('Đã thanh toán', withNote(`Xác nhận khách đã thanh toán đơn #${b.id}`, 'completed', 'Xác nhận đã thanh toán',
         [field('Tiền cọc', h('select', { name: 'dep' },
           h('option', { value: 'apply' }, `Trừ cọc ${fmtVnd(b.depositVnd)} vào tiền thanh toán`),

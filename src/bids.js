@@ -524,6 +524,63 @@ export function adminBidsRouter() {
     res.json({ bids: rows.map((b) => publicBid(b, live.get(b.auction_id) ?? null)), total, page, pageSize, counts, toDeliver });
   }));
 
+  // Sửa giá đơn đã thắng (chưa thanh toán): giá thắng ĐÃ GỒM THUẾ, phí ship nội địa, phụ phí – kèm lý do gửi khách.
+  r.post('/bids/:id/price', wrap(async (req, res) => {
+    const id = Number(req.params.id);
+    const b = req.body || {};
+    const reason = String(b.reason ?? '').trim().slice(0, 300);
+    if (!reason) throw new HttpError(400, 'Hãy nhập lý do sửa giá (gửi cho khách).');
+    const result = await withTransaction(async (c) => {
+      const bid = await c.one('SELECT * FROM bid_requests WHERE id = ? FOR UPDATE', [id]);
+      if (!bid) throw new HttpError(404, 'Không tìm thấy đơn.');
+      if (bid.status !== 'won') throw new HttpError(400, bid.status === 'completed' ? 'Đơn đã thanh toán, không sửa giá được nữa.' : 'Chỉ sửa giá được đơn đã thắng, chưa thanh toán.');
+      const tax = Number(bid.tax_percent) || 0;
+      let finalPrice = Number(bid.final_price_jpy);
+      if (b.finalPriceTaxInJpy !== undefined && b.finalPriceTaxInJpy !== '' && b.finalPriceTaxInJpy !== null) {
+        finalPrice = withoutTax(parseJpy(b.finalPriceTaxInJpy, 'Giá thắng'), tax);
+        if (!(finalPrice > 0)) throw new HttpError(400, 'Giá thắng không hợp lệ.');
+      }
+      let shipFee = bid.ship_fee_jpy;
+      let shipStatus = bid.ship_status;
+      if (b.shipFeeJpy !== undefined) {
+        if (b.shipFeeJpy === null || b.shipFeeJpy === '') {
+          shipFee = null;
+        } else {
+          shipFee = Number(b.shipFeeJpy);
+          if (!Number.isInteger(shipFee) || shipFee < 0 || shipFee > 1_000_000) throw new HttpError(400, 'Phí ship phải là số nguyên ¥ không âm.');
+          shipStatus = shipFee === 0 && bid.ship_status === 'free' ? 'free' : 'fixed';
+        }
+      }
+      let extraFee = Number(bid.extra_fee_vnd || 0);
+      if (b.extraFeeVnd !== undefined && b.extraFeeVnd !== '') {
+        extraFee = Number(b.extraFeeVnd);
+        if (!Number.isInteger(extraFee) || extraFee < 0 || extraFee > MAX_VND) throw new HttpError(400, 'Phụ phí phải là số nguyên ₫ không âm.');
+      }
+      const before = invoiceOf(bid);
+      await c.q(
+        `UPDATE bid_requests SET final_price_jpy = ?, ship_fee_jpy = ?, ship_status = ?, extra_fee_vnd = ?, updated_at = UTC_TIMESTAMP(), updated_by = ? WHERE id = ?`,
+        [finalPrice, shipFee, shipStatus, extraFee, req.user.id, id],
+      );
+      const after = await c.one('SELECT b.*, u.email AS user_email, u.name AS user_name, u.phone AS user_phone FROM bid_requests b JOIN users u ON u.id = b.user_id WHERE b.id = ?', [id]);
+      return { before, after };
+    });
+    const { before, after } = result;
+    const inv = invoiceOf(after);
+    const tax = Number(after.tax_percent) || 0;
+    const lines = [];
+    if (before.goodsJpy !== inv.goodsJpy) lines.push(`giá thắng ${fmtJpy(before.goodsJpy)} → ${fmtJpy(inv.goodsJpy)}${tax ? ' (gồm thuế)' : ''}`);
+    if ((before.shipFeeJpy ?? null) !== (inv.shipFeeJpy ?? null)) lines.push(`phí ship nội địa ${before.shipFeeJpy === null || before.shipFeeJpy === undefined ? 'chưa có' : fmtJpy(before.shipFeeJpy)} → ${inv.shipFeeJpy === null || inv.shipFeeJpy === undefined ? 'chưa có' : fmtJpy(inv.shipFeeJpy)}`);
+    if (before.extraFeeVnd !== inv.extraFeeVnd) lines.push(`phụ phí ${fmtVnd(before.extraFeeVnd)} → ${fmtVnd(inv.extraFeeVnd)}`);
+    if (!lines.length) throw new HttpError(400, 'Không có gì thay đổi.');
+    await addEvent(id, 'price', 'Cập nhật giá', `${lines.join('; ')}. Lý do: ${reason}`.slice(0, 500));
+    await createNotification(after.user_id, {
+      type: 'order', bidId: id, link: '/orders',
+      title: `${orderCode(id)}: cập nhật hóa đơn`,
+      message: `Hóa đơn đơn ${orderCode(id)} được điều chỉnh: ${lines.join('; ')}. Tổng cần thanh toán: ${fmtVnd(before.dueVnd)} → ${fmtVnd(inv.dueVnd)}. Lý do: ${reason}`,
+    }).catch(() => {});
+    res.json({ bid: publicBid(after), changes: lines });
+  }));
+
   r.post('/bids/:id/status', wrap(async (req, res) => {
     const id = Number(req.params.id);
     const next = String(req.body?.status || '');
