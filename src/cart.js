@@ -48,7 +48,7 @@ export function cartRouter() {
       }
       items.push({
         auctionId: x.auction_id, title: x.title, image: x.image_url, addedAt: iso(x.created_at),
-        price: l?.price ?? x.price_jpy, bids: l?.bids ?? null, buyNowPrice: l?.buyNowPrice ?? null,
+        price: l?.price ?? x.price_jpy, priceTaxIn: l?.priceTaxIn ?? null, taxPercent: l?.taxPercent ?? 0, bids: l?.bids ?? null, buyNowPrice: l?.buyNowPrice ?? null,
         endTime: l?.endTime ?? iso(x.end_time), status: l?.status ?? null,
         ended: (l?.status && l.status !== 'open') || (x.end_time && new Date(l?.endTime || x.end_time).getTime() <= Date.now()),
       });

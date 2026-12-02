@@ -12,6 +12,7 @@ import { sendAdminTelegram } from './telegram.js';
 const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 const iso = (d) => (d ? new Date(d).toISOString() : null);
 const yen = (n) => `${Number(n).toLocaleString('ja-JP')} ¥`;
+const withTax = (jpy, pct) => (Number(pct) > 0 ? Math.floor((Number(jpy) * (100 + Number(pct))) / 100) : Number(jpy));
 
 // Gửi email lần lượt (tránh mở quá nhiều kết nối SMTP cùng lúc).
 let emailQueue = Promise.resolve();
@@ -79,7 +80,7 @@ export async function checkOutbids({ fresh = false } = {}) {
       type: 'outbid',
       bidId: r.id,
       title: `Đơn #${r.id} đã bị vượt giá`,
-      message: `Giá hiện tại trên Yahoo là ${yen(l.price)}, cao hơn giá tối đa ${yen(r.max_bid_jpy)} bạn đặt cho "${name.slice(0, 120)}". Nâng giá nếu bạn muốn tiếp tục đấu.`,
+      message: `Giá hiện tại trên Yahoo là ${yen(l.priceTaxIn || l.price)}, cao hơn giá tối đa ${yen(withTax(r.max_bid_jpy, l.taxPercent ?? r.tax_percent))}${l.taxPercent ? ' (đã gồm thuế)' : ''} bạn đặt cho "${name.slice(0, 120)}". Nâng giá nếu bạn muốn tiếp tục đấu.`,
       link: `/item/${r.auction_id}`,
     });
     created++;

@@ -29,8 +29,8 @@ export async function notifyOrderStatus(bid, status, { note = null } = {}) {
   const ref = `Đơn #${bid.id}`;
   const why = note ? `\nGhi chú: ${note}` : '';
   const m = {
-    placed: [`${ref}: đã đặt giá trên Yahoo`, `Chúng tôi đã đặt giá cho "${name}" với giá tối đa ${fmtJpy(bid.max_bid_jpy)}. Bạn sẽ được báo khi phiên kết thúc.`],
-    won: [`🎉 ${ref}: bạn đã thắng đấu giá`, `Chúc mừng! Bạn đã thắng "${name}" với giá ${fmtJpy(bid.final_price_jpy)}. Vui lòng thanh toán ở mục Đơn đấu giá để chúng tôi xử lý tiếp.`],
+    placed: [`${ref}: đã đặt giá trên Yahoo`, `Chúng tôi đã đặt giá cho "${name}" với giá tối đa ${fmtJpy(withTax(bid.max_bid_jpy, bid.tax_percent))}${Number(bid.tax_percent) ? ' (gồm thuế)' : ''}. Bạn sẽ được báo khi phiên kết thúc.`],
+    won: [`🎉 ${ref}: bạn đã thắng đấu giá`, `Chúc mừng! Bạn đã thắng "${name}" với giá ${fmtJpy(withTax(bid.final_price_jpy, bid.tax_percent))}${Number(bid.tax_percent) ? ' (gồm thuế)' : ''}. Vui lòng thanh toán ở mục Đơn đấu giá để chúng tôi xử lý tiếp.`],
     lost: [`${ref}: không thắng đấu giá`, `Rất tiếc, "${name}" đã có người trả giá cao hơn. Tiền cọc ${fmtVnd(bid.deposit_vnd)} đã được hoàn về ví của bạn.`],
     rejected: [`${ref}: đơn không được thực hiện`, `Đơn đặt giá "${name}" không được thực hiện. Tiền cọc ${fmtVnd(bid.deposit_vnd)} đã được hoàn về ví của bạn.`],
     completed: [`${ref}: đã nhận thanh toán`, `Chúng tôi đã nhận thanh toán cho "${name}". Hàng sẽ được chuyển về kho Nhật rồi về Việt Nam; bạn có thể theo dõi ở tab Hành trình đơn hàng.`],
@@ -275,7 +275,8 @@ async function checkAuction(auctionId, maxBid) {
   }
   const minBid = minNextBid(item);
   if (maxBid < minBid) {
-    throw new HttpError(400, `Giá tối đa phải từ ${minBid.toLocaleString('ja-JP')} ¥ trở lên (giá hiện tại ${item.price.toLocaleString('ja-JP')} ¥${item.bids > 0 ? ` + bước giá ${bidIncrement(item.price).toLocaleString('ja-JP')} ¥` : ''}).`);
+    const tx = Number(item.taxPercent) || 0;
+    throw new HttpError(400, `Giá tối đa phải từ ${withTax(minBid, tx).toLocaleString('ja-JP')} ¥ trở lên${tx ? ' (đã gồm thuế)' : ''}.`);
   }
   return item;
 }
@@ -399,7 +400,8 @@ export function bidsRouter() {
     if (!bid) throw new HttpError(404, 'Không tìm thấy đơn.');
     if (!OPEN_STATUSES.includes(bid.status)) throw new HttpError(400, 'Đơn này không còn sửa được.');
     if (maxBid < minRaise(bid.max_bid_jpy)) {
-      throw new HttpError(400, `Giá mới phải từ ${minRaise(bid.max_bid_jpy).toLocaleString('ja-JP')} ¥ trở lên (giá tối đa hiện tại ${Number(bid.max_bid_jpy).toLocaleString('ja-JP')} ¥ + bước giá ${bidIncrement(bid.max_bid_jpy).toLocaleString('ja-JP')} ¥).`);
+      const tx = Number(bid.tax_percent) || 0;
+      throw new HttpError(400, `Giá mới phải từ ${withTax(minRaise(bid.max_bid_jpy), tx).toLocaleString('ja-JP')} ¥ trở lên${tx ? ' (đã gồm thuế)' : ''} (giá tối đa hiện tại ${withTax(bid.max_bid_jpy, tx).toLocaleString('ja-JP')} ¥).`);
     }
     await checkAuction(bid.auction_id, maxBid);
     const result = await withTransaction(async (c) => {
@@ -570,7 +572,7 @@ export function adminBidsRouter() {
       }
       return c.one('SELECT b.*, u.email AS user_email, u.name AS user_name, u.phone AS user_phone FROM bid_requests b JOIN users u ON u.id = b.user_id WHERE b.id = ?', [id]);
     });
-    if (next === 'won') await addEvent(id, 'won', 'Thắng đấu giá', `Giá thắng ${Number(result.final_price_jpy).toLocaleString('ja-JP')} ¥`);
+    if (next === 'won') await addEvent(id, 'won', 'Thắng đấu giá', `Giá thắng ${withTax(result.final_price_jpy, result.tax_percent).toLocaleString('ja-JP')} ¥${Number(result.tax_percent) ? ' (gồm thuế)' : ''}`);
     if (next === 'completed') await addEvent(id, 'paid', 'Đã thanh toán');
     await notifyOrderStatus(result, next, { note: ['rejected', 'forfeited'].includes(next) ? adminNote || null : null });
     res.json({ bid: publicBid(result) });
