@@ -961,23 +961,34 @@ async function queueAuto(ids) {
   renderBids();
 }
 
-// Link mở sản phẩm trên Yahoo. Android: mở thẳng ứng dụng Yahoo!オークション nếu đã cài
-// (intent tới package jp.co.yahoo.android.yauction), chưa cài thì tự rơi về trang web.
-// iOS: Yahoo chỉ khai báo Universal Link cho trang chủ, nên mở web (Safari sẽ hiện thanh "Mở trong ứng dụng").
+// Link mở sản phẩm trên Yahoo, ưu tiên mở ứng dụng Yahoo!オークション nếu máy có cài.
+// Định dạng lấy từ thẻ meta (al:iphone:url, al:android:url) trên chính trang sản phẩm của Yahoo.
+// Android: intent (scheme yjauctions) tới package jp.co.yahoo.android.yauction, chưa cài thì Chrome tự mở web.
+// iOS: scheme yjauctions://auctionitem?auctionid=… (kèm link "web" nhỏ cho máy chưa cài ứng dụng).
 const YAUCTION_ANDROID = 'jp.co.yahoo.android.yauction';
 const isAndroid = /Android/i.test(navigator.userAgent);
-function yahooItemLink(auctionId) {
-  const path = `/jp/auction/${encodeURIComponent(auctionId)}`;
-  const web = `https://page.auctions.yahoo.co.jp${path}`;
+const isIOS = /iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const yahooWebUrl = (id) => `https://auctions.yahoo.co.jp/jp/auction/${encodeURIComponent(id)}`;
+function openYahooApp(auctionId) {
+  const web = yahooWebUrl(auctionId);
   if (isAndroid) {
-    return { href: `intent://page.auctions.yahoo.co.jp${path}#Intent;scheme=https;package=${YAUCTION_ANDROID};S.browser_fallback_url=${encodeURIComponent(web)};end` };
+    location.href = `intent://auctions.yahoo.co.jp/item/${encodeURIComponent(auctionId)}#Intent;scheme=yjauctions;package=${YAUCTION_ANDROID};S.browser_fallback_url=${encodeURIComponent(web)};end`;
+    return;
+  }
+  // iOS: Safari hỏi "Mở trong ứng dụng Yahoo!オークション?"; chưa cài app thì dùng link "web" bên cạnh nút.
+  location.href = `yjauctions://auctionitem?auctionid=${encodeURIComponent(auctionId)}`;
+}
+function yahooItemLink(auctionId) {
+  const web = yahooWebUrl(auctionId);
+  if (isAndroid || isIOS) {
+    return { href: web, onclick: (e) => { e.preventDefault(); openYahooApp(auctionId); } };
   }
   return { href: web, target: '_blank', rel: 'noopener' };
 }
 
 function bidActions(b) {
   const yahoo = h('a', { class: `btn btn-sm${b.status === 'pending' ? ' btn-bid' : ''}`, ...yahooItemLink(b.auctionId) },
-    b.status === 'pending' ? (isAndroid ? 'Mở app Yahoo để đặt giá ↗' : 'Mở Yahoo để đặt giá ↗') : 'Yahoo ↗');
+    b.status === 'pending' ? (isAndroid || isIOS ? 'Mở app Yahoo để đặt giá ↗' : 'Mở Yahoo để đặt giá ↗') : 'Yahoo ↗');
   const btn = (label, onclick, cls = '') => h('button', { class: `btn btn-sm ${cls}`, type: 'button', onclick: async () => {
     try {
       await onclick();
@@ -991,6 +1002,7 @@ function bidActions(b) {
   ], label, async (f) => setBidStatus(b, status, { adminNote: f.note.value, ...build(f) }));
 
   const list = [yahoo];
+  if (isIOS) list.push(h('a', { class: 'btn btn-sm btn-ghost', href: yahooWebUrl(b.auctionId), target: '_blank', rel: 'noopener', title: 'Mở bằng Safari (máy chưa cài ứng dụng Yahoo)' }, 'web ↗'));
   const autoBusy = ['queued', 'running'].includes(b.auto?.status);
   if (autoBusy) return list;
   if (b.status === 'pending') {
