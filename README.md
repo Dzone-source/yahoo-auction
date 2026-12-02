@@ -907,3 +907,10 @@ Tùy chọn: `SSH_PORT=2222`, `TARGET_DIR=/opt/yahoo-auction`, `KEEP_OLD_RUNNING
 Không SSH được từ VPS cũ sang VPS mới: `sudo bash deploy/migrate.sh export` trên VPS cũ, chép gói `/root/omise-migrate-*.tar.gz`
 và `deploy/migrate.sh` sang VPS mới, rồi `sudo bash migrate.sh import /đường/dẫn/gói.tar.gz`.
 Quay lui: trên VPS cũ `docker compose start app`.
+
+## Tỷ giá theo DCOM Money Express
+
+Quản trị → Tỷ giá → "Tỷ giá theo DCOM Money Express": tỷ giá web = tỷ giá JPY→VND trên
+https://sendmoney.co.jp/vi/fx-rate + số ₫ cộng thêm (mặc định +10). Bấm "Cập nhật ngay từ DCOM" để cập nhật tay,
+hoặc bật tự cập nhật theo chu kỳ (mặc định 30 phút). Tự động không áp dụng khi tỷ giá mới lệch quá 10% hoặc DCOM lỗi
+(giữ tỷ giá cũ và báo admin/Telegram). Mọi lần đổi ghi vào lịch sử tỷ giá. Tắt bộ hẹn giờ bằng `RATE_AUTO=0`.

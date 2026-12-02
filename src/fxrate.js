@@ -1,0 +1,157 @@
+// Tỷ giá Yên -> VND lấy từ DCOM Money Express (https://sendmoney.co.jp/vi/fx-rate) rồi cộng thêm một số ₫ cố định
+// (mặc định +10). Tự cập nhật theo chu kỳ (bật/tắt trong admin) hoặc bấm "Cập nhật ngay".
+//
+// Trang DCOM có bảng tỷ giá với dòng "Viet Nam Dong (VND)" -> "VND 162.0000" (1 JPY = 162 VND)
+// và chú thích "Cập nhật lúc: 2026-12-02 12:50" (giờ Nhật).
+import express from 'express';
+import { query, getRawSetting, setSetting, getSettings } from './db.js';
+import { HttpError, requireAdmin } from './auth.js';
+import { notifyAdmins } from './notify.js';
+
+const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+export const DCOM_URL = () => process.env.DCOM_RATE_URL || 'https://sendmoney.co.jp/vi/fx-rate';
+const MAX_JUMP = 0.1; // tự động: bỏ qua nếu tỷ giá mới lệch > 10% so với đang dùng (tránh lỗi dữ liệu)
+
+/** Đọc tỷ giá JPY -> VND từ HTML trang tỷ giá của DCOM. */
+export function parseDcomRate(html) {
+  const s = String(html || '');
+  const row = s.search(/Viet\s*Nam\s*Dong\s*\(VND\)|\(VND\)/i);
+  if (row < 0) throw new Error('Không thấy dòng VND trong bảng tỷ giá DCOM.');
+  const m = s.slice(row, row + 2000).match(/VND\s*([\d.,]+)/g)?.map((x) => x.replace(/^VND\s*/, '')).find((x) => /\d/.test(x));
+  const rate = m ? Number(m.replace(/,/g, '')) : NaN;
+  if (!Number.isFinite(rate) || rate < 50 || rate > 1000) throw new Error(`Tỷ giá DCOM không hợp lệ: ${m || '?'}`);
+  const t = s.match(/Cập nhật lúc:\s*(\d{4}-\d{2}-\d{2})\s+(\d{1,2}:\d{2})/) || s.match(/(\d{4}-\d{2}-\d{2})\s+(\d{1,2}:\d{2})/);
+  // Giờ trên trang DCOM là giờ Nhật (UTC+9).
+  const updatedAt = t ? new Date(`${t[1]}T${t[2].padStart(5, '0')}:00+09:00`).toISOString() : null;
+  return { rate, updatedAt };
+}
+
+export async function fetchDcomRate() {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 20000);
+  try {
+    const res = await fetch(DCOM_URL(), {
+      headers: { 'user-agent': 'Mozilla/5.0 (compatible; OmiseRateBot/1.0)', 'accept-language': 'vi,en;q=0.8' },
+      signal: ctrl.signal,
+    });
+    if (!res.ok) throw new Error(`DCOM trả lỗi HTTP ${res.status}.`);
+    return parseDcomRate(await res.text());
+  } catch (err) {
+    if (err.name === 'AbortError') throw new Error('Không kết nối được DCOM (quá thời gian chờ).');
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function rateAutoConfig() {
+  const raw = (k, d) => getRawSetting(k).then((v) => (v === '' || v === null || v === undefined ? d : v));
+  let last = null;
+  try {
+    last = JSON.parse(await raw('rate_auto_last', 'null'));
+  } catch { /* bỏ qua */ }
+  const minutes = Number(await raw('rate_auto_minutes', '30'));
+  const markup = Number(await raw('rate_markup_vnd', '10'));
+  return {
+    enabled: (await raw('rate_auto_enabled', '0')) === '1',
+    minutes: Number.isFinite(minutes) && minutes >= 5 ? minutes : 30,
+    markupVnd: Number.isFinite(markup) ? markup : 10,
+    source: 'DCOM Money Express',
+    sourceUrl: DCOM_URL(),
+    last,
+  };
+}
+
+/**
+ * Lấy tỷ giá DCOM và áp dụng (DCOM + markup).
+ * auto = true: bỏ qua nếu lệch bất thường (> 10%) và báo admin; bấm tay (auto = false) thì luôn áp dụng.
+ */
+export async function updateRateFromDcom({ auto = false, by = null } = {}) {
+  const cfg = await rateAutoConfig();
+  const checkedAt = new Date().toISOString();
+  let dcom;
+  try {
+    dcom = await fetchDcomRate();
+  } catch (err) {
+    const last = { ...(cfg.last || {}), checkedAt, ok: false, error: err.message };
+    await setSetting('rate_auto_last', JSON.stringify(last), by);
+    // Báo admin khi lỗi lần đầu (không báo lặp lại mỗi lượt).
+    if (auto && cfg.last?.ok !== false) {
+      await notifyAdmins({ type: 'admin_rate', title: '⚠️ Không lấy được tỷ giá DCOM', message: `${err.message} Tỷ giá trên web giữ nguyên.`, link: '/admin#rate' }).catch(() => {});
+    }
+    throw new HttpError(502, `Không lấy được tỷ giá DCOM: ${err.message}`);
+  }
+  const current = (await getSettings()).jpyToVnd;
+  const next = Math.round((dcom.rate + cfg.markupVnd) * 10000) / 10000;
+  const jump = current ? Math.abs(next - current) / current : 0;
+  let applied = false;
+  let skipped = null;
+  if (auto && jump > MAX_JUMP) {
+    skipped = `Tỷ giá mới ${next} lệch ${(jump * 100).toFixed(1)}% so với đang dùng ${current} – không tự áp dụng, hãy kiểm tra và bấm "Cập nhật ngay".`;
+    if (cfg.last?.skipped !== skipped) {
+      await notifyAdmins({ type: 'admin_rate', title: '⚠️ Tỷ giá DCOM thay đổi bất thường', message: skipped, link: '/admin#rate' }).catch(() => {});
+    }
+  } else if (next !== current) {
+    await setSetting('jpy_vnd_rate', next, by);
+    await query('INSERT INTO rate_history (rate, changed_at, changed_by, source) VALUES (?, UTC_TIMESTAMP(), ?, ?)', [next, by, auto ? 'dcom-auto' : 'dcom']);
+    applied = true;
+  }
+  const last = { checkedAt, ok: true, dcomRate: dcom.rate, dcomUpdatedAt: dcom.updatedAt, markupVnd: cfg.markupVnd, rate: next, previous: current, applied, skipped };
+  await setSetting('rate_auto_last', JSON.stringify(last), by);
+  return last;
+}
+
+/** Đến hạn kiểm tra tự động chưa. */
+export function rateAutoDue(cfg, now = Date.now()) {
+  if (!cfg.enabled) return false;
+  const last = cfg.last?.checkedAt ? new Date(cfg.last.checkedAt).getTime() : 0;
+  return now - last >= cfg.minutes * 60 * 1000;
+}
+
+let timer = null;
+let running = false;
+export function startRateScheduler({ intervalMs = 60 * 1000 } = {}) {
+  if (timer) return;
+  const tick = async () => {
+    if (running) return;
+    running = true;
+    try {
+      if (rateAutoDue(await rateAutoConfig())) await updateRateFromDcom({ auto: true }).catch((err) => console.error('rate-auto:', err.message));
+    } catch (err) {
+      console.error('rate-auto:', err.message);
+    } finally {
+      running = false;
+    }
+  };
+  timer = setInterval(tick, intervalMs);
+  timer.unref?.();
+  setTimeout(tick, 15 * 1000).unref?.();
+}
+
+export function rateAutoAdminRouter() {
+  const r = express.Router();
+  r.use(requireAdmin);
+  r.get('/rate-auto', wrap(async (_req, res) => res.json(await rateAutoConfig())));
+  r.put('/rate-auto', wrap(async (req, res) => {
+    const b = req.body || {};
+    const by = req.user.id;
+    if (b.minutes !== undefined) {
+      const n = Number(b.minutes);
+      if (!Number.isInteger(n) || n < 5 || n > 1440) throw new HttpError(400, 'Chu kỳ cập nhật phải từ 5 đến 1440 phút.');
+      await setSetting('rate_auto_minutes', n, by);
+    }
+    if (b.markupVnd !== undefined) {
+      const n = Number(b.markupVnd);
+      if (!Number.isFinite(n) || n < -1000 || n > 1000) throw new HttpError(400, 'Số ₫ cộng thêm phải từ -1000 đến 1000.');
+      await setSetting('rate_markup_vnd', Math.round(n * 10000) / 10000, by);
+    }
+    if (b.enabled !== undefined) await setSetting('rate_auto_enabled', b.enabled ? '1' : '0', by);
+    res.json(await rateAutoConfig());
+  }));
+  // Cập nhật ngay (thủ công): luôn áp dụng tỷ giá DCOM + số cộng thêm.
+  r.post('/rate-auto/run', wrap(async (req, res) => {
+    const result = await updateRateFromDcom({ auto: false, by: req.user.id });
+    res.json({ result, config: await rateAutoConfig() });
+  }));
+  return r;
+}

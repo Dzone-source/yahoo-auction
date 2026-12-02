@@ -297,3 +297,9 @@ table.data .actions { display: flex; gap: 4px; justify-content: flex-end; }
 .tg-steps { margin: 0 0 10px; padding-left: 20px; display: grid; gap: 4px; }
 .tg-status { margin-bottom: 8px; }
 .tg-found { margin-top: 8px; }
+
+/* ---- Tỷ giá theo DCOM ---- */
+.rate-auto-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-bottom: 10px; }
+.rate-auto-grid > div { display: grid; gap: 2px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); }
+.rate-auto-grid b { font-size: 18px; font-variant-numeric: tabular-nums; }
+@media (max-width: 640px) { .rate-auto-grid { grid-template-columns: 1fr; } }

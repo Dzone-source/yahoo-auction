@@ -309,7 +309,9 @@ async function renderRate() {
 
   show('rate', 
     h('h1', {}, 'Tỷ giá Yên → VNĐ'),
+    rateAutoPanel(settings),
     h('section', { class: 'panel' },
+      h('h2', {}, 'Nhập tay'),
       h('p', { class: 'muted small' }, `Tỷ giá đang áp dụng: ${fmtNum(settings.jpyToVnd, 4)} ₫ / 1 ¥ · cập nhật ${fmtDate(settings.jpyToVndUpdatedAt)}. Thay đổi có hiệu lực với mọi người dùng trong khoảng 15 giây.`),
       form),
     h('section', { class: 'panel' },
@@ -318,10 +320,72 @@ async function renderRate() {
         ? h('div', { class: 'table-wrap' }, h('table', { class: 'data' },
             h('thead', {}, h('tr', {}, h('th', {}, 'Thời gian'), h('th', {}, 'Tỷ giá'), h('th', {}, 'Người cập nhật'))),
             h('tbody', {}, rateHistory.map((r) => h('tr', {},
-              h('td', {}, fmtDate(r.changedAt)), h('td', {}, `${fmtNum(r.rate, 4)} ₫`), h('td', {}, r.changedBy || '—'))))))
+              h('td', {}, fmtDate(r.changedAt)), h('td', {}, `${fmtNum(r.rate, 4)} ₫`),
+              h('td', {}, r.source === 'dcom-auto' ? '🤖 Tự động (DCOM)' : r.source === 'dcom' ? `🔄 DCOM – ${r.changedBy || 'admin'}` : r.changedBy || '—'))))))
         : h('p', { class: 'muted' }, 'Chưa có thay đổi nào.')),
   );
   input.focus();
+}
+
+// Tự cập nhật tỷ giá từ DCOM Money Express (+ số ₫ cộng thêm).
+function rateAutoPanel(settings) {
+  const body = h('div', {}, h('div', { class: 'skeleton loading-line' }));
+  const panel = h('section', { class: 'panel rate-auto' }, h('h2', {}, '🔄 Tỷ giá theo DCOM Money Express'), body);
+  const run = (fn) => async (e) => {
+    const btn = e?.currentTarget;
+    if (btn) btn.disabled = true;
+    try {
+      await fn();
+    } catch (ex) {
+      toast(ex.message, true);
+    }
+    if (btn) btn.disabled = false;
+  };
+  const load = async () => {
+    const c = await api('/api/admin/rate-auto');
+    const minutesIn = h('input', { class: 'input', type: 'number', min: 5, max: 1440, step: 1, value: c.minutes, style: 'max-width:110px' });
+    const markupIn = h('input', { class: 'input', type: 'number', min: -1000, max: 1000, step: 'any', value: c.markupVnd, style: 'max-width:110px' });
+    const l = c.last;
+    setChildren(body,
+      h('div', { class: 'rate-auto-grid' },
+        h('div', {}, h('span', { class: 'muted small' }, 'Tỷ giá DCOM'), h('b', {}, l?.dcomRate ? `${fmtNum(l.dcomRate, 4)} ₫` : '—'),
+          h('span', { class: 'small muted' }, l?.dcomUpdatedAt ? `DCOM cập nhật ${new Date(l.dcomUpdatedAt).toLocaleString('vi-VN', { timeZone: 'Asia/Tokyo', dateStyle: 'short', timeStyle: 'short' })} (giờ Nhật)` : '')),
+        h('div', {}, h('span', { class: 'muted small' }, 'Cộng thêm'), h('b', {}, `${c.markupVnd >= 0 ? '+' : ''}${fmtNum(c.markupVnd, 4)} ₫`)),
+        h('div', {}, h('span', { class: 'muted small' }, 'Đang áp dụng trên web'), h('b', { class: 'price' }, `${fmtNum(settings.jpyToVnd, 4)} ₫`),
+          h('span', { class: 'small muted' }, `cập nhật ${fmtDate(settings.jpyToVndUpdatedAt)}`))),
+      l ? h('p', { class: `small ${l.ok ? 'muted' : 'warn-text'}` },
+        `Lần kiểm tra gần nhất: ${fmtDate(l.checkedAt)} – `,
+        l.ok ? (l.skipped ? `⚠️ ${l.skipped}` : l.applied ? `đã đổi ${fmtNum(l.previous, 4)} → ${fmtNum(l.rate, 4)} ₫.` : 'tỷ giá không đổi.') : `❌ ${l.error}`)
+        : h('p', { class: 'small muted' }, 'Chưa lấy tỷ giá DCOM lần nào.'),
+      h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap;align-items:flex-end' },
+        h('label', { class: 'field' }, h('span', {}, 'Cộng thêm (₫ / 1 ¥)'), markupIn),
+        h('label', { class: 'field' }, h('span', {}, 'Tự cập nhật mỗi (phút)'), minutesIn),
+        h('button', { class: 'btn btn-sm', type: 'button', onclick: run(async () => {
+          await api('/api/admin/rate-auto', { method: 'PUT', json: { markupVnd: Number(markupIn.value), minutes: Number(minutesIn.value) } });
+          toast('Đã lưu cài đặt.');
+          load();
+        }) }, 'Lưu')),
+      h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap;margin-top:8px' },
+        h('button', { class: 'btn btn-primary', type: 'button', onclick: run(async () => {
+          await api('/api/admin/rate-auto', { method: 'PUT', json: { markupVnd: Number(markupIn.value), minutes: Number(minutesIn.value) } });
+          const r = (await api('/api/admin/rate-auto/run', { method: 'POST', json: {} })).result;
+          toast(r.applied ? `Đã cập nhật: DCOM ${fmtNum(r.dcomRate, 4)} + ${fmtNum(r.markupVnd, 4)} = ${fmtNum(r.rate, 4)} ₫` : `Tỷ giá không đổi (${fmtNum(r.rate, 4)} ₫).`);
+          route();
+        }) }, '🔄 Cập nhật ngay từ DCOM'),
+        c.enabled
+          ? h('button', { class: 'btn', type: 'button', onclick: run(async () => { await api('/api/admin/rate-auto', { method: 'PUT', json: { enabled: false } }); toast('Đã tắt tự cập nhật.'); load(); }) }, '⏸ Tắt tự cập nhật')
+          : h('button', { class: 'btn btn-bid', type: 'button', onclick: run(async () => {
+              await api('/api/admin/rate-auto', { method: 'PUT', json: { enabled: true, markupVnd: Number(markupIn.value), minutes: Number(minutesIn.value) } });
+              toast('Đã bật tự cập nhật.');
+              load();
+            }) }, '▶ Bật tự cập nhật')),
+      h('p', { class: 'small muted', style: 'margin-top:8px' },
+        c.enabled ? h('b', { class: 'ok-text' }, `✅ Đang tự cập nhật mỗi ${c.minutes} phút. `) : h('span', {}, '⏸ Tự cập nhật đang tắt. '),
+        'Tỷ giá web = tỷ giá DCOM + số cộng thêm. Tự động sẽ không áp dụng nếu tỷ giá mới lệch quá 10% (báo admin để kiểm tra); bấm “Cập nhật ngay” thì luôn áp dụng. Nguồn: ',
+        h('a', { href: c.sourceUrl, target: '_blank', rel: 'noopener' }, 'sendmoney.co.jp ↗'), '.'));
+  };
+  load().catch((ex) => setChildren(body, h('div', { class: 'form-error' }, ex.message)));
+  return panel;
 }
 
 // ---- Người dùng -----------------------------------------------------------------------

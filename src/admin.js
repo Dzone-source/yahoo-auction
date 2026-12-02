@@ -184,7 +184,7 @@ export function adminRouter() {
 
   r.get('/settings', wrap(async (_req, res) => {
     const history = await query(`
-      SELECT h.rate, h.changed_at, u.name AS changed_by_name, u.email AS changed_by_email
+      SELECT h.rate, h.changed_at, h.source, u.name AS changed_by_name, u.email AS changed_by_email
       FROM rate_history h LEFT JOIN users u ON u.id = h.changed_by
       ORDER BY h.id DESC LIMIT 20`);
     res.json({
@@ -193,6 +193,7 @@ export function adminRouter() {
         rate: Number(h.rate),
         changedAt: new Date(h.changed_at).toISOString(),
         changedBy: h.changed_by_name ? `${h.changed_by_name} <${h.changed_by_email}>` : null,
+        source: h.source || null,
       })),
     });
   }));

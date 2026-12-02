@@ -26,6 +26,7 @@ import { notificationsRouter, startOutbidMonitor, openOrderCount } from './notif
 import { backupAdminRouter, startBackupScheduler } from './backup.js';
 import { startRetentionScheduler } from './retention.js';
 import { telegramAdminRouter } from './telegram.js';
+import { rateAutoAdminRouter, startRateScheduler } from './fxrate.js';
 import { processRouter, processAdminRouter, processConfig } from './process.js';
 import { pagesRouter, landingHtml, LANDING_SLUGS } from './landing.js';
 import { remoteLoginRouter } from './remote-login.js';
@@ -120,6 +121,7 @@ export function createApp() {
   app.use('/api/admin', adminTopupsRouter());
   app.use('/api/admin', backupAdminRouter());
   app.use('/api/admin', telegramAdminRouter());
+  app.use('/api/admin', rateAutoAdminRouter());
   app.use('/api/process', processRouter());
   app.use('/api/pages', pagesRouter());
   app.use('/api/admin', processAdminRouter());
@@ -402,6 +404,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     if (process.env.BACKUP_SCHEDULER !== '0') startBackupScheduler();
     if (process.env.TRACKING_CHECK !== '0') startTrackingPoller();
     if (process.env.ORDER_RETENTION !== '0') startRetentionScheduler();
+    if (process.env.RATE_AUTO !== '0') startRateScheduler();
   } catch (err) {
     console.error(err.message);
     process.exit(1);

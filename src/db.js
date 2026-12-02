@@ -336,6 +336,10 @@ async function migrate(p) {
   // Phí thanh toán (¥) chốt theo từng đơn lúc đặt; đơn cũ để NULL = không tính.
   // Thuế tiêu dùng Nhật (%) của sản phẩm lúc đặt (hàng shop thường 10%, người bán cá nhân 0): tiền hàng tính theo giá gồm thuế.
   // Lúc đơn được đặt giá trên Yahoo lần đầu: từ đó khách không hủy được nữa (kể cả khi nâng giá, đơn quay về chờ cập nhật).
+  // Nguồn của mỗi lần đổi tỷ giá: NULL = admin nhập tay, 'dcom' = bấm cập nhật từ DCOM, 'dcom-auto' = tự động.
+  if (!(await column('rate_history', 'source'))) {
+    await p.query('ALTER TABLE rate_history ADD COLUMN source VARCHAR(20) NULL');
+  }
   if (!(await column('bid_requests', 'yahoo_placed_at'))) {
     await p.query('ALTER TABLE bid_requests ADD COLUMN yahoo_placed_at DATETIME NULL');
     await p.query("UPDATE bid_requests SET yahoo_placed_at = updated_at WHERE status IN ('placed','won','lost','completed','forfeited')");
