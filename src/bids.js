@@ -541,6 +541,31 @@ export function adminBidsRouter() {
     res.json({ bids: rows.map((b) => publicBid(b, live.get(b.auction_id) ?? null)), total, page, pageSize, counts, toDeliver });
   }));
 
+  // Admin thấy trên Yahoo đơn đã bị người khác trả cao hơn -> báo khách đổi (tăng) giá.
+  r.post('/bids/:id/outbid', wrap(async (req, res) => {
+    const id = Number(req.params.id);
+    const bid = await one('SELECT * FROM bid_requests WHERE id = ?', [id]);
+    if (!bid) throw new HttpError(404, 'Không tìm thấy đơn.');
+    if (bid.status !== 'placed') throw new HttpError(400, 'Chỉ báo bị vượt giá cho đơn đã đặt giá trên Yahoo.');
+    const item = await getItemCached(bid.auction_id, { fresh: true }).catch(() => null);
+    if (item?.status && item.status !== 'open') throw new HttpError(400, 'Phiên trên Yahoo đã kết thúc – hãy cập nhật kết quả thắng/thua.');
+    const price = item?.price ?? Number(bid.max_bid_jpy);
+    await query('UPDATE bid_requests SET outbid_price_jpy = ?, outbid_at = UTC_TIMESTAMP(), updated_at = UTC_TIMESTAMP(), updated_by = ? WHERE id = ?', [price, req.user.id, id]);
+    const tax = Number(item?.taxPercent ?? bid.tax_percent) || 0;
+    const curTaxIn = item ? currentPriceTaxIn(item) : withTax(price, tax);
+    // Đã bị vượt: đối thủ ít nhất bằng giá tối đa của khách -> gợi ý từ giá tối đa hiện tại + 1 bước (và > giá Yahoo).
+    const max = Number(bid.max_bid_jpy);
+    const minNew = withTax(Math.max(item ? minCustomerBid(item) : 0, max + bidIncrement(max)), tax);
+    const note = String(req.body?.note ?? '').trim().slice(0, 300);
+    await createNotification(bid.user_id, {
+      type: 'outbid', bidId: id, link: `/item/${bid.auction_id}`,
+      title: `⚠️ ${orderCode(id)}: đã bị trả giá cao hơn trên Yahoo`,
+      message: `"${String(bid.title_vi || bid.title || '').slice(0, 100)}": giá trên Yahoo hiện là ${fmtJpy(curTaxIn)}${tax ? ' (gồm thuế)' : ''}, giá tối đa của bạn ${fmtJpy(withTax(bid.max_bid_jpy, tax))} không còn dẫn đầu.${minNew ? ` Đổi giá từ ${fmtJpy(minNew)} trở lên nếu muốn tiếp tục đấu.` : ' Đổi giá nếu muốn tiếp tục đấu.'}${note ? `\nGhi chú: ${note}` : ''}`,
+    });
+    const after = await one('SELECT b.*, u.email AS user_email, u.name AS user_name, u.phone AS user_phone FROM bid_requests b JOIN users u ON u.id = b.user_id WHERE b.id = ?', [id]);
+    res.json({ bid: publicBid(after) });
+  }));
+
   // Sửa giá đơn đã thắng (chưa thanh toán): giá thắng ĐÃ GỒM THUẾ, phí ship nội địa, phụ phí – kèm lý do gửi khách.
   r.post('/bids/:id/price', wrap(async (req, res) => {
     const id = Number(req.params.id);

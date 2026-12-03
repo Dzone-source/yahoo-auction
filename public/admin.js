@@ -1230,6 +1230,14 @@ function bidActions(b) {
           field(`Phí ship nội địa tới kho (¥)${b.shipStatus === 'later' ? ' – người bán vừa báo' : ''}`, h('input', { name: 'ship', type: 'number', min: 0, step: 1, value: b.shipFeeJpy ?? '', placeholder: 'Nhập khi người bán báo phí' })),
           field('Phụ phí khác (₫, không bắt buộc)', h('input', { name: 'extra', type: 'number', min: 0, step: 1000, value: 0 }))],
         (f) => ({ finalPriceTaxInJpy: f.final.value === '' ? undefined : Number(f.final.value), shipFeeJpy: f.ship.value === '' ? null : Number(f.ship.value), extraFeeVnd: Number(f.extra.value || 0) })), 'btn-primary'),
+      btn('⚠️ Bị vượt giá', () => openForm(`Báo khách: đơn ${b.code || `#${b.id}`} đã bị trả giá cao hơn trên Yahoo`, [
+        h('p', { class: 'muted small' }, 'Khách nhận thông báo (web, trình duyệt, email) kèm nút “Đổi giá ngay” và giá tối thiểu mới. Đơn hiện “Đang bị vượt giá” cho tới khi khách đổi giá.'),
+        field('Ghi chú cho khách (không bắt buộc)', h('input', { name: 'note', maxlength: 300 })),
+      ], 'Báo khách', async (f) => {
+        await api(`/api/admin/bids/${b.id}/outbid`, { method: 'POST', json: { note: f.note.value } });
+        toast('Đã báo khách đổi giá.');
+        renderBids();
+      }), 'btn-bid'),
       btn('Không thắng (hoàn cọc)', withNote(`Đơn #${b.id} không thắng`, 'lost', 'Xác nhận, hoàn cọc')),
       btn('Từ chối', withNote(`Từ chối đơn #${b.id} (hoàn cọc)`, 'rejected', 'Từ chối đơn'), 'btn-danger'));
   } else if (b.status === 'won') {
@@ -1304,7 +1312,8 @@ async function renderBids(opts = {}) {
       } }) : null),
       h('div', { class: 'order-body' },
         h('div', { class: 'order-top' }, h('span', { class: 'small muted' }, h('b', { class: 'order-code' }, b.code), ` · ${b.auctionId} · tạo ${fmtDate(b.createdAt)}`),
-          h('span', {}, statusBadge(b.status), b.payOverdue ? h('span', { class: 'badge badge-lost' }, ' ⌛ Quá hạn TT') : null, b.status === 'pending' && b.placedOnYahoo ? h('span', { class: 'badge badge-buy', title: 'Đơn đã đặt trên Yahoo, khách vừa đổi giá tối đa: cập nhật giá mới trên Yahoo' }, ' ↕ Khách đổi giá') : null)),
+          h('span', {}, statusBadge(b.status), b.payOverdue ? h('span', { class: 'badge badge-lost' }, ' ⌛ Quá hạn TT') : null,
+            ['pending', 'placed'].includes(b.status) && b.outbidPriceJpy !== null && b.outbidPriceJpy !== undefined ? h('span', { class: 'badge badge-lost' }, ' ⚠️ Bị vượt giá') : null, b.status === 'pending' && b.placedOnYahoo ? h('span', { class: 'badge badge-buy', title: 'Đơn đã đặt trên Yahoo, khách vừa đổi giá tối đa: cập nhật giá mới trên Yahoo' }, ' ↕ Khách đổi giá') : null)),
         h('a', { class: 'order-title', href: `/item/${b.auctionId}`, target: '_blank', title: b.title }, b.titleVi || b.title),
         h('div', { class: 'order-facts' },
           h('div', {}, h('span', {}, 'Khách'), h('b', {}, b.user?.name || ''), h('div', { class: 'small muted' }, b.user?.email || '')),
@@ -1389,8 +1398,7 @@ async function renderBids(opts = {}) {
             btn.disabled = false;
             btn.textContent = '🔄 Cập nhật giá';
           }
-        } }, '🔄 Cập nhật giá'),
-        h('button', { class: 'btn btn-sm', type: 'button', onclick: renderBids }, '↻ Làm mới'))),
+        } }, '🔄 Cập nhật giá'))),
     dailyLine,
     seg,
     autoInfo.autoBidEnabled
