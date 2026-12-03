@@ -30,6 +30,9 @@ services:
     image: yahoo-auction-vi:latest
     container_name: yahoo-auction-vi
     restart: unless-stopped
+    # Tiến trình init nhỏ: chuyển tín hiệu dừng cho Node (đóng gọn database) và dọn tiến trình Chromium con.
+    init: true
+    stop_grace_period: 15s
     env_file: .env
     environment:
       HOST: 0.0.0.0

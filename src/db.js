@@ -59,6 +59,12 @@ function poolConfig(url = process.env.DATABASE_URL) {
     charset: 'utf8mb4',
     timezone: 'Z', // lưu và đọc thời gian theo UTC
     supportBigNumbers: true,
+    // Kết nối rảnh quá 5 phút thì tự đóng (trước khi MariaDB tự ngắt kết nối nhàn rỗi), giữ tối đa 3 kết nối rảnh;
+    // keep-alive TCP phát hiện kết nối đã chết -> tránh lỗi "connection lost" sau thời gian dài không dùng.
+    maxIdle: 3,
+    idleTimeout: 5 * 60 * 1000,
+    enableKeepAlive: true,
+    keepAliveInitialDelay: 30 * 1000,
   };
   if (url) return { uri: url, ...common };
   return {

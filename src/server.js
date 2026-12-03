@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { TTLCache } from './cache.js';
 import * as yahoo from './yahoo.js';
 import { translateMany, providerOrder } from './translate.js';
-import { initDb, getSettings, query } from './db.js';
+import { initDb, getSettings, query, closeDb } from './db.js';
 import { authRouter, loadUser, csrfGuard, rateLimit, ensureAdminFromEnv, publicUser, HttpError, verifyEmailHandler } from './auth.js';
 import { emailAdminRouter } from './mailer.js';
 import { adminRouter } from './admin.js';
@@ -411,7 +411,21 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     console.error(err.message);
     process.exit(1);
   }
-  createApp().listen(port, host, () => {
+  const httpServer = createApp().listen(port, host, () => {
     console.log(`Yahoo Auction VN đang chạy tại http://${host}:${port}`);
   });
+  // Docker dừng/khởi động lại container (cập nhật): đóng gọn kết nối HTTP và database,
+  // tránh cảnh báo "Aborted connection" trong log MariaDB.
+  let stopping = false;
+  const shutdown = (sig) => {
+    if (stopping) return;
+    stopping = true;
+    console.log(`Nhận ${sig}, đang dừng...`);
+    const force = setTimeout(() => process.exit(0), 8000);
+    force.unref();
+    httpServer.close(() => closeDb().catch(() => {}).finally(() => process.exit(0)));
+    httpServer.closeIdleConnections?.();
+  };
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+  process.on('SIGINT', () => shutdown('SIGINT'));
 }
