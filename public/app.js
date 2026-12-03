@@ -1033,7 +1033,7 @@ function startLiveSync(item, bidBox) {
     // Cập nhật khung đặt giá (giá tối thiểu mới) nếu khách không đang nhập giá.
     const typing = bidBox.contains(document.activeElement) || [...bidBox.querySelectorAll('input')].some((i) => i.value);
     if (!typing) renderBidBox(bidBox, item);
-    else toast(`Giá trên Yahoo vừa đổi: ${yen(tp)}${itemTax(item) ? ' (gồm thuế)' : ''} (${live.bids} lượt). Giá tối thiểu mới: ${yen(taxedPrice(item, minNextBid(item)))}.`);
+    else toast(`Giá trên Yahoo vừa đổi: ${yen(tp)}${itemTax(item) ? ' (gồm thuế)' : ''} (${live.bids} lượt). Giá tối thiểu mới: ${yen(taxedPrice(item, minCustomerBid(item)))}.`);
   };
   // Đồng bộ giá: 60 giây; phiên còn <= 1 giờ thì 30 giây một lần (máy chủ cũng lấy giá mới từ Yahoo theo nhịp này).
   const nextDelay = () => (nearEnd(item.endTime) ? NEAR_END_SYNC_MS : 60 * 1000);
@@ -1437,6 +1437,14 @@ function bidIncrement(price) {
   return p < 1000 ? 10 : p < 5000 ? 100 : p < 10000 ? 250 : p < 50000 ? 500 : 1000;
 }
 const minNextBid = (item) => (item.bids > 0 ? item.price + bidIncrement(item.price) : item.price);
+// Giá tối đa thấp nhất khách được đặt (giá đặt Yahoo): hợp lệ theo bước giá Yahoo VÀ giá đã gồm thuế
+// phải LỚN HƠN giá hiện tại đã gồm thuế (giống kiểm tra trên máy chủ).
+function minCustomerBid(item) {
+  const cur = Number(item.priceTaxIn) > item.price ? Number(item.priceTaxIn) : taxedPrice(item);
+  let p = minNextBid(item);
+  while (withTax(p, itemTax(item)) <= cur) p++;
+  return p;
+}
 
 // Ô nhập giá có nút −/+ theo bước giá, nút nhanh +1/+2/+5 bước và dòng gợi ý bước giá.
 // Ô nhập giá tối đa. Khách luôn nhập và thấy giá ĐÃ GỒM THUẾ (tax %); value() trả về giá đặt trên Yahoo
@@ -1563,7 +1571,7 @@ async function renderBidBox(box, item, opts = {}) {
   }
   const st = data.settings;
   setBalance(data.balanceVnd);
-  const minBid = minNextBid(item);
+  const minBid = minCustomerBid(item);
   // opts.bidId: mở đúng đơn được chọn (vd: nút "Đổi giá" ở trang Đơn).
   const open = (opts.bidId && data.bids.find((b) => b.id === opts.bidId && OPEN_BID.includes(b.status))) || data.bids.find((b) => OPEN_BID.includes(b.status));
   const won = data.bids.find((b) => ['won', 'completed'].includes(b.status));

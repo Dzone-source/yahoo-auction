@@ -379,7 +379,7 @@ test('đơn đã đặt trên Yahoo: không hủy được (kể cả sau khi n�
   assert.equal((await cust.post(`/api/bids/${id}/cancel`)).status, 400);
   r = await cust.patch(`/api/bids/${id}`, { maxBidJpy: 15000 });
   assert.equal(r.status, 400, 'dưới giá hiện tại trên Yahoo');
-  assert.match(r.data.error, /Giá tối đa phải từ/);
+  assert.match(r.data.error, /Giá tối đa phải lớn hơn giá hiện tại trên Yahoo/);
   r = await cust.patch(`/api/bids/${id}`, { maxBidJpy: 17000 });
   assert.equal(r.status, 200, 'hạ giá được nếu vẫn >= giá Yahoo + bước giá');
   await admin.post(`/api/admin/bids/${id}/status`, { status: 'placed' });

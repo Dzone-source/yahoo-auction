@@ -15,6 +15,26 @@ export function minNextBid(item) {
   return item.bids > 0 ? price + bidIncrement(price) : price;
 }
 
+const withTax = (jpy, pct) => (Number(pct) > 0 ? Math.floor((Number(jpy) * (100 + Number(pct))) / 100) : Number(jpy));
+
+/** Giá hiện tại trên Yahoo đã gồm thuế (người bán cá nhân: bằng giá hiện tại). */
+export function currentPriceTaxIn(item) {
+  const price = Number(item.price) || 0;
+  return Number(item.priceTaxIn) > price ? Number(item.priceTaxIn) : withTax(price, item.taxPercent);
+}
+
+/**
+ * Giá tối đa thấp nhất khách được đặt (tính theo giá đặt trên Yahoo, chưa thuế):
+ * hợp lệ trên Yahoo (>= minNextBid) VÀ khi cộng thuế phải LỚN HƠN giá hiện tại đã gồm thuế.
+ */
+export function minCustomerBid(item) {
+  const tax = Number(item.taxPercent) || 0;
+  const cur = currentPriceTaxIn(item);
+  let p = minNextBid(item);
+  while (withTax(p, tax) <= cur) p++;
+  return p;
+}
+
 /** Giá tối đa mới khi nâng giá phải cao hơn giá cũ ít nhất 1 bước. */
 export function minRaise(oldMax) {
   return Number(oldMax) + bidIncrement(oldMax);

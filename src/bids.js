@@ -12,7 +12,7 @@ import QRCode from 'qrcode';
 import { journeyOf, addEvent } from './tracking.js';
 import { deliveryOf } from './delivery.js';
 import { requireTermsAccepted } from './terms.js';
-import { bidIncrement, minNextBid } from './increment.js';
+import { bidIncrement, minCustomerBid, currentPriceTaxIn } from './increment.js';
 import { userTier } from './tiers.js';
 import express from 'express';
 import { query, one, withTransaction, getSettings, cachedSettings } from './db.js';
@@ -295,10 +295,11 @@ async function checkAuction(auctionId, maxBid) {
   if (!Number.isFinite(endMs) || endMs - Date.now() < MIN_MINUTES_BEFORE_END * 60 * 1000) {
     throw new HttpError(400, `Phiên đấu giá còn dưới ${MIN_MINUTES_BEFORE_END} phút, không kịp đặt giá hộ.`);
   }
-  const minBid = minNextBid(item);
+  // Giá khách đặt (đã gồm thuế) phải LỚN HƠN giá hiện tại đã gồm thuế trên Yahoo, và hợp lệ theo bước giá Yahoo.
+  const minBid = minCustomerBid(item);
   if (maxBid < minBid) {
     const tx = Number(item.taxPercent) || 0;
-    throw new HttpError(400, `Giá tối đa phải từ ${withTax(minBid, tx).toLocaleString('ja-JP')} ¥ trở lên${tx ? ' (đã gồm thuế)' : ''}.`);
+    throw new HttpError(400, `Giá tối đa phải lớn hơn giá hiện tại trên Yahoo (${currentPriceTaxIn(item).toLocaleString('ja-JP')} ¥${tx ? ' đã gồm thuế' : ''}): tối thiểu ${withTax(minBid, tx).toLocaleString('ja-JP')} ¥.`);
   }
   return item;
 }
