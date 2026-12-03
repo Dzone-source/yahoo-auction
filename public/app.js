@@ -563,9 +563,28 @@ function route(opts = {}) {
   return done;
 }
 
+// Trang Đơn / Giỏ hàng có phiên còn <= 1 giờ: tự làm mới giá mỗi 30 giây (giữ vị trí cuộn, không làm phiền khi đang thao tác).
+let nearEndTimer = null;
+function scheduleNearEndRefresh(endTimes) {
+  clearTimeout(nearEndTimer);
+  if (!endTimes.some((t) => nearEnd(t))) return;
+  const at = location.pathname + location.search;
+  const run = () => {
+    if (location.pathname + location.search !== at) return;
+    if (document.hidden || !canSoftRefresh()) {
+      nearEndTimer = setTimeout(run, 5000);
+      return;
+    }
+    pageCache.dropUser();
+    route({ soft: true });
+  };
+  nearEndTimer = setTimeout(run, NEAR_END_SYNC_MS);
+}
+
 function renderRoute(opts) {
   clearInterval(ticker);
   clearInterval(liveTimer);
+  clearTimeout(nearEndTimer);
   closeLightbox();
   document.body.classList.remove('has-mobile-bar');
   const { pathname, search } = location;
@@ -1016,8 +1035,19 @@ function startLiveSync(item, bidBox) {
     if (!typing) renderBidBox(bidBox, item);
     else toast(`Giá trên Yahoo vừa đổi: ${yen(tp)}${itemTax(item) ? ' (gồm thuế)' : ''} (${live.bids} lượt). Giá tối thiểu mới: ${yen(taxedPrice(item, minNextBid(item)))}.`);
   };
-  liveTimer = setInterval(tick, 60 * 1000);
+  // Đồng bộ giá: 60 giây; phiên còn <= 1 giờ thì 30 giây một lần (máy chủ cũng lấy giá mới từ Yahoo theo nhịp này).
+  const nextDelay = () => (nearEnd(item.endTime) ? NEAR_END_SYNC_MS : 60 * 1000);
+  const loop = async () => {
+    await tick();
+    if (document.body.contains(bidBox)) liveTimer = setTimeout(loop, nextDelay());
+  };
+  liveTimer = setTimeout(loop, nextDelay());
 }
+const NEAR_END_SYNC_MS = 30 * 1000;
+const nearEnd = (endTime) => {
+  const ms = new Date(endTime).getTime() - Date.now();
+  return Number.isFinite(ms) && ms <= 60 * 60 * 1000 && ms > -5 * 60 * 1000;
+};
 
 // ---- Chi tiết sản phẩm -------------------------------------------------------
 let itemSeq = 0;
@@ -2145,6 +2175,7 @@ async function renderOrders() {
     serverConfig.orderRetentionDays > 0
       ? h('p', { class: 'muted small retention-note' }, `🗑️ Đơn đã kết thúc (không thắng, đã hủy, hoặc đã nhận hàng) được lưu ${serverConfig.orderRetentionDays} ngày, sau đó tự xóa. Lịch sử ví vẫn được giữ.`)
       : null));
+  scheduleNearEndRefresh(data.bids.filter((b) => OPEN_BID.includes(b.status)).map((b) => b.endTime));
 }
 
 // ---- Nạp tiền bằng VietQR ---------------------------------------------------------------
@@ -2608,11 +2639,12 @@ async function renderCart() {
         for (const it of items.filter((x) => x.ended)) await toggleCart({ id: it.auctionId });
         renderCart();
       } }, `Xóa ${endedCount} sản phẩm đã kết thúc`) : null),
-    currentUser ? h('p', { class: 'muted small' }, 'Giá được cập nhật từ Yahoo mỗi phút. Sắp kết thúc xếp trước.')
+    currentUser ? h('p', { class: 'muted small' }, 'Giá được cập nhật từ Yahoo mỗi phút (phiên còn dưới 1 giờ: mỗi 30 giây). Sắp kết thúc xếp trước.')
       : h('p', { class: 'notice small' }, 'Giỏ hàng đang lưu trên trình duyệt này. ', h('a', { href: '/login?next=%2Fcart', 'data-link': true }, 'Đăng nhập'), ' để lưu vào tài khoản và đặt giá.'),
     cards.length ? h('div', { class: 'order-list' }, cards)
       : h('div', { class: 'error-box' }, h('h2', {}, 'Giỏ hàng trống'), h('p', { class: 'muted' }, 'Bấm "🛒 Thêm vào giỏ hàng" ở trang sản phẩm để lưu lại xem sau.'),
           h('a', { class: 'btn btn-primary', href: '/', 'data-link': true }, 'Xem sản phẩm'))));
+  if (currentUser) scheduleNearEndRefresh(items.filter((x) => !x.ended).map((x) => x.endTime));
 }
 
 // ---- Nút liên hệ Zalo (nổi, mọi trang) ---------------------------------------------------------

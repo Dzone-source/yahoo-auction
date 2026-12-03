@@ -18,7 +18,7 @@ import { initDb, getSettings, query } from './db.js';
 import { authRouter, loadUser, csrfGuard, rateLimit, ensureAdminFromEnv, publicUser, HttpError, verifyEmailHandler } from './auth.js';
 import { emailAdminRouter } from './mailer.js';
 import { adminRouter } from './admin.js';
-import { getItemCached, getShippingCached, liveInfo, PRICE_SYNC_MS } from './items.js';
+import { getItemCached, getShippingCached, liveInfo, PRICE_SYNC_MS, syncMsFor } from './items.js';
 import { bidsRouter, adminBidsRouter, changeBalance } from './bids.js';
 import { autoBidAdminRouter, startAutoBidWorker } from './autobid.js';
 import { topupsRouter, adminTopupsRouter } from './topups.js';
@@ -244,7 +244,7 @@ export function createApp() {
       const live = (await liveInfo([id])).get(id);
       if (!live) return res.status(404).json({ error: 'Không đọc được giá hiện tại.' });
       res.set('Cache-Control', 'no-store');
-      res.json({ ...live, syncMs: PRICE_SYNC_MS });
+      res.json({ ...live, syncMs: syncMsFor(live.endTime) });
     } catch (err) {
       next(err);
     }

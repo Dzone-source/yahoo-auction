@@ -21,10 +21,11 @@ const itemHtml = () => {
 };
 
 const realFetch = globalThis.fetch;
+let yahooItemFetches = 0;
 globalThis.fetch = async (input, init = {}) => {
   const url = String(input);
   if (url.startsWith('http://127.0.0.1')) return realFetch(input, init);
-  if (url.startsWith('https://auctions.yahoo.co.jp/jp/auction/u1253589055')) return new Response(itemHtml(), { status: 200 });
+  if (url.startsWith('https://auctions.yahoo.co.jp/jp/auction/u1253589055')) { yahooItemFetches++; return new Response(itemHtml(), { status: 200 }); }
   if (url.startsWith('https://translate.googleapis.com/')) return Response.json([[['VI', 'x']]]);
   throw new Error(`unexpected fetch ${url}`);
 };
@@ -505,6 +506,40 @@ test('hạn thanh toán 3 ngày: hiện hạn cho khách, nhắc trước 24 gi�
   assert.match((await client().get('/api/process')).data.html, /trong 5 ngày/);
   await admin.put('/api/admin/settings', { paymentDeadlineDays: 3 });
   await dbQuery("UPDATE bid_requests SET status = 'cancelled', deposit_status = 'refunded' WHERE id IN (?, ?)", [fresh, soon]);
+});
+
+test('giá trực tiếp: phiên còn <= 1 giờ đồng bộ 30 giây; nút "Cập nhật giá" của admin đọc lại Yahoo ngay', async () => {
+  const { clearItemCache, isNearEnd, syncMsFor } = await import('../src/items.js');
+  assert.equal(isNearEnd(new Date(Date.now() + 30 * 60e3)), true);
+  assert.equal(isNearEnd(new Date(Date.now() + 3 * 3600e3)), false);
+  assert.equal(syncMsFor(new Date(Date.now() + 30 * 60e3)), 30000);
+  const saved = endIso;
+  try {
+    clearItemCache();
+    let live = (await cust.get('/api/item/u1253589055/live')).data;
+    assert.equal(live.syncMs, 60000, 'còn 3 ngày: 1 phút');
+    endIso = new Date(Date.now() + 40 * 60e3).toISOString();
+    clearItemCache();
+    live = (await cust.get('/api/item/u1253589055/live')).data;
+    assert.equal(live.syncMs, 30000, 'còn 40 phút: 30 giây');
+    // Admin bấm "Cập nhật giá" -> đọc lại Yahoo dù đang có bản lưu đệm
+    await dbQuery("UPDATE bid_requests SET status = 'cancelled', deposit_status = 'refunded' WHERE user_id = ? AND status IN ('pending','placed')", [custId]);
+    await admin.post(`/api/admin/users/${custId}/wallet`, { amountVnd: 300000, note: 'test giá' });
+    const r = await cust.post('/api/bids', { auctionId: 'u1253589055', maxBidJpy: 20000 });
+    assert.equal(r.status, 201, JSON.stringify(r.data));
+    await admin.get('/api/admin/bids?status=open');
+    const n0 = yahooItemFetches;
+    await admin.get('/api/admin/bids?status=open');
+    assert.equal(yahooItemFetches, n0, 'làm mới thường: dùng bản lưu đệm');
+    const fr = await admin.get('/api/admin/bids?status=open&fresh=1');
+    assert.equal(fr.status, 200);
+    assert.ok(yahooItemFetches > n0, 'cập nhật giá: đọc lại Yahoo');
+    assert.ok(fr.data.bids.find((b) => b.id === r.data.bid.id).live, 'có giá hiện tại');
+    await cust.post(`/api/bids/${r.data.bid.id}/cancel`);
+  } finally {
+    endIso = saved;
+    clearItemCache();
+  }
 });
 
 test('phí thanh toán 330 ¥/đơn: chốt theo đơn lúc đặt, cộng vào ước tính và hóa đơn', async () => {

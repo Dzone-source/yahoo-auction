@@ -18,7 +18,7 @@ import express from 'express';
 import { query, one, withTransaction, getSettings, cachedSettings } from './db.js';
 import { HttpError, requireUser, requireAdmin, publicUser } from './auth.js';
 import { addItem as addCartItem, cartCount } from './cart.js';
-import { createNotification, notifyAdmins } from './notify.js';
+import { createNotification, notifyAdmins, checkOutbids } from './notify.js';
 
 const fmtJpy = (n) => `${Number(n || 0).toLocaleString('ja-JP')} ¥`;
 const fmtVnd = (n) => `${Number(n || 0).toLocaleString('vi-VN')} ₫`;
@@ -529,7 +529,10 @@ export function adminBidsRouter() {
        LIMIT ${pageSize} OFFSET ${(page - 1) * pageSize}`,
       params,
     );
-    const live = await liveInfo(rows.filter((b) => OPEN_STATUSES.includes(b.status)).map((b) => b.auction_id));
+    // fresh=1 (nút "Cập nhật giá" của admin): đọc lại giá trên Yahoo ngay, đồng bộ thuế và báo khách bị vượt giá.
+    const fresh = req.query.fresh === '1';
+    const live = await liveInfo(rows.filter((b) => OPEN_STATUSES.includes(b.status)).map((b) => b.auction_id), { fresh });
+    if (fresh) await checkOutbids().catch(() => 0);
     const countRows = await query('SELECT status, COUNT(*) AS n FROM bid_requests GROUP BY status');
     const counts = Object.fromEntries(STATUSES.map((st) => [st, 0]));
     for (const c of countRows) counts[c.status] = Number(c.n);

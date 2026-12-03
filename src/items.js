@@ -6,22 +6,48 @@ import * as yahoo from './yahoo.js';
 export const PRICE_SYNC_MS = Math.max(15000, Number(process.env.PRICE_SYNC_MS) || 60 * 1000);
 const itemCache = new TTLCache({ ttlMs: PRICE_SYNC_MS, max: 1000 });
 const shipCache = new TTLCache({ ttlMs: 30 * 60 * 1000, max: 2000 });
+const fetchedAt = new Map(); // lúc tải sản phẩm từ Yahoo gần nhất
+const freshPending = new Map();
 /** Xóa bộ nhớ đệm sản phẩm (dùng trong kiểm thử). */
-export const clearItemCache = () => { itemCache.map.clear(); shipCache.map.clear(); };
+export const clearItemCache = () => { itemCache.map.clear(); shipCache.map.clear(); fetchedAt.clear(); };
+
+// Phiên sắp kết thúc (còn <= 1 giờ): giá được đồng bộ 30 giây một lần (bộ nhớ đệm tối đa 25 giây).
+export const NEAR_END_MS = 60 * 60 * 1000;
+export const NEAR_END_SYNC_MS = 30 * 1000;
+export function isNearEnd(endTime, now = Date.now()) {
+  const t = new Date(endTime).getTime();
+  return Number.isFinite(t) && t - now <= NEAR_END_MS && t > now - 5 * 60 * 1000;
+}
+/** Chu kỳ đồng bộ giá phù hợp cho một sản phẩm (30 giây khi sắp kết thúc, còn lại PRICE_SYNC_MS). */
+export const syncMsFor = (endTime) => (isNearEnd(endTime) ? NEAR_END_SYNC_MS : PRICE_SYNC_MS);
 
 /** Phí ship từ người bán tới tỉnh nhận (mặc định Osaka), lưu đệm 30 phút. */
 export function getShippingCached(item, prefCode = '27') {
   return shipCache.wrap(`${item.id}|${prefCode}`, () => yahoo.getShipping(item, prefCode));
 }
 
-/** Lấy sản phẩm (có bộ nhớ đệm 5 phút). fresh = true: luôn tải lại từ Yahoo. */
-export async function getItemCached(id, { fresh = false } = {}) {
+/**
+ * Lấy sản phẩm (bộ nhớ đệm PRICE_SYNC_MS). fresh = true: luôn tải lại từ Yahoo.
+ * maxAgeMs: tải lại nếu bản lưu đệm cũ hơn số mili giây này.
+ */
+export async function getItemCached(id, { fresh = false, maxAgeMs = null } = {}) {
+  if (!fresh && maxAgeMs !== null && Date.now() - (fetchedAt.get(id) || 0) > maxAgeMs) fresh = true;
   if (fresh) {
-    const item = await yahoo.getItem(id);
-    itemCache.set(id, item);
-    return item;
+    // Nhiều người cùng xem một phiên sắp kết thúc: chỉ gửi một yêu cầu tới Yahoo tại một thời điểm.
+    if (freshPending.has(id)) return freshPending.get(id);
+    const p = yahoo.getItem(id).then((item) => {
+      itemCache.set(id, item);
+      fetchedAt.set(id, Date.now());
+      return item;
+    }).finally(() => freshPending.delete(id));
+    freshPending.set(id, p);
+    return p;
   }
-  return itemCache.wrap(id, () => yahoo.getItem(id));
+  return itemCache.wrap(id, async () => {
+    const item = await yahoo.getItem(id);
+    fetchedAt.set(id, Date.now());
+    return item;
+  });
 }
 
 /** Tóm tắt trạng thái hiện tại của nhiều sản phẩm (bỏ qua sản phẩm lỗi), tối đa 4 yêu cầu song song. */
@@ -33,7 +59,10 @@ export async function liveInfo(ids, { fresh = false } = {}) {
     while (next < unique.length) {
       const id = unique[next++];
       try {
-        const it = await getItemCached(id, { fresh });
+        // Sắp kết thúc: dùng bản lưu đệm tối đa 25 giây để giá cập nhật mỗi 30 giây.
+        const cached = itemCache.get(id);
+        const maxAgeMs = cached && isNearEnd(cached.endTime) ? NEAR_END_SYNC_MS - 5000 : null;
+        const it = await getItemCached(id, { fresh, maxAgeMs });
         out.set(id, {
           price: it.price,
           // Giá gồm thuế và mức thuế lấy đúng theo Yahoo (hàng shop 10% / 8%; người bán cá nhân 0).

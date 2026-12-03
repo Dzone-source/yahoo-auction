@@ -1259,7 +1259,8 @@ function bidActions(b) {
 }
 
 let bidsRefreshTimer = null;
-async function renderBids() {
+async function renderBids(opts = {}) {
+  if (opts instanceof Event) opts = {};
   try {
     autoInfo = await api('/api/admin/yahoo-accounts');
   } catch {
@@ -1267,6 +1268,7 @@ async function renderBids() {
   }
   const params = new URLSearchParams({ page: bidFilter.page, status: bidFilter.status });
   if (bidFilter.q) params.set('q', bidFilter.q);
+  if (opts.fresh) params.set('fresh', '1');
   const data = await api(`/api/admin/bids?${params}`);
   const c = data.counts;
   const total = Object.values(c).reduce((a, b) => a + b, 0);
@@ -1374,7 +1376,21 @@ async function renderBids() {
   show('bids',
     h('div', { class: 'row', style: 'justify-content:space-between;margin-bottom:12px' },
       h('h1', { style: 'margin:0' }, 'Đơn đặt giá'),
-      h('button', { class: 'btn btn-sm', type: 'button', onclick: renderBids }, '↻ Làm mới')),
+      h('div', { class: 'row', style: 'gap:6px' },
+        h('button', { class: 'btn btn-sm btn-primary', type: 'button', title: 'Đọc lại giá hiện tại trên Yahoo cho các đơn đang xử lý (không dùng bản lưu đệm)', onclick: async (e) => {
+          const btn = e.currentTarget;
+          btn.disabled = true;
+          btn.textContent = '⏳ Đang cập nhật…';
+          try {
+            await renderBids({ fresh: true });
+            toast('Đã cập nhật giá mới nhất từ Yahoo.');
+          } catch (ex) {
+            toast(ex.message, true);
+            btn.disabled = false;
+            btn.textContent = '🔄 Cập nhật giá';
+          }
+        } }, '🔄 Cập nhật giá'),
+        h('button', { class: 'btn btn-sm', type: 'button', onclick: renderBids }, '↻ Làm mới'))),
     dailyLine,
     seg,
     autoInfo.autoBidEnabled
