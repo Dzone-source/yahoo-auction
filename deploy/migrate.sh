@@ -39,9 +39,10 @@ volume_export() {
   fi
 }
 volume_import() {
-  local vol="$1" file="$2"
+  local vol="$1" file="$2" proj="$3" short="$4"
   [ -s "$file" ] || return 0
-  docker volume create "$vol" >/dev/null
+  # Gắn nhãn như Docker Compose tự tạo, để Compose nhận đúng volume (không cảnh báo "not created by Docker Compose").
+  docker volume create --label "com.docker.compose.project=$proj" --label "com.docker.compose.volume=$short" "$vol" >/dev/null
   docker run --rm -i -v "$vol:/v" "$TAR_IMAGE" sh -c 'cd /v && tar xzf -' < "$file"
 }
 
@@ -153,8 +154,8 @@ do_import() {
   fi
 
   say "Khôi phục ảnh chụp và chứng chỉ HTTPS"
-  volume_import "${proj}_app_data" "$work/app_data.tar.gz"
-  volume_import "${proj}_caddy_data" "$work/caddy_data.tar.gz"
+  volume_import "${proj}_app_data" "$work/app_data.tar.gz" "$proj" app_data
+  volume_import "${proj}_caddy_data" "$work/caddy_data.tar.gz" "$proj" caddy_data
 
   say "Khởi động database mới và nhập dữ liệu"
   docker compose up -d db
