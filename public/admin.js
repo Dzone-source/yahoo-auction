@@ -635,14 +635,9 @@ async function termsSettingsPanel() {
 }
 
 // ---- Hành trình: mã vận đơn Nhật, tới kho Nhật, về kho Việt Nam ---------------------------
-const JP_CARRIERS = [['japanpost', 'Japan Post (日本郵便)'], ['yamato', 'Yamato (ヤマト運輸)'], ['sagawa', 'Sagawa (佐川急便)'], ['other', 'Khác']];
 const JOURNEY_LABEL = { won: 'Chờ khách thanh toán', paid: 'Chờ người bán gửi', to_jp: 'Đang tới kho Nhật', to_vn: 'Đang về Việt Nam', at_vn: 'Đã về kho VN', shipping_vn: 'Đang giao cho khách', ready: 'Sẵn sàng lấy tại kho', done: 'Đã hoàn thành' };
 function adminJourneyBox(b) {
   const j = b.journey || {};
-  const carrier = h('select', { class: 'input' }, JP_CARRIERS.map(([v, l]) => h('option', { value: v, selected: (j.carrier?.code || 'yamato') === v }, l)));
-  const no = h('input', { class: 'input', placeholder: 'Mã vận đơn người bán gửi', value: j.tracking || '', maxlength: 60, style: 'min-width:180px' });
-  const url = h('input', { class: 'input', placeholder: 'Link tra cứu (hãng khác)', value: '', maxlength: 500, hidden: carrier.value !== 'other' });
-  carrier.addEventListener('change', () => (url.hidden = carrier.value !== 'other'));
   const act = (label, path, opts = {}) => h('button', { class: `btn btn-sm${opts.primary ? ' btn-primary' : ''}`, type: 'button', disabled: !!opts.disabled, onclick: async () => {
     if (opts.confirm && !confirm(opts.confirm)) return;
     try {
@@ -654,13 +649,7 @@ function adminJourneyBox(b) {
     }
   } }, label);
   return h('div', { class: 'order-note journey-admin' },
-    h('div', {}, h('b', {}, '🧭 Hành trình: '), JOURNEY_LABEL[j.stage] || '—',
-      j.lastStatus ? h('span', { class: 'small' }, ` · 📍 ${j.lastStatus}`) : null,
-      j.checkedAt ? h('span', { class: 'small muted' }, ` (kiểm tra ${fmtDate(j.checkedAt)})`) : null,
-      j.trackingUrl ? [' ', h('a', { class: 'small', href: j.trackingUrl, target: '_blank' }, 'Tra cứu ↗')] : null),
-    h('div', { class: 'row', style: 'gap:6px;margin-top:6px;flex-wrap:wrap' }, carrier, no, url,
-      act(j.tracking ? 'Lưu mã' : 'Nhập mã vận đơn', 'tracking', { method: 'PUT', primary: !j.tracking, body: () => ({ carrier: carrier.value, tracking: no.value, url: url.value }), done: 'Đã lưu mã vận đơn và tra cứu.' }),
-      j.tracking && !j.jpArrivedAt ? act('↻ Kiểm tra ngay', 'tracking/check', { done: 'Đã tra cứu lại.' }) : null),
+    h('div', {}, h('b', {}, '🧭 Hành trình: '), JOURNEY_LABEL[j.stage] || '—'),
     h('div', { class: 'row', style: 'gap:6px;margin-top:6px;flex-wrap:wrap' },
       j.jpArrivedAt
         ? h('span', { class: 'small' }, `✓ Tới kho Nhật ${fmtDate(j.jpArrivedAt)}`)
@@ -1379,29 +1368,6 @@ async function renderBids(opts = {}) {
   if (anyBusy) bidsRefreshTimer = setTimeout(() => { if (currentTab() === 'bids') renderBids().catch(() => {}); }, 4000);
   const totalPages = Math.max(1, Math.ceil(data.total / data.pageSize));
 
-  let daily = null;
-  try {
-    daily = await api('/api/admin/tracking/daily');
-  } catch {
-    /* bỏ qua */
-  }
-  const dailyLine = daily
-    ? h('div', { class: 'order-note small', style: 'margin-bottom:10px;display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center' },
-        h('span', {}, `🧭 Tự kiểm tra vận đơn Nhật mỗi ngày lúc ${daily.at} (giờ VN); hãng báo đã giao → tự đánh dấu "Đã tới kho Nhật".`),
-        h('span', { class: 'muted' }, `Đang theo dõi ${daily.pending} mã`,
-          daily.last ? ` · lần gần nhất ${fmtDate(daily.last.at)}: kiểm tra ${daily.last.checked}, ${daily.last.arrived} đơn tới kho Nhật` : ' · chưa chạy lần nào'),
-        h('button', { class: 'btn btn-sm', type: 'button', onclick: async (e) => {
-          e.currentTarget.disabled = true;
-          toast('Đang kiểm tra các vận đơn… (khoảng 2 giây mỗi mã)');
-          try {
-            const r = await api('/api/admin/tracking/daily/run', { method: 'POST', json: {} });
-            toast(`Đã kiểm tra ${r.checked} vận đơn, ${r.arrived} đơn đã tới kho Nhật.`);
-            renderBids();
-          } catch (ex) {
-            toast(ex.message, true);
-          }
-        } }, '↻ Kiểm tra tất cả ngay'))
-    : null;
   show('bids',
     h('div', { class: 'row', style: 'justify-content:space-between;margin-bottom:12px' },
       h('h1', { style: 'margin:0' }, 'Đơn đặt giá'),
@@ -1419,7 +1385,6 @@ async function renderBids(opts = {}) {
             btn.textContent = '🔄 Cập nhật giá';
           }
         } }, '🔄 Cập nhật giá'))),
-    dailyLine,
     seg,
     autoInfo.autoBidEnabled
       ? h('div', { class: `auto-banner${autoInfo.autoBidDryRun ? ' dry' : ''}` },

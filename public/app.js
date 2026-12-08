@@ -1832,7 +1832,6 @@ function codeStrip(b) {
   const j = b.journey || {};
   return h('div', { class: 'code-strip' },
     b.code ? codeItem('Mã đơn hàng', b.code) : codeItem('Mã đơn hàng', '🔒 Hiện sau khi thanh toán phí vận chuyển Nhật–Việt', { mono: false, muted: true }),
-    j.tracking ? codeItem(`Mã vận đơn${j.carrier ? ` · ${j.carrier.name.replace(/\s*\(.*\)/, '')}` : ''}`, j.tracking) : codeItem('Mã vận đơn', 'Chưa có – chờ người bán gửi', { mono: false, muted: true }),
     b.delivery?.tracking ? codeItem('Mã giao hàng tại VN', b.delivery.tracking) : null);
 }
 
@@ -1854,8 +1853,6 @@ async function slipDialog(bidId) {
       h('div', { class: 'slip-codes' },
         h('div', { class: 'small muted' }, 'Mã đơn hàng'),
         h('div', { class: 'slip-code' }, s.code),
-        h('div', { class: 'small muted', style: 'margin-top:8px' }, `Mã vận đơn${j.carrier ? ` (${j.carrier.name})` : ''}`),
-        h('div', { class: 'slip-track' }, j.tracking || '—'),
         d?.tracking ? [h('div', { class: 'small muted', style: 'margin-top:8px' }, 'Mã giao hàng tại Việt Nam'), h('div', { class: 'slip-track' }, d.tracking)] : null)),
     h('div', { class: 'slip-info' },
       row('Sản phẩm', s.titleVi || s.title),
@@ -1867,7 +1864,7 @@ async function slipDialog(bidId) {
   const dlg = h('dialog', { class: 'dialog slip-dialog' },
     slip,
     h('div', { class: 'dialog-actions no-print' },
-      h('button', { class: 'btn', type: 'button', onclick: () => copyText(`${s.code}${j.tracking ? ` / ${j.tracking}` : ''}`) }, 'Sao chép mã'),
+      h('button', { class: 'btn', type: 'button', onclick: () => copyText(s.code) }, 'Sao chép mã'),
       h('button', { class: 'btn', type: 'button', onclick: () => dlg.close() }, 'Đóng'),
       h('button', { class: 'btn btn-primary', type: 'button', onclick: () => window.print() }, '🖨 In phiếu')));
   dlg.addEventListener('close', () => {
@@ -1988,11 +1985,7 @@ function journeyCard(o) {
     { key: 'paid', idx: 1, title: 'Đã thanh toán', when: evAt('paid'),
       cur: h('div', { class: 'small' }, 'Vui lòng thanh toán hóa đơn ở tab "Đã thắng" để chúng tôi thanh toán cho người bán.') },
     { key: 'to_jp', idx: 2, title: 'Người bán gửi hàng tới kho Nhật', when: evAt('shipped_jp'),
-      cur: j.tracking ? h('div', { class: 'jn-track' },
-        h('div', {}, j.carrier?.name, ' · mã ', h('b', {}, j.tracking), ' ', j.trackingUrl ? h('a', { href: j.trackingUrl, target: '_blank', rel: 'noopener' }, 'Tra cứu ↗') : null),
-        j.lastStatus ? h('div', {}, '📍 ', h('b', {}, j.lastStatus)) : h('div', { class: 'muted' }, 'Đang chờ thông tin từ hãng vận chuyển…'),
-        j.checkedAt ? h('div', { class: 'small muted' }, `Tự kiểm tra ${timeAgo(j.checkedAt)}`) : null)
-        : h('div', { class: 'small muted' }, 'Đang chờ người bán gửi hàng tới kho Nhật.') },
+      cur: h('div', { class: 'small muted' }, 'Người bán đang gửi hàng tới kho Nhật. Chúng tôi sẽ báo khi hàng tới kho.') },
     { key: 'to_vn', idx: 3, title: at >= 4 ? 'Đã tới kho Nhật · vận chuyển về Việt Nam' : 'Đã tới kho Nhật · đang vận chuyển về kho Việt Nam', when: j.jpArrivedAt,
       cur: h('div', { class: 'small' }, '✈️ Hàng đang trên đường về kho Việt Nam. Chúng tôi sẽ báo ngay khi hàng tới.') },
     { key: 'at_vn', idx: 4, title: 'Đã về kho Việt Nam', when: j.vnArrivedAt,
@@ -2026,7 +2019,7 @@ function journeyCard(o) {
           h('div', { class: 'jn-body' },
             h('div', { class: 'jn-title' }, st.title, st.when && state !== 'todo' ? h('span', { class: 'jn-when' }, fmtWhen(st.when)) : null),
             state === 'current' && st.cur ? st.cur : null,
-            st.key === 'to_jp' && state === 'done' && j.tracking ? h('div', { class: 'small muted' }, `${j.carrier?.name} · ${j.tracking}`) : null));
+            null));
       })),
       o.events.length
         ? h('details', { class: 'jn-log' }, h('summary', {}, `Lịch sử (${o.events.length})`),
