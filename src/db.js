@@ -14,6 +14,7 @@ const DEFAULT_SETTINGS = {
   order_retention_days: '30', // xóa đơn đã kết thúc sau N ngày (0 = giữ mãi)
   payment_deadline_days: '3', // hạn thanh toán sau khi thắng (ngày)
   payment_auto_forfeit: '0', // quá hạn: '1' = tự chuyển "mất cọc", '0' = chỉ báo admin
+  auto_win_enabled: '1', // phiên kết thúc, giá tối đa > giá cuối -> tự chuyển "Thắng" (chờ admin xác nhận hóa đơn)
   bid_min_balance_vnd: '200000',
   bid_fee_percent: '0',
   bid_fee_fixed_vnd: '0',
@@ -356,6 +357,10 @@ async function migrate(p) {
   }
   // Admin đã xác nhận phí ship nội địa Nhật của đơn thắng -> khách mới thanh toán được; hạn thanh toán tính từ lúc này.
   // Đơn cũ: đã thanh toán, hoặc đơn thắng đã có phí ship cụ thể -> coi như đã xác nhận (lúc thắng).
+  // Lúc đã xét kết quả phiên sau khi kết thúc (tự thắng / báo admin kiểm tra) – tránh xét lặp.
+  if (!(await column('bid_requests', 'ended_checked_at'))) {
+    await p.query('ALTER TABLE bid_requests ADD COLUMN ended_checked_at DATETIME NULL');
+  }
   if (!(await column('bid_requests', 'ship_confirmed_at'))) {
     await p.query('ALTER TABLE bid_requests ADD COLUMN ship_confirmed_at DATETIME NULL');
     await p.query(`UPDATE bid_requests SET ship_confirmed_at = COALESCE(won_at, updated_at)
@@ -560,6 +565,7 @@ export async function getSettings() {
     bidDepositVnd: Number(map.bid_deposit_vnd ?? DEFAULT_SETTINGS.bid_deposit_vnd),
     paymentDeadlineDays: Math.min(30, Math.max(1, Math.floor(Number(map.payment_deadline_days ?? DEFAULT_SETTINGS.payment_deadline_days)) || 3)),
     paymentAutoForfeit: map.payment_auto_forfeit === '1',
+    autoWinEnabled: (map.auto_win_enabled ?? DEFAULT_SETTINGS.auto_win_enabled) !== '0',
     paymentFeeJpy: Number(map.payment_fee_jpy ?? DEFAULT_SETTINGS.payment_fee_jpy) || 0,
     orderRetentionDays: Math.max(0, Math.floor(Number(map.order_retention_days ?? DEFAULT_SETTINGS.order_retention_days) || 0)),
     bidMinBalanceVnd: Number(map.bid_min_balance_vnd ?? DEFAULT_SETTINGS.bid_min_balance_vnd),

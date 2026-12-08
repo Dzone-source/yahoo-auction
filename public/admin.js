@@ -1074,6 +1074,7 @@ function bidSettingsPanel(settings) {
         bidMinBalanceVnd: Number(form.minBalance.value),
         paymentDeadlineDays: Number(form.payDays.value),
         paymentAutoForfeit: form.autoForfeit.checked,
+        autoWinEnabled: form.autoWin.checked,
         topupInstructions: instr.value,
       } });
       toast('Đã lưu cài đặt đặt giá hộ.');
@@ -1088,6 +1089,8 @@ function bidSettingsPanel(settings) {
     num('payDays', settings.paymentDeadlineDays ?? 3, 'Hạn thanh toán sau khi thắng (ngày)', { step: 1, min: 1, max: 30 })),
   h('label', { class: 'check', style: 'margin:4px 0 12px' }, h('input', { type: 'checkbox', name: 'autoForfeit', checked: !!settings.paymentAutoForfeit }),
     h('span', {}, 'Quá hạn thanh toán thì tự chuyển đơn sang “Mất cọc” (tắt: chỉ báo admin để tự xử lý). Khách luôn được nhắc trước khi hết hạn 24 giờ.')),
+  h('label', { class: 'check', style: 'margin:0 0 12px' }, h('input', { type: 'checkbox', name: 'autoWin', checked: settings.autoWinEnabled !== false }),
+    h('span', {}, 'Phiên kết thúc mà giá tối đa của khách cao hơn giá cuối trên Yahoo thì tự chuyển “Thắng” (hóa đơn chờ admin xác nhận số tiền rồi khách mới thanh toán). Giá cuối không thấp hơn giá tối đa: báo admin kiểm tra.')),
   h('label', { class: 'field' }, h('span', {}, 'Hướng dẫn nạp tiền (hiện cho khách trong trang Tài khoản)'), instr),
   h('button', { class: 'btn btn-primary', type: 'submit' }, 'Lưu cài đặt đặt giá hộ'));
   return h('section', { class: 'panel' }, h('h2', {}, 'Đặt giá hộ & tiền cọc'),
@@ -1237,12 +1240,13 @@ function bidActions(b) {
       btn('Từ chối', withNote(`Từ chối đơn #${b.id} (hoàn cọc)`, 'rejected', 'Từ chối đơn'), 'btn-danger'));
   } else if (b.status === 'won') {
     if (!b.shipConfirmed) {
-      list.push(btn('🚚 Xác nhận phí ship', () => openForm(`Xác nhận phí ship nội địa – đơn ${b.code || `#${b.id}`}`, [
-        h('p', { class: 'muted small' }, `Yahoo: ${{ free: 'người bán trả', fixed: 'có giá', later: 'người bán báo sau', arrival: 'trả khi nhận', unknown: 'chưa đọc được' }[b.shipStatus] || 'chưa rõ'}${b.shipFeeJpy !== null && b.shipFeeJpy !== undefined ? ` · ${yen(b.shipFeeJpy)}` : ''}. Kiểm tra trên trang Yahoo / tin nhắn người bán rồi nhập đúng phí ship tới kho. Xác nhận xong khách mới thanh toán được (hạn thanh toán tính từ lúc này).`),
+      list.push(btn('🧾 Xác nhận hóa đơn', () => openForm(`Xác nhận hóa đơn – đơn ${b.code || `#${b.id}`}`, [
+        h('p', { class: 'muted small' }, `Kiểm tra trên Yahoo / tin nhắn người bán rồi nhập đúng số tiền. Phí ship theo Yahoo: ${{ free: 'người bán trả', fixed: 'có giá', later: 'người bán báo sau', arrival: 'trả khi nhận', unknown: 'chưa đọc được' }[b.shipStatus] || 'chưa rõ'}${b.shipFeeJpy !== null && b.shipFeeJpy !== undefined ? ` · ${yen(b.shipFeeJpy)}` : ''}. Xác nhận xong khách mới thanh toán được (hạn thanh toán tính từ lúc này).`),
+        field('Tiền hàng khách trả (¥) – đúng số Yahoo báo, đã gồm thuế nếu có', h('input', { name: 'goods', type: 'number', min: 1, step: 1, required: true, value: b.finalTotalJpy ?? b.finalPriceJpy ?? '' })),
         field('Phí ship nội địa tới kho (¥) – 0 nếu người bán trả', h('input', { name: 'ship', type: 'number', min: 0, step: 1, required: true, value: b.shipFeeJpy ?? '' })),
       ], 'Xác nhận và báo khách thanh toán', async (f) => {
-        await api(`/api/admin/bids/${b.id}/ship-confirm`, { method: 'POST', json: { shipFeeJpy: Number(f.ship.value) } });
-        toast('Đã xác nhận phí ship. Khách đã được báo thanh toán.');
+        await api(`/api/admin/bids/${b.id}/ship-confirm`, { method: 'POST', json: { finalTotalJpy: Number(f.goods.value), shipFeeJpy: Number(f.ship.value) } });
+        toast('Đã xác nhận hóa đơn. Khách đã được báo thanh toán.');
         renderBids();
       }), 'btn-bid'));
     }
@@ -1319,7 +1323,7 @@ async function renderBids(opts = {}) {
         h('div', { class: 'order-top' }, h('span', { class: 'small muted' }, h('b', { class: 'order-code' }, b.code), ` · ${b.auctionId} · tạo ${fmtDate(b.createdAt)}`),
           h('span', {}, statusBadge(b.status), b.payOverdue ? h('span', { class: 'badge badge-lost' }, ' ⌛ Quá hạn TT') : null,
             ['pending', 'placed'].includes(b.status) && b.outbidPriceJpy !== null && b.outbidPriceJpy !== undefined ? h('span', { class: 'badge badge-lost' }, ' ⚠️ Bị vượt giá') : null,
-            b.status === 'won' && !b.shipConfirmed ? h('span', { class: 'badge badge-store' }, ' 🚚 Chờ xác nhận ship') : null, b.status === 'pending' && b.placedOnYahoo ? h('span', { class: 'badge badge-buy', title: 'Đơn đã đặt trên Yahoo, khách vừa đổi giá tối đa: cập nhật giá mới trên Yahoo' }, ' ↕ Khách đổi giá') : null)),
+            b.status === 'won' && !b.shipConfirmed ? h('span', { class: 'badge badge-store' }, ' 🧾 Chờ xác nhận hóa đơn') : null, b.status === 'pending' && b.placedOnYahoo ? h('span', { class: 'badge badge-buy', title: 'Đơn đã đặt trên Yahoo, khách vừa đổi giá tối đa: cập nhật giá mới trên Yahoo' }, ' ↕ Khách đổi giá') : null)),
         h('a', { class: 'order-title', href: `/item/${b.auctionId}`, target: '_blank', title: b.title }, b.titleVi || b.title),
         h('div', { class: 'order-facts' },
           h('div', {}, h('span', {}, 'Khách'), h('b', {}, b.user?.name || ''), h('div', { class: 'small muted' }, b.user?.email || '')),
@@ -1857,7 +1861,7 @@ async function renderFinance() {
             h('div', {}, h('span', {}, 'Số dư ví khách'), h('b', { style: `color:${enough ? 'var(--ok)' : 'var(--price)'}` }, fmtVnd(b.userBalanceVnd)))),
           b.status === 'won'
             ? h('div', { class: 'order-actions' },
-                h('button', { class: 'btn btn-sm btn-primary', type: 'button', disabled: !enough || !b.shipConfirmed, title: !b.shipConfirmed ? 'Chưa xác nhận phí ship nội địa (tab Đơn đặt giá)' : enough ? '' : 'Số dư ví khách chưa đủ', onclick: async () => {
+                h('button', { class: 'btn btn-sm btn-primary', type: 'button', disabled: !enough || !b.shipConfirmed, title: !b.shipConfirmed ? 'Chưa xác nhận hóa đơn (tab Đơn đặt giá)' : enough ? '' : 'Số dư ví khách chưa đủ', onclick: async () => {
                   if (!confirm(`Trừ ${fmtVnd(inv.dueVnd)} từ ví của ${b.user.email} để thanh toán đơn #${b.id}?`)) return;
                   try {
                     await api(`/api/admin/bids/${b.id}/charge-wallet`, { method: 'POST', json: { expectedDueVnd: inv.dueVnd } });

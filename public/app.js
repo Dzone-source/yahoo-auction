@@ -2187,7 +2187,7 @@ async function renderOrders() {
         h('a', { href: '/shipping', 'data-link': true }, 'Bảng giá ship')),
       // Chưa xác nhận phí ship nội địa: chưa cho thanh toán / nạp tiền.
       b.status === 'won' && !b.shipConfirmed
-        ? h('div', { class: 'ship-wait' }, '⏳ Đang chờ Omise xác nhận phí ship nội địa Nhật với người bán. Khi hóa đơn đầy đủ bạn sẽ được báo để thanh toán (hạn thanh toán tính từ lúc đó).')
+        ? h('div', { class: 'ship-wait' }, '⏳ Omise đang kiểm tra và xác nhận số tiền (giá thắng, phí ship nội địa Nhật). Khi hóa đơn sẵn sàng bạn sẽ được báo để thanh toán (hạn thanh toán tính từ lúc đó).')
         : null,
       b.status === 'won' && b.shipConfirmed
         ? h('div', { class: 'order-actions', style: 'margin-top:8px' },

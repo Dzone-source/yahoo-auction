@@ -922,3 +922,15 @@ Mặc định **3 ngày** kể từ lúc admin báo thắng (Quản trị → C�
 còn lại trên hóa đơn; còn 24 giờ thì được nhắc (web, trình duyệt, email). Quá hạn: báo khách và admin (kèm Telegram);
 nếu bật "Quá hạn thì tự chuyển Mất cọc" thì đơn tự chuyển "Mất cọc". Kiểm tra mỗi 10 phút (tắt bằng `PAY_DEADLINE=0`).
 Nội dung Quy trình / Điều khoản dùng `{{payDays}}` để luôn ghi đúng số ngày.
+
+## Tự tuyên bố thắng khi phiên kết thúc
+
+Mỗi 2 phút máy chủ xét các đơn "Đã đặt giá" có phiên Yahoo đã qua giờ kết thúc (đọc lại trang Yahoo; phiên được gia hạn
+thì cập nhật giờ kết thúc và xét lại sau):
+
+- **Giá tối đa của khách > giá cuối** → đơn tự chuyển **Thắng** (giá thắng, thuế, phí ship đọc từ Yahoo), khách và admin
+  được báo (kèm Telegram). Hóa đơn **chờ admin xác nhận số tiền**: nút **🧾 Xác nhận hóa đơn** (tiền hàng khách trả ¥ đã
+  gồm thuế nếu có + phí ship nội địa). Xác nhận xong khách mới thanh toán được, hạn thanh toán tính từ lúc đó.
+- **Giá tối đa ≤ giá cuối** → không tự xử lý, báo admin kiểm tra thắng/thua (một lần).
+
+Bật/tắt: Quản trị → Cài đặt → "Đặt giá hộ & tiền cọc" (mặc định bật); tắt hẳn bộ kiểm tra bằng `AUTO_WIN=0`.

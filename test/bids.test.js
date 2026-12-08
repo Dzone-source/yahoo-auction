@@ -585,10 +585,10 @@ test('admin xác nhận phí ship rồi khách mới thanh toán được; hạn
   let b = (await cust.get('/api/bids?live=0')).data.bids.find((x) => x.id === id);
   assert.equal(b.payDueAt, null, 'chưa xác nhận ship -> chưa có hạn');
   const wonNote = (await cust.get('/api/notifications')).data.notifications.find((n) => n.bidId === id && /thắng/.test(n.title));
-  assert.match(wonNote.message, /đang xác nhận phí ship/);
+  assert.match(wonNote.message, /xác nhận/);
   const p1 = await cust.post(`/api/bids/${id}/pay`, { expectedDueVnd: b.invoice.dueVnd });
   assert.equal(p1.status, 409);
-  assert.match(p1.data.error, /chờ xác nhận phí ship/);
+  assert.match(p1.data.error, /chờ Omise xác nhận số tiền/);
   assert.equal((await admin.post(`/api/admin/bids/${id}/status`, { status: 'completed' })).status, 400, 'admin cũng phải xác nhận ship trước');
   // Admin xác nhận phí ship 800 ¥
   assert.equal((await admin.post(`/api/admin/bids/${id}/ship-confirm`, {})).status, 400);
@@ -603,6 +603,68 @@ test('admin xác nhận phí ship rồi khách mới thanh toán được; hạn
   assert.ok(n, 'khách được báo hóa đơn sẵn sàng');
   const p2 = await cust.post(`/api/bids/${id}/pay`, { expectedDueVnd: b.invoice.dueVnd });
   assert.equal(p2.status, 200, JSON.stringify(p2.data));
+});
+
+test('phiên kết thúc, giá tối đa > giá cuối -> tự thắng, hóa đơn chờ admin xác nhận số tiền; không cao hơn -> báo admin kiểm tra', async () => {
+  const { clearItemCache } = await import('../src/items.js');
+  const { checkEndedAuctions } = await import('../src/autowin.js');
+  await dbQuery("UPDATE bid_requests SET status = 'cancelled', deposit_status = 'refunded' WHERE user_id = ? AND status IN ('pending','placed')", [custId]);
+  await admin.post(`/api/admin/users/${custId}/wallet`, { amountVnd: 4000000, note: 'test autowin' });
+  const r = await cust.post('/api/bids', { auctionId: 'u1253589055', maxBidJpy: 20000 });
+  assert.equal(r.status, 201, JSON.stringify(r.data));
+  const id = r.data.bid.id;
+  await admin.post(`/api/admin/bids/${id}/status`, { status: 'placed' });
+  // Chưa tới giờ kết thúc -> không xét
+  assert.deepEqual(await checkEndedAuctions(), { won: 0, review: 0 });
+  itemStatus = 'closed';
+  clearItemCache();
+  try {
+    await dbQuery('UPDATE bid_requests SET end_time = UTC_TIMESTAMP() - INTERVAL 5 MINUTE WHERE id = ?', [id]);
+    // Tắt trong cài đặt -> không làm gì
+    await admin.put('/api/admin/settings', { autoWinEnabled: false });
+    assert.deepEqual(await checkEndedAuctions(), { won: 0, review: 0 });
+    await admin.put('/api/admin/settings', { autoWinEnabled: true });
+    assert.equal((await admin.get('/api/admin/settings')).data.settings?.autoWinEnabled ?? true, true);
+    assert.deepEqual(await checkEndedAuctions(), { won: 1, review: 0 });
+    let b = (await cust.get('/api/bids?live=0')).data.bids.find((x) => x.id === id);
+    assert.equal(b.status, 'won');
+    assert.equal(b.finalPriceJpy, 16000);
+    assert.equal(b.shipConfirmed, false, 'số tiền chờ admin xác nhận');
+    assert.equal(b.payDueAt, null);
+    const p1 = await cust.post(`/api/bids/${id}/pay`, { expectedDueVnd: b.invoice.dueVnd });
+    assert.equal(p1.status, 409);
+    assert.ok((await admin.get('/api/notifications')).data.notifications.some((n) => n.type === 'admin_autowin' && n.bidId === id));
+    // Xét một lần thôi
+    assert.deepEqual(await checkEndedAuctions(), { won: 0, review: 0 });
+    // Admin xác nhận hóa đơn: tiền hàng 17.600 ¥ (gồm thuế), ship 500 ¥
+    const c = await admin.post(`/api/admin/bids/${id}/ship-confirm`, { finalTotalJpy: 17600, shipFeeJpy: 500 });
+    assert.equal(c.status, 200, JSON.stringify(c.data));
+    b = (await cust.get('/api/bids?live=0')).data.bids.find((x) => x.id === id);
+    assert.equal(b.shipConfirmed, true);
+    assert.equal(b.invoice.goodsJpy, 17600);
+    assert.equal(b.invoice.shipFeeJpy, 500);
+
+    // Giá tối đa không cao hơn giá cuối -> giữ nguyên, báo admin kiểm tra một lần
+    await dbQuery("UPDATE bid_requests SET auction_id = CONCAT('done', id) WHERE id = ?", [id]);
+    itemStatus = 'open';
+    clearItemCache();
+    const r2 = await cust.post('/api/bids', { auctionId: 'u1253589055', maxBidJpy: 20000 });
+    assert.equal(r2.status, 201, JSON.stringify(r2.data));
+    const id2 = r2.data.bid.id;
+    await admin.post(`/api/admin/bids/${id2}/status`, { status: 'placed' });
+    itemStatus = 'closed';
+    clearItemCache();
+    await dbQuery('UPDATE bid_requests SET max_bid_jpy = 16000, end_time = UTC_TIMESTAMP() - INTERVAL 5 MINUTE WHERE id = ?', [id2]);
+    assert.deepEqual(await checkEndedAuctions(), { won: 0, review: 1 });
+    assert.deepEqual(await checkEndedAuctions(), { won: 0, review: 0 });
+    const b2 = (await cust.get('/api/bids?live=0')).data.bids.find((x) => x.id === id2);
+    assert.equal(b2.status, 'placed');
+    assert.ok((await admin.get('/api/notifications')).data.notifications.some((n) => n.type === 'admin_ended' && n.bidId === id2));
+    await admin.post(`/api/admin/bids/${id2}/status`, { status: 'lost' });
+  } finally {
+    itemStatus = 'open';
+    clearItemCache();
+  }
 });
 
 test('phí thanh toán 330 ¥/đơn: chốt theo đơn lúc đặt, cộng vào ước tính và hóa đơn', async () => {

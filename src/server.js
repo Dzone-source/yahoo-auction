@@ -28,6 +28,7 @@ import { startRetentionScheduler } from './retention.js';
 import { telegramAdminRouter } from './telegram.js';
 import { rateAutoAdminRouter, startRateScheduler } from './fxrate.js';
 import { startPaymentDeadlineChecker } from './paydeadline.js';
+import { startAutoWinChecker } from './autowin.js';
 import { processRouter, processAdminRouter, processConfig } from './process.js';
 import { pagesRouter, landingHtml, LANDING_SLUGS } from './landing.js';
 import { remoteLoginRouter } from './remote-login.js';
@@ -407,6 +408,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     if (process.env.ORDER_RETENTION !== '0') startRetentionScheduler();
     if (process.env.RATE_AUTO !== '0') startRateScheduler();
     if (process.env.PAY_DEADLINE !== '0') startPaymentDeadlineChecker();
+    if (process.env.AUTO_WIN !== '0') startAutoWinChecker();
   } catch (err) {
     console.error(err.message);
     process.exit(1);

@@ -238,6 +238,7 @@ export function adminRouter() {
       await setSetting('payment_deadline_days', n, req.user.id);
     }
     if (body.paymentAutoForfeit !== undefined) await setSetting('payment_auto_forfeit', body.paymentAutoForfeit ? '1' : '0', req.user.id);
+    if (body.autoWinEnabled !== undefined) await setSetting('auto_win_enabled', body.autoWinEnabled ? '1' : '0', req.user.id);
     if (body.orderRetentionDays !== undefined) {
       const n = Number(body.orderRetentionDays);
       if (!Number.isInteger(n) || n < 0 || n > 3650) throw new HttpError(400, 'Số ngày lưu dữ liệu đơn phải là số nguyên từ 0 (giữ mãi) đến 3650.');

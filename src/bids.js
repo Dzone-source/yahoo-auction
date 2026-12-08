@@ -42,7 +42,7 @@ export async function notifyOrderStatus(bid, status, { note = null } = {}) {
     placed: [`${ref}: đã đặt giá trên Yahoo`, `Chúng tôi đã đặt giá cho "${name}" với giá tối đa ${fmtJpy(withTax(bid.max_bid_jpy, bid.tax_percent))}${Number(bid.tax_percent) ? ' (gồm thuế)' : ''}. Bạn sẽ được báo khi phiên kết thúc.`],
     won: [`🎉 ${ref}: bạn đã thắng đấu giá`, `Chúc mừng! Bạn đã thắng "${name}" với giá ${fmtJpy(goodsOf(bid))}. ${payDueAt(bid)
       ? `Vui lòng thanh toán ở mục Đơn đấu giá trước ${fmtDue(payDueAt(bid))} (hạn ${cachedSettings()?.paymentDeadlineDays ?? 3} ngày); quá hạn sẽ mất tiền cọc.`
-      : 'Chúng tôi đang xác nhận phí ship nội địa Nhật với người bán; khi hóa đơn đầy đủ bạn sẽ được báo để thanh toán.'}`],
+      : 'Số tiền cần thanh toán (giá thắng, phí ship nội địa Nhật) sẽ được Omise kiểm tra và xác nhận; bạn sẽ được báo ngay khi hóa đơn sẵn sàng thanh toán.'}`],
     lost: [`${ref}: không thắng đấu giá`, `Rất tiếc, "${name}" đã có người trả giá cao hơn. Tiền cọc ${fmtVnd(bid.deposit_vnd)} đã được hoàn về ví của bạn.`],
     rejected: [`${ref}: đơn không được thực hiện`, `Đơn đặt giá "${name}" không được thực hiện. Tiền cọc ${fmtVnd(bid.deposit_vnd)} đã được hoàn về ví của bạn.`],
     completed: [`${ref}: đã nhận thanh toán`, `Chúng tôi đã nhận thanh toán cho "${name}". Hàng sẽ được chuyển về kho Nhật rồi về Việt Nam; bạn có thể theo dõi ở tab Hành trình đơn hàng.`],
@@ -133,7 +133,7 @@ async function payFromWalletTx(bidId, { userId = null, by, expectedDueVnd = null
     if (!bid) throw new HttpError(404, 'Không tìm thấy đơn.');
     if (bid.status !== 'won') throw new HttpError(400, 'Chỉ thanh toán được đơn đã thắng và chưa thanh toán.');
     if (!bid.ship_confirmed_at) {
-      throw Object.assign(new HttpError(409, 'Đơn đang chờ xác nhận phí ship nội địa Nhật. Bạn sẽ được báo khi hóa đơn sẵn sàng thanh toán.'), { code: 'ship_unconfirmed' });
+      throw Object.assign(new HttpError(409, 'Đơn đang chờ Omise xác nhận số tiền (giá thắng, phí ship nội địa Nhật). Bạn sẽ được báo khi hóa đơn sẵn sàng thanh toán.'), { code: 'ship_unconfirmed' });
     }
     const inv = invoiceOf(bid);
     // Khách xác nhận số tiền đang thấy: nếu hóa đơn vừa đổi (tỷ giá / admin sửa giá) thì không trừ, báo số mới.
@@ -607,13 +607,16 @@ export function adminBidsRouter() {
       || !Number.isInteger(fee) || fee < 0 || fee > 1_000_000) {
       throw new HttpError(400, 'Nhập phí ship nội địa (số nguyên ¥, 0 nếu người bán trả).');
     }
+    // Tiền hàng khách trả (¥, đã gồm thuế nếu có) – không gửi thì giữ số đang có.
+    const goodsIn = req.body?.finalTotalJpy;
+    const goods = goodsIn === undefined || goodsIn === null || goodsIn === '' ? null : parseJpy(goodsIn, 'Tiền hàng');
     const after = await withTransaction(async (c) => {
       const bid = await c.one('SELECT * FROM bid_requests WHERE id = ? FOR UPDATE', [id]);
       if (!bid) throw new HttpError(404, 'Không tìm thấy đơn.');
-      if (bid.status !== 'won') throw new HttpError(400, 'Chỉ xác nhận phí ship cho đơn đã thắng, chưa thanh toán.');
-      await c.q(`UPDATE bid_requests SET ship_fee_jpy = ?, ship_status = ?, ship_confirmed_at = UTC_TIMESTAMP(),
-          pay_reminded_at = NULL, pay_overdue_at = NULL, updated_at = UTC_TIMESTAMP(), updated_by = ? WHERE id = ?`,
-      [fee, fee === 0 ? 'free' : 'fixed', req.user.id, id]);
+      if (bid.status !== 'won') throw new HttpError(400, 'Chỉ xác nhận hóa đơn cho đơn đã thắng, chưa thanh toán.');
+      await c.q(`UPDATE bid_requests SET ship_fee_jpy = ?, ship_status = ?, final_total_jpy = COALESCE(?, final_total_jpy),
+          ship_confirmed_at = UTC_TIMESTAMP(), pay_reminded_at = NULL, pay_overdue_at = NULL, updated_at = UTC_TIMESTAMP(), updated_by = ? WHERE id = ?`,
+      [fee, fee === 0 ? 'free' : 'fixed', goods, req.user.id, id]);
       return c.one('SELECT b.*, u.email AS user_email, u.name AS user_name, u.phone AS user_phone FROM bid_requests b JOIN users u ON u.id = b.user_id WHERE b.id = ?', [id]);
     });
     const inv = invoiceOf(after);
@@ -622,7 +625,7 @@ export function adminBidsRouter() {
     await createNotification(after.user_id, {
       type: 'order', bidId: id, link: '/orders',
       title: `💳 ${orderCode(id)}: hóa đơn sẵn sàng thanh toán`,
-      message: `Phí ship nội địa Nhật: ${fee ? fmtJpy(fee) : 'người bán trả (0 ¥)'}. Tổng cần thanh toán: ${fmtVnd(inv.dueVnd)}. Vui lòng thanh toán trước ${fmtDue(due)} (hạn ${cachedSettings()?.paymentDeadlineDays ?? 3} ngày); quá hạn sẽ mất tiền cọc.`,
+      message: `Giá thắng: ${fmtJpy(inv.goodsJpy)}. Phí ship nội địa Nhật: ${fee ? fmtJpy(fee) : 'người bán trả (0 ¥)'}. Tổng cần thanh toán: ${fmtVnd(inv.dueVnd)}. Vui lòng thanh toán trước ${fmtDue(due)} (hạn ${cachedSettings()?.paymentDeadlineDays ?? 3} ngày); quá hạn sẽ mất tiền cọc.`,
     }).catch(() => {});
     res.json({ bid: publicBid(after) });
   }));
@@ -751,13 +754,14 @@ export function adminBidsRouter() {
            yahoo_placed_at = IF(? IN ('placed','won'), COALESCE(yahoo_placed_at, UTC_TIMESTAMP()), yahoo_placed_at),
            won_at = IF(? = 'won', COALESCE(won_at, UTC_TIMESTAMP()), won_at),
            ship_confirmed_at = IF(?, UTC_TIMESTAMP(), ship_confirmed_at),
+           ended_checked_at = IF(? = 'placed', NULL, ended_checked_at),
            admin_note = COALESCE(?, admin_note), updated_at = UTC_TIMESTAMP(), updated_by = ? WHERE id = ?`,
-        [next, finalPrice, finalTotal, extraFee, shipFee, shipStatus, taxPct, next, next, shipConfirm ? 1 : 0, adminNote ?? null, req.user.id, id],
+        [next, finalPrice, finalTotal, extraFee, shipFee, shipStatus, taxPct, next, next, shipConfirm ? 1 : 0, next, adminNote ?? null, req.user.id, id],
       );
       if (['rejected', 'lost'].includes(next)) {
         await refundDeposit(c, bid, req.user.id, next === 'lost' ? 'không thắng' : 'đơn bị từ chối');
       }
-      if (next === 'completed' && !bid.ship_confirmed_at) throw new HttpError(400, 'Hãy xác nhận phí ship nội địa Nhật trước khi ghi nhận thanh toán.');
+      if (next === 'completed' && !bid.ship_confirmed_at) throw new HttpError(400, 'Hãy xác nhận hóa đơn (tiền hàng, phí ship) trước khi ghi nhận thanh toán.');
       if (next === 'completed' && bid.deposit_status === 'held') {
         if (req.body?.depositAction === 'refund') {
           await refundDeposit(c, bid, req.user.id, 'khách đã thanh toán đủ');
