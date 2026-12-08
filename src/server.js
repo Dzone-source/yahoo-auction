@@ -375,7 +375,7 @@ export function createApp() {
     }
     // Trang đích SEO: trả sẵn nội dung trong <main> để máy tìm kiếm đọc được ngay.
     const lp = landingHtml(req.path.slice(1));
-    if (lp) html = html.replace('<main id="app" class="wrap" tabindex="-1"></main>', `<main id="app" class="wrap" tabindex="-1">${lp}</main>`);
+    if (lp) html = html.replace(/<main id="app" class="wrap" tabindex="-1">[\s\S]*?<\/main>/, `<main id="app" class="wrap" tabindex="-1">${lp}</main>`);
     res.type('html').send(html);
   };
   app.get(['/', '/search', '/item/:id', '/login', '/register', '/account', '/orders', '/terms', '/cart', '/shipping', '/process', '/forgot-password', '/reset-password', ...LANDING_SLUGS.map((s) => `/${s}`)], sendPage('index.html'));

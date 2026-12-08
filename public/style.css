@@ -1384,3 +1384,48 @@ html:has(dialog.quickbid-dialog[open]) { overflow: hidden; } /* khóa cuộn tra
 .pay-due.overdue { background: color-mix(in srgb, var(--price) 16%, var(--surface)); color: var(--price); font-weight: 700; border: 1px solid var(--price); }
 .outbid-warn { font-weight: 700; padding: 6px 8px; border-radius: 6px; background: color-mix(in srgb, var(--price) 10%, var(--surface)); }
 .ship-wait { margin-top: 8px; padding: 8px 10px; border-radius: 8px; font-size: 13px; font-weight: 600; background: var(--info-soft); }
+
+
+/* =====================================================================
+   Chuyển động mượt: vào trang, khung chờ, ảnh, nút, hộp thoại, thông báo
+   ===================================================================== */
+/* Vào trang mới: hiện dần */
+#app.page-enter { animation: page-in .2s ease-out both; }
+/* Chỉ đổi độ mờ (không dùng transform): thanh cố định bên trong trang (thanh giá dưới đáy) không bị xê dịch */
+@keyframes page-in { from { opacity: 0; } to { opacity: 1; } }
+
+/* Khung chờ chỉ hiện nếu tải lâu hơn 0,15 giây -> tải nhanh không bị nháy khung xám */
+.skeleton { animation: shimmer 1.2s infinite, sk-show .25s ease-out .15s both; }
+@keyframes sk-show { from { opacity: 0; } to { opacity: 1; } }
+.boot-skel .skeleton { animation: shimmer 1.2s infinite; } /* khung chờ lúc tải lại trang: hiện ngay */
+
+/* Ảnh hiện dần khi tải xong */
+img.img-fade { opacity: 0; transition: opacity .3s ease; }
+img.img-fade.is-loaded { opacity: 1; }
+
+/* Nút, thẻ: phản hồi mượt khi rê / bấm */
+.btn, .hbtn, .seg button, .bs-quick button, .link-btn { transition: background-color .15s, border-color .15s, color .15s, box-shadow .2s, transform .12s, filter .15s; }
+.btn:active:not(:disabled), .hbtn:active, .bs-quick button:active { transform: scale(.97); }
+.card { transition: box-shadow .2s, border-color .2s, transform .2s; }
+@media (hover: hover) { .card:hover { transform: translateY(-2px); } }
+
+/* Hộp thoại: mở ra mượt (nền mờ dần, hộp phóng nhẹ) */
+dialog[open] { animation: dlg-in .18s ease-out; }
+dialog[open]::backdrop { animation: backdrop-in .2s ease-out; }
+@keyframes dlg-in { from { opacity: 0; transform: translateY(8px) scale(.98); } to { opacity: 1; transform: none; } }
+@keyframes backdrop-in { from { opacity: 0; } to { opacity: 1; } }
+
+/* Thông báo (toast) trượt lên mượt hơn */
+.site-toast { transition: opacity .25s ease, transform .25s cubic-bezier(.2, .8, .2, 1); }
+
+/* Người dùng chọn giảm chuyển động: tắt hiệu ứng */
+@media (prefers-reduced-motion: reduce) {
+  #app.page-enter, dialog[open], dialog[open]::backdrop { animation: none; }
+  .skeleton { animation: shimmer 1.2s infinite; }
+  img.img-fade { transition: none; }
+  .btn:active:not(:disabled), .hbtn:active, .bs-quick button:active { transform: none; }
+  @media (hover: hover) { .card:hover { transform: none; } }
+}
+
+/* Ảnh đã hiện trước đó: không chạy lại hiệu ứng khi trang tự cập nhật */
+img.img-fade.no-fade { transition: none; }

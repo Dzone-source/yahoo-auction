@@ -119,9 +119,16 @@ function formatDate(iso) {
 function proxied(url) {
   return `/img?url=${encodeURIComponent(url)}`;
 }
+const seenImages = new Set();
 function img(src, attrs = {}) {
   const el = h('img', { src, loading: 'lazy', decoding: 'async', referrerpolicy: 'no-referrer', alt: '', ...attrs });
   attachImgFallback(el);
+  // Hiện dần khi tải xong; ảnh đã hiện trước đó (bộ nhớ đệm) thì hiện ngay, không nháy khi trang tự cập nhật.
+  el.classList.add('img-fade');
+  if (seenImages.has(src)) el.classList.add('is-loaded', 'no-fade');
+  const shown = () => { el.classList.add('is-loaded'); seenImages.add(src); };
+  el.addEventListener('load', shown, { once: true });
+  queueMicrotask(() => { if (el.complete && el.naturalWidth) shown(); });
   return el;
 }
 function attachImgFallback(el) {
@@ -129,7 +136,7 @@ function attachImgFallback(el) {
     const src = el.getAttribute('src') || '';
     if (src.startsWith('/img?')) {
       el.removeEventListener('error', onErr);
-      el.classList.add('broken');
+      el.classList.add('broken', 'is-loaded');
       return;
     }
     el.src = proxied(src);
@@ -231,6 +238,21 @@ const pageCache = (() => {
       const hit = r && read(keyOf(url, r[2]));
       return !!hit && Date.now() - hit.t < r[1];
     },
+    /** Hỏi lại máy chủ ngay (bỏ qua thời gian tươi); trả về true nếu dữ liệu khác bản đang lưu. */
+    async refresh(url) {
+      const r = rule(url);
+      if (!r) return true;
+      const key = keyOf(url, r[2]);
+      const old = read(key);
+      const data = await api(url);
+      const s = JSON.stringify(data);
+      write(key, { t: Date.now(), s });
+      return !old || old.s !== s;
+    },
+    /** Dữ liệu riêng của tài khoản (đơn, giỏ…) hay dữ liệu chung (sản phẩm, tìm kiếm…). */
+    isUserData(url) {
+      return !!rule(url)?.[2];
+    },
     dropUser() {
       for (const k of new Set([...mem.keys(), ...storedKeys()])) if (k.startsWith('u')) drop(k);
     },
@@ -266,6 +288,9 @@ function cachedApi(url) {
     return p;
   }
   return pageCache.get(url, () => {
+    // Trang sản phẩm / tìm kiếm: KHÔNG vẽ lại cả trang khi dữ liệu Yahoo đổi chút ít (lượt theo dõi, giá trong danh sách…);
+    // giá & thời gian trên trang sản phẩm đã tự cập nhật tại chỗ. Bản mới được lưu cho lần mở sau.
+    if (!pageCache.isUserData(url)) return;
     if (location.pathname + location.search !== at) return;
     if (!canSoftRefresh()) return;
     route({ soft: true });
@@ -274,7 +299,8 @@ function cachedApi(url) {
 // Được tự vẽ lại trang không: không khi khách đang gõ/chọn, đã sửa ô nhập, hoặc đang mở hộp thoại.
 function canSoftRefresh() {
   const a = document.activeElement;
-  if (document.querySelector('dialog[open]') || (a && a !== document.body && app.contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))) return false;
+  // Popup thông báo (chỉ để đọc) không chặn: trang phía sau vẫn cập nhật. Hộp có nhập liệu (đổi giá, nạp tiền…) thì chờ.
+  if (document.querySelector('dialog[open]:not(.notice-dialog)') || (a && a !== document.body && app.contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))) return false;
   return !appEdited;
 }
 // Khách đã gõ/chọn trên trang hiện tại -> không tự vẽ lại trang.
@@ -565,23 +591,36 @@ function route(opts = {}) {
 
 // Trang Đơn / Giỏ hàng có phiên còn <= 1 giờ: tự làm mới giá mỗi 30 giây (giữ vị trí cuộn, không làm phiền khi đang thao tác).
 let nearEndTimer = null;
-function scheduleNearEndRefresh(endTimes) {
+function scheduleNearEndRefresh(endTimes, urls) {
   clearTimeout(nearEndTimer);
   if (!endTimes.some((t) => nearEnd(t))) return;
   const at = location.pathname + location.search;
-  const run = () => {
+  const run = async () => {
     if (location.pathname + location.search !== at) return;
     if (document.hidden || !canSoftRefresh()) {
       nearEndTimer = setTimeout(run, 5000);
       return;
     }
-    pageCache.dropUser();
-    route({ soft: true });
+    // Hỏi lại máy chủ; chỉ vẽ lại khi giá / trạng thái thật sự đổi (không đổi thì trang đứng yên, không nháy).
+    let changed = false;
+    for (const u of urls) changed = (await pageCache.refresh(u).catch(() => false)) || changed;
+    if (location.pathname + location.search !== at) return;
+    if (changed && canSoftRefresh()) route({ soft: true });
+    else nearEndTimer = setTimeout(run, NEAR_END_SYNC_MS);
   };
   nearEndTimer = setTimeout(run, NEAR_END_SYNC_MS);
 }
 
+// Hiệu ứng vào trang: nội dung mới hiện dần (180ms). Không chạy khi tự cập nhật ngầm (soft) để trang không nháy.
+function playPageEnter() {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  app.classList.remove('page-enter');
+  void app.offsetWidth; // chạy lại hiệu ứng
+  app.classList.add('page-enter');
+}
+
 function renderRoute(opts) {
+  if (!opts?.soft) playPageEnter();
   clearInterval(ticker);
   clearInterval(liveTimer);
   clearTimeout(nearEndTimer);
@@ -2183,7 +2222,7 @@ async function renderOrders() {
     serverConfig.orderRetentionDays > 0
       ? h('p', { class: 'muted small retention-note' }, `🗑️ Đơn đã kết thúc (không thắng, đã hủy, hoặc đã nhận hàng) được lưu ${serverConfig.orderRetentionDays} ngày, sau đó tự xóa. Lịch sử ví vẫn được giữ.`)
       : null));
-  scheduleNearEndRefresh(data.bids.filter((b) => OPEN_BID.includes(b.status)).map((b) => b.endTime));
+  scheduleNearEndRefresh(data.bids.filter((b) => OPEN_BID.includes(b.status)).map((b) => b.endTime), ['/api/bids']);
 }
 
 // ---- Nạp tiền bằng VietQR ---------------------------------------------------------------
@@ -2652,7 +2691,7 @@ async function renderCart() {
     cards.length ? h('div', { class: 'order-list' }, cards)
       : h('div', { class: 'error-box' }, h('h2', {}, 'Giỏ hàng trống'), h('p', { class: 'muted' }, 'Bấm "🛒 Thêm vào giỏ hàng" ở trang sản phẩm để lưu lại xem sau.'),
           h('a', { class: 'btn btn-primary', href: '/', 'data-link': true }, 'Xem sản phẩm'))));
-  if (currentUser) scheduleNearEndRefresh(items.filter((x) => !x.ended).map((x) => x.endTime));
+  if (currentUser) scheduleNearEndRefresh(items.filter((x) => !x.ended).map((x) => x.endTime), ['/api/cart', '/api/bids?live=0']);
 }
 
 // ---- Nút liên hệ Zalo (nổi, mọi trang) ---------------------------------------------------------
