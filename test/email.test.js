@@ -191,7 +191,7 @@ test('email thông báo tình trạng đơn hàng: thắng -> gửi email; khác
   // 1) Thắng -> email tới khách, có nút xem đơn hàng
   let id = await addBid();
   let n = inbox.length;
-  assert.equal((await admin.post(`/api/admin/bids/${id}/status`, { status: 'won', finalPriceJpy: 4800 })).status, 200);
+  assert.equal((await admin.post(`/api/admin/bids/${id}/status`, { status: 'won', shipFeeJpy: 0, finalPriceJpy: 4800 })).status, 200);
   await flushEmails();
   assert.equal(inbox.length, n + 1);
   const mail = inbox.at(-1);

@@ -1227,7 +1227,7 @@ function bidActions(b) {
       btn('🏆 Thắng', withNote(`Đơn #${b.id} thắng`, 'won', 'Xác nhận thắng',
         [field('Tiền hàng khách phải thanh toán (¥) – đúng số Yahoo báo (đơn có thuế thì là giá đã gồm thuế). Để trống = tự lấy giá cuối trên Yahoo khi phiên đã kết thúc',
           h('input', { name: 'final', type: 'number', min: 1, step: 1, value: b.live ? (b.live.priceTaxIn || b.live.price) : '', placeholder: 'Tự lấy từ Yahoo' })),
-          field(`Phí ship nội địa tới kho (¥)${b.shipStatus === 'later' ? ' – người bán vừa báo' : ''}`, h('input', { name: 'ship', type: 'number', min: 0, step: 1, value: b.shipFeeJpy ?? '', placeholder: 'Nhập khi người bán báo phí' })),
+          field('Phí ship nội địa tới kho (¥) – nhập (kể cả 0) = xác nhận ngay, khách thanh toán được. Để trống = đọc lại từ Yahoo, xác nhận sau', h('input', { name: 'ship', type: 'number', min: 0, step: 1, value: '', placeholder: b.shipFeeJpy !== null && b.shipFeeJpy !== undefined ? `Yahoo: ${b.shipFeeJpy} ¥ (${b.shipStatus})` : 'Chưa rõ – để trống nếu chưa biết' })),
           field('Phụ phí khác (₫, không bắt buộc)', h('input', { name: 'extra', type: 'number', min: 0, step: 1000, value: 0 }))],
         (f) => ({ finalPriceTaxInJpy: f.final.value === '' ? undefined : Number(f.final.value), shipFeeJpy: f.ship.value === '' ? null : Number(f.ship.value), extraFeeVnd: Number(f.extra.value || 0) })), 'btn-primary'),
       btn('⚠️ Bị vượt giá', () => openForm(`Báo khách: đơn ${b.code || `#${b.id}`} đã bị trả giá cao hơn trên Yahoo`, [
@@ -1241,6 +1241,16 @@ function bidActions(b) {
       btn('Không thắng (hoàn cọc)', withNote(`Đơn #${b.id} không thắng`, 'lost', 'Xác nhận, hoàn cọc')),
       btn('Từ chối', withNote(`Từ chối đơn #${b.id} (hoàn cọc)`, 'rejected', 'Từ chối đơn'), 'btn-danger'));
   } else if (b.status === 'won') {
+    if (!b.shipConfirmed) {
+      list.push(btn('🚚 Xác nhận phí ship', () => openForm(`Xác nhận phí ship nội địa – đơn ${b.code || `#${b.id}`}`, [
+        h('p', { class: 'muted small' }, `Yahoo: ${{ free: 'người bán trả', fixed: 'có giá', later: 'người bán báo sau', arrival: 'trả khi nhận', unknown: 'chưa đọc được' }[b.shipStatus] || 'chưa rõ'}${b.shipFeeJpy !== null && b.shipFeeJpy !== undefined ? ` · ${yen(b.shipFeeJpy)}` : ''}. Kiểm tra trên trang Yahoo / tin nhắn người bán rồi nhập đúng phí ship tới kho. Xác nhận xong khách mới thanh toán được (hạn thanh toán tính từ lúc này).`),
+        field('Phí ship nội địa tới kho (¥) – 0 nếu người bán trả', h('input', { name: 'ship', type: 'number', min: 0, step: 1, required: true, value: b.shipFeeJpy ?? '' })),
+      ], 'Xác nhận và báo khách thanh toán', async (f) => {
+        await api(`/api/admin/bids/${b.id}/ship-confirm`, { method: 'POST', json: { shipFeeJpy: Number(f.ship.value) } });
+        toast('Đã xác nhận phí ship. Khách đã được báo thanh toán.');
+        renderBids();
+      }), 'btn-bid'));
+    }
     list.push(
       btn('✏️ Sửa giá', () => openForm(`Sửa giá đơn ${b.code || `#${b.id}`} (đã thắng, chưa thanh toán)`, [
         field('Tiền hàng khách phải thanh toán (¥) – đã gồm thuế nếu đơn có thuế', h('input', { name: 'final', type: 'number', min: 1, step: 1, required: true, value: b.invoice?.goodsJpy ?? '' })),
@@ -1313,7 +1323,8 @@ async function renderBids(opts = {}) {
       h('div', { class: 'order-body' },
         h('div', { class: 'order-top' }, h('span', { class: 'small muted' }, h('b', { class: 'order-code' }, b.code), ` · ${b.auctionId} · tạo ${fmtDate(b.createdAt)}`),
           h('span', {}, statusBadge(b.status), b.payOverdue ? h('span', { class: 'badge badge-lost' }, ' ⌛ Quá hạn TT') : null,
-            ['pending', 'placed'].includes(b.status) && b.outbidPriceJpy !== null && b.outbidPriceJpy !== undefined ? h('span', { class: 'badge badge-lost' }, ' ⚠️ Bị vượt giá') : null, b.status === 'pending' && b.placedOnYahoo ? h('span', { class: 'badge badge-buy', title: 'Đơn đã đặt trên Yahoo, khách vừa đổi giá tối đa: cập nhật giá mới trên Yahoo' }, ' ↕ Khách đổi giá') : null)),
+            ['pending', 'placed'].includes(b.status) && b.outbidPriceJpy !== null && b.outbidPriceJpy !== undefined ? h('span', { class: 'badge badge-lost' }, ' ⚠️ Bị vượt giá') : null,
+            b.status === 'won' && !b.shipConfirmed ? h('span', { class: 'badge badge-store' }, ' 🚚 Chờ xác nhận ship') : null, b.status === 'pending' && b.placedOnYahoo ? h('span', { class: 'badge badge-buy', title: 'Đơn đã đặt trên Yahoo, khách vừa đổi giá tối đa: cập nhật giá mới trên Yahoo' }, ' ↕ Khách đổi giá') : null)),
         h('a', { class: 'order-title', href: `/item/${b.auctionId}`, target: '_blank', title: b.title }, b.titleVi || b.title),
         h('div', { class: 'order-facts' },
           h('div', {}, h('span', {}, 'Khách'), h('b', {}, b.user?.name || ''), h('div', { class: 'small muted' }, b.user?.email || '')),
@@ -1872,7 +1883,7 @@ async function renderFinance() {
             h('div', {}, h('span', {}, 'Số dư ví khách'), h('b', { style: `color:${enough ? 'var(--ok)' : 'var(--price)'}` }, fmtVnd(b.userBalanceVnd)))),
           b.status === 'won'
             ? h('div', { class: 'order-actions' },
-                h('button', { class: 'btn btn-sm btn-primary', type: 'button', disabled: !enough, title: enough ? '' : 'Số dư ví khách chưa đủ', onclick: async () => {
+                h('button', { class: 'btn btn-sm btn-primary', type: 'button', disabled: !enough || !b.shipConfirmed, title: !b.shipConfirmed ? 'Chưa xác nhận phí ship nội địa (tab Đơn đặt giá)' : enough ? '' : 'Số dư ví khách chưa đủ', onclick: async () => {
                   if (!confirm(`Trừ ${fmtVnd(inv.dueVnd)} từ ví của ${b.user.email} để thanh toán đơn #${b.id}?`)) return;
                   try {
                     await api(`/api/admin/bids/${b.id}/charge-wallet`, { method: 'POST', json: { expectedDueVnd: inv.dueVnd } });

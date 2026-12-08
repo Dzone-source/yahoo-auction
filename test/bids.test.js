@@ -179,7 +179,7 @@ test('quy trình admin: đặt giá -> thắng -> hoàn tất giữ cọc; khác
   await admin.post(`/api/admin/bids/${id}/status`, { status: 'placed' });
 
   assert.equal((await admin.post(`/api/admin/bids/${id}/status`, { status: 'won' })).status, 400); // thiếu giá thắng
-  r = await admin.post(`/api/admin/bids/${id}/status`, { status: 'won', finalPriceJpy: 17500 });
+  r = await admin.post(`/api/admin/bids/${id}/status`, { status: 'won', shipFeeJpy: 0, finalPriceJpy: 17500 });
   assert.equal(r.data.bid.status, 'won');
   assert.equal(r.data.bid.estimate.goodsVnd, 17500 * 170);
   r = await admin.post(`/api/admin/bids/${id}/status`, { status: 'completed' });
@@ -197,7 +197,7 @@ test('thắng nhưng không thanh toán -> mất cọc; thắng đã thanh toán
   let r = await cust.post('/api/bids', { auctionId: 'u1253589055', maxBidJpy: 22000 });
   let id = r.data.bid.id;
   await admin.post(`/api/admin/bids/${id}/status`, { status: 'placed' });
-  await admin.post(`/api/admin/bids/${id}/status`, { status: 'won', finalPriceJpy: 21000 });
+  await admin.post(`/api/admin/bids/${id}/status`, { status: 'won', shipFeeJpy: 0, finalPriceJpy: 21000 });
   r = await admin.post(`/api/admin/bids/${id}/status`, { status: 'forfeited', adminNote: 'Quá hạn thanh toán' });
   assert.equal(r.data.bid.status, 'forfeited');
   assert.equal(r.data.bid.depositStatus, 'forfeited');
@@ -207,7 +207,7 @@ test('thắng nhưng không thanh toán -> mất cọc; thắng đã thanh toán
   r = await cust.post('/api/bids', { auctionId: 'u1253589055', maxBidJpy: 22000 });
   id = r.data.bid.id;
   await admin.post(`/api/admin/bids/${id}/status`, { status: 'placed' });
-  await admin.post(`/api/admin/bids/${id}/status`, { status: 'won', finalPriceJpy: 21000 });
+  await admin.post(`/api/admin/bids/${id}/status`, { status: 'won', shipFeeJpy: 0, finalPriceJpy: 21000 });
   r = await admin.post(`/api/admin/bids/${id}/status`, { status: 'completed', depositAction: 'refund' });
   assert.equal(r.data.bid.depositStatus, 'refunded');
   assert.equal((await cust.get('/api/bids/wallet')).data.balanceVnd, 200000);
@@ -221,7 +221,7 @@ test('admin: thua -> hoàn cọc; từ chối -> hoàn cọc; không trừ quá 
   await admin.post(`/api/admin/bids/${id}/status`, { status: 'placed' });
   r = await admin.post(`/api/admin/bids/${id}/status`, { status: 'lost', adminNote: 'Bị vượt giá' });
   assert.equal(r.data.bid.depositStatus, 'refunded');
-  assert.equal((await admin.post(`/api/admin/bids/${id}/status`, { status: 'won', finalPriceJpy: 1 })).status, 400);
+  assert.equal((await admin.post(`/api/admin/bids/${id}/status`, { status: 'won', shipFeeJpy: 0, finalPriceJpy: 1 })).status, 400);
 
   r = await cust.post('/api/bids', { auctionId: 'u1253589055', maxBidJpy: 30000 });
   r = await admin.post(`/api/admin/bids/${r.data.bid.id}/status`, { status: 'rejected', adminNote: 'Hàng cấm vận chuyển' });
@@ -267,7 +267,7 @@ test('khách hủy đơn đã thắng chưa thanh toán: phải xác nhận, m�
      VALUES (?, 'x5555555555', 'テスト', 30000, 170, 200000, 'held', 'placed', UTC_TIMESTAMP(), UTC_TIMESTAMP())`, [custId])).insertId;
   let r;
   assert.equal((await cust.post(`/api/bids/${id}/cancel`)).status, 400, 'đã đặt trên Yahoo thì không rút được');
-  await admin.post(`/api/admin/bids/${id}/status`, { status: 'won', finalPriceJpy: 29000 });
+  await admin.post(`/api/admin/bids/${id}/status`, { status: 'won', shipFeeJpy: 0, finalPriceJpy: 29000 });
   const before = (await cust.get('/api/bids/wallet')).data.balanceVnd;
   r = await cust.post(`/api/bids/${id}/cancel`);
   assert.equal(r.status, 400);
@@ -307,7 +307,7 @@ test('hàng của shop: tiền hàng tính theo giá gồm thuế 10% (ước t�
     const v1 = (await cust.get('/api/notifications?unread=1')).data.syncVersion;
     assert.notEqual(v1, v0, 'admin đặt giá -> dấu đổi');
     // Admin nhập TIỀN HÀNG KHÁCH TRẢ 19.800 ¥ (đúng số Yahoo báo) -> hóa đơn đúng 19.800 ¥, không cộng thuế thêm
-    const w = await admin.post(`/api/admin/bids/${bid.id}/status`, { status: 'won', finalPriceTaxInJpy: 19800 });
+    const w = await admin.post(`/api/admin/bids/${bid.id}/status`, { status: 'won', shipFeeJpy: 0, finalPriceTaxInJpy: 19800 });
     assert.equal(w.status, 200, JSON.stringify(w.data));
     assert.equal(w.data.bid.finalTotalJpy, 19800);
     assert.notEqual((await cust.get('/api/notifications?unread=1')).data.syncVersion, v1, 'thắng -> dấu đổi');
@@ -396,8 +396,8 @@ test('đơn đã đặt trên Yahoo: không hủy được (kể cả sau khi n�
 
 test('admin sửa giá đơn đã thắng (giá gồm thuế, phí ship, phụ phí): bắt buộc lý do, báo khách; đơn đã thanh toán không sửa được', async () => {
   const id = (await dbQuery(
-    `INSERT INTO bid_requests (user_id, auction_id, title, max_bid_jpy, final_price_jpy, rate_vnd, fee_percent, fee_fixed_vnd, deposit_vnd, deposit_status, status, tax_percent, ship_fee_jpy, ship_status, created_at, updated_at)
-     VALUES (?, 'fix1', 'テスト', 20000, 18000, 170, 0, 0, 200000, 'held', 'won', 10, 500, 'fixed', UTC_TIMESTAMP(), UTC_TIMESTAMP())`, [custId])).insertId;
+    `INSERT INTO bid_requests (user_id, auction_id, title, max_bid_jpy, final_price_jpy, rate_vnd, fee_percent, fee_fixed_vnd, deposit_vnd, deposit_status, status, tax_percent, ship_fee_jpy, ship_status, ship_confirmed_at, created_at, updated_at)
+     VALUES (?, 'fix1', 'テスト', 20000, 18000, 170, 0, 0, 200000, 'held', 'won', 10, 500, 'fixed', UTC_TIMESTAMP(), UTC_TIMESTAMP(), UTC_TIMESTAMP())`, [custId])).insertId;
   let b = (await cust.get('/api/bids?live=0')).data.bids.find((x) => x.id === id);
   assert.equal(b.invoice.goodsJpy, 19800);
   const before = b.invoice.dueVnd;
@@ -430,8 +430,8 @@ test('admin sửa giá đơn đã thắng (giá gồm thuế, phí ship, phụ p
 
 test('đổi tỷ giá: đơn chưa thanh toán tính theo tỷ giá mới, đơn đã thanh toán giữ nguyên; thanh toán báo lại nếu số tiền vừa đổi', async () => {
   const mk = (status) => dbQuery(
-    `INSERT INTO bid_requests (user_id, auction_id, title, max_bid_jpy, final_price_jpy, final_total_jpy, rate_vnd, fee_percent, fee_fixed_vnd, deposit_vnd, deposit_status, status, created_at, updated_at)
-     VALUES (?, ?, 'テスト', 20000, ?, ?, 160, 0, 0, 100000, ?, ?, UTC_TIMESTAMP(), UTC_TIMESTAMP())`,
+    `INSERT INTO bid_requests (user_id, auction_id, title, max_bid_jpy, final_price_jpy, final_total_jpy, rate_vnd, fee_percent, fee_fixed_vnd, deposit_vnd, deposit_status, status, ship_confirmed_at, created_at, updated_at)
+     VALUES (?, ?, 'テスト', 20000, ?, ?, 160, 0, 0, 100000, ?, ?, UTC_TIMESTAMP(), UTC_TIMESTAMP(), UTC_TIMESTAMP())`,
     [custId, `rt${status.slice(0, 2)}${String(Date.now()).slice(-8)}`, status === 'pending' ? null : 10000, status === 'pending' ? null : 10000, status === 'completed' ? 'captured' : 'held', status]).then((r) => r.insertId);
   const pendingId = await mk('pending');
   const wonId = await mk('won');
@@ -469,9 +469,9 @@ test('hạn thanh toán 3 ngày: hiện hạn cho khách, nhắc trước 24 gi�
   assert.equal(s0.paymentDeadlineDays, 3);
   assert.equal(s0.paymentAutoForfeit, false);
   const mk = (hoursAgo) => dbQuery(
-    `INSERT INTO bid_requests (user_id, auction_id, title, max_bid_jpy, final_price_jpy, final_total_jpy, rate_vnd, fee_percent, fee_fixed_vnd, deposit_vnd, deposit_status, status, won_at, created_at, updated_at)
-     VALUES (?, ?, 'テスト', 20000, 10000, 10000, 170, 0, 0, 100000, 'held', 'won', UTC_TIMESTAMP() - INTERVAL ? HOUR, UTC_TIMESTAMP(), UTC_TIMESTAMP())`,
-    [custId, `pd${hoursAgo}${String(Date.now()).slice(-6)}`, hoursAgo]).then((r) => r.insertId);
+    `INSERT INTO bid_requests (user_id, auction_id, title, max_bid_jpy, final_price_jpy, final_total_jpy, rate_vnd, fee_percent, fee_fixed_vnd, deposit_vnd, deposit_status, status, won_at, ship_confirmed_at, created_at, updated_at)
+     VALUES (?, ?, 'テスト', 20000, 10000, 10000, 170, 0, 0, 100000, 'held', 'won', UTC_TIMESTAMP() - INTERVAL ? HOUR, UTC_TIMESTAMP() - INTERVAL ? HOUR, UTC_TIMESTAMP(), UTC_TIMESTAMP())`,
+    [custId, `pd${hoursAgo}${String(Date.now()).slice(-6)}`, hoursAgo, hoursAgo]).then((r) => r.insertId);
   const fresh = await mk(1);
   const soon = await mk(60);
   const late = await mk(80);
@@ -571,6 +571,40 @@ test('admin báo "bị vượt giá" trên Yahoo -> khách được báo đổi 
   assert.equal(b.placedOnYahoo, true);
 });
 
+test('admin xác nhận phí ship rồi khách mới thanh toán được; hạn thanh toán tính từ lúc xác nhận', async () => {
+  await dbQuery("UPDATE bid_requests SET status = 'cancelled', deposit_status = 'refunded' WHERE user_id = ? AND status IN ('pending','placed')", [custId]);
+  await admin.post(`/api/admin/users/${custId}/wallet`, { amountVnd: 4000000, note: 'test ship' });
+  const r = await cust.post('/api/bids', { auctionId: 'u1253589055', maxBidJpy: 20000 });
+  assert.equal(r.status, 201, JSON.stringify(r.data));
+  const id = r.data.bid.id;
+  await admin.post(`/api/admin/bids/${id}/status`, { status: 'placed' });
+  // Báo thắng, để trống phí ship -> chờ xác nhận
+  const w = await admin.post(`/api/admin/bids/${id}/status`, { status: 'won', finalPriceJpy: 18000 });
+  assert.equal(w.status, 200, JSON.stringify(w.data));
+  assert.equal(w.data.bid.shipConfirmed, false);
+  let b = (await cust.get('/api/bids?live=0')).data.bids.find((x) => x.id === id);
+  assert.equal(b.payDueAt, null, 'chưa xác nhận ship -> chưa có hạn');
+  const wonNote = (await cust.get('/api/notifications')).data.notifications.find((n) => n.bidId === id && /thắng/.test(n.title));
+  assert.match(wonNote.message, /đang xác nhận phí ship/);
+  const p1 = await cust.post(`/api/bids/${id}/pay`, { expectedDueVnd: b.invoice.dueVnd });
+  assert.equal(p1.status, 409);
+  assert.match(p1.data.error, /chờ xác nhận phí ship/);
+  assert.equal((await admin.post(`/api/admin/bids/${id}/status`, { status: 'completed' })).status, 400, 'admin cũng phải xác nhận ship trước');
+  // Admin xác nhận phí ship 800 ¥
+  assert.equal((await admin.post(`/api/admin/bids/${id}/ship-confirm`, {})).status, 400);
+  const c = await admin.post(`/api/admin/bids/${id}/ship-confirm`, { shipFeeJpy: 800 });
+  assert.equal(c.status, 200, JSON.stringify(c.data));
+  assert.equal(c.data.bid.shipConfirmed, true);
+  assert.equal(c.data.bid.shipFeeJpy, 800);
+  b = (await cust.get('/api/bids?live=0')).data.bids.find((x) => x.id === id);
+  assert.ok(Math.abs(new Date(b.payDueAt).getTime() - (Date.now() + 3 * 86400e3)) < 120e3, 'hạn = lúc xác nhận + 3 ngày');
+  assert.equal(b.invoice.shipFeeJpy, 800);
+  const n = (await cust.get('/api/notifications')).data.notifications.find((x) => x.bidId === id && /sẵn sàng thanh toán/.test(x.title));
+  assert.ok(n, 'khách được báo hóa đơn sẵn sàng');
+  const p2 = await cust.post(`/api/bids/${id}/pay`, { expectedDueVnd: b.invoice.dueVnd });
+  assert.equal(p2.status, 200, JSON.stringify(p2.data));
+});
+
 test('phí thanh toán 330 ¥/đơn: chốt theo đơn lúc đặt, cộng vào ước tính và hóa đơn', async () => {
   assert.equal((await admin.put('/api/admin/settings', { paymentFeeJpy: -1 })).status, 400);
   let r = await admin.put('/api/admin/settings', { paymentFeeJpy: 330 });
@@ -588,7 +622,7 @@ test('phí thanh toán 330 ¥/đơn: chốt theo đơn lúc đặt, cộng vào 
   // Admin đổi phí sau khi khách đặt -> đơn này vẫn giữ 330 ¥
   await admin.put('/api/admin/settings', { paymentFeeJpy: 500 });
   await admin.post(`/api/admin/bids/${id}/status`, { status: 'placed' });
-  r = await admin.post(`/api/admin/bids/${id}/status`, { status: 'won', finalPriceJpy: 11000, shipFeeJpy: 0 });
+  r = await admin.post(`/api/admin/bids/${id}/status`, { status: 'won', shipFeeJpy: 0, finalPriceJpy: 11000, shipFeeJpy: 0 });
   const inv = r.data.bid.invoice;
   assert.equal(inv.goodsVnd, 1870000);
   assert.equal(inv.payFeeJpy, 330);

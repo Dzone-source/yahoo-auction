@@ -2141,7 +2141,8 @@ async function renderOrders() {
     return h('div', { class: `invoice${inv.paid ? ' paid' : ''}` },
       h('div', { class: 'invoice-title' }, inv.paid ? '✓ Hóa đơn đã thanh toán' : b.status === 'won' ? 'Hóa đơn – chờ thanh toán' : 'Hóa đơn'),
       row(`Tiền hàng (${yen(inv.goodsJpy)} × ${b.rateVnd.toLocaleString('vi-VN')})`, fmtVnd(inv.goodsVnd)),
-      row(`Ship nội địa Nhật${inv.shipFeeJpy !== null && inv.shipFeeJpy !== undefined ? ` (${yen(inv.shipFeeJpy)})` : ''}`, inv.shipPending ? 'chưa có' : fmtVnd(inv.shipVnd)),
+      row(`Ship nội địa Nhật${inv.shipFeeJpy !== null && inv.shipFeeJpy !== undefined ? ` (${yen(inv.shipFeeJpy)})` : ''}`,
+        b.status === 'won' && !b.shipConfirmed ? 'chờ xác nhận' : inv.shipPending ? 'chưa có' : inv.shipFeeJpy === 0 ? '0 ₫ (người bán trả)' : fmtVnd(inv.shipVnd)),
       row('Phí đặt hộ', fmtVnd(inv.feeVnd)),
       inv.payFeeJpy ? row(`Phí thanh toán (${yen(inv.payFeeJpy)})`, fmtVnd(inv.payFeeVnd)) : null,
       inv.extraFeeVnd ? row('Phụ phí (ship nội địa…)', fmtVnd(inv.extraFeeVnd)) : null,
@@ -2152,7 +2153,11 @@ async function renderOrders() {
       inv.paid ? null : payDueLine(b),
       h('div', { class: 'small muted', style: 'margin-top:4px' }, 'Chưa gồm phí vận chuyển Nhật–Việt (cân và thanh toán khi hàng về kho Việt Nam). ',
         h('a', { href: '/shipping', 'data-link': true }, 'Bảng giá ship')),
-      b.status === 'won'
+      // Chưa xác nhận phí ship nội địa: chưa cho thanh toán / nạp tiền.
+      b.status === 'won' && !b.shipConfirmed
+        ? h('div', { class: 'ship-wait' }, '⏳ Đang chờ Omise xác nhận phí ship nội địa Nhật với người bán. Khi hóa đơn đầy đủ bạn sẽ được báo để thanh toán (hạn thanh toán tính từ lúc đó).')
+        : null,
+      b.status === 'won' && b.shipConfirmed
         ? h('div', { class: 'order-actions', style: 'margin-top:8px' },
             canPay
               ? h('button', { class: 'btn btn-primary', type: 'button', onclick: async () => {
@@ -2164,7 +2169,7 @@ async function renderOrders() {
                     renderOrders();
                   } catch (ex) {
                     toast(ex.message, true);
-                    if (ex.code === 'amount_changed') renderOrders(); // hiện số tiền mới
+                    if (ex.code === 'amount_changed' || ex.code === 'ship_unconfirmed') renderOrders(); // hiện số tiền / trạng thái mới
                   }
                 } }, `Thanh toán ${fmtVnd(inv.dueVnd)} bằng số dư`)
               : h('div', { class: 'inv-short' },
@@ -2822,7 +2827,10 @@ let pollTimer = null;
 
 // Đồng bộ ngay với thay đổi từ admin (thắng/thua, giá, phí ship, giao hàng, nạp tiền…): máy chủ trả "dấu phiên bản"
 // dữ liệu của khách; dấu đổi -> bỏ dữ liệu đã lưu đệm và vẽ lại trang đang xem (giữ vị trí cuộn).
-let lastSync = null;
+// Mốc phiên bản lưu cùng dữ liệu đệm của tab (sessionStorage): tải lại trang mà dữ liệu đệm đã cũ -> vẫn phát hiện.
+const SYNC_KEY = 'dgn:syncVersion';
+let lastSync = (() => { try { return sessionStorage.getItem(SYNC_KEY); } catch { return null; } })();
+const saveSync = (v) => { lastSync = v; try { sessionStorage.setItem(SYNC_KEY, v); } catch { /* bỏ qua */ } };
 const SYNC_PAGES = /^\/(orders|cart|account|item\/)/;
 // Tỷ giá đổi (admin sửa / tự cập nhật DCOM) -> áp dụng ngay cho trang đang mở: giá VND, ước tính, số dư ~¥.
 let rateRefreshPending = false;
@@ -2856,17 +2864,17 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) refr
 function syncFromServer(data) {
   if (data?.jpyToVnd) applyServerRate(data.jpyToVnd);
   if (!data?.syncVersion) return;
-  if (lastSync === null) { lastSync = data.syncVersion; return; }
+  if (lastSync === null) { saveSync(data.syncVersion); return; }
   if (data.syncVersion === lastSync) return;
   pageCache.dropUser();
   if (currentUser && data.balanceVnd !== undefined && data.balanceVnd !== currentUser.balanceVnd) {
     currentUser.balanceVnd = data.balanceVnd;
     renderUserMenu();
   }
-  if (!SYNC_PAGES.test(location.pathname)) { lastSync = data.syncVersion; return; }
+  if (!SYNC_PAGES.test(location.pathname)) { saveSync(data.syncVersion); return; }
   // Khách đang thao tác: giữ nguyên, lần kiểm tra sau (hoặc khi đóng hộp thoại) sẽ cập nhật.
   if (!canSoftRefresh()) return;
-  lastSync = data.syncVersion;
+  saveSync(data.syncVersion);
   route({ soft: true });
 }
 

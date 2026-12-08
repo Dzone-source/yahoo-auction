@@ -25,6 +25,12 @@ export const syncMsFor = (endTime) => (isNearEnd(endTime) ? NEAR_END_SYNC_MS : P
 export function getShippingCached(item, prefCode = '27') {
   return shipCache.wrap(`${item.id}|${prefCode}`, () => yahoo.getShipping(item, prefCode));
 }
+/** Đọc lại phí ship từ Yahoo ngay (bỏ bản lưu đệm). */
+export async function getShippingFresh(item, prefCode = '27') {
+  const ship = await yahoo.getShipping(item, prefCode);
+  shipCache.set(`${item.id}|${prefCode}`, ship);
+  return ship;
+}
 
 /**
  * Lấy sản phẩm (bộ nhớ đệm PRICE_SYNC_MS). fresh = true: luôn tải lại từ Yahoo.

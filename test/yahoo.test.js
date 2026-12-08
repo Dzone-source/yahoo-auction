@@ -202,3 +202,34 @@ test('mô tả: link phiên Yahoo -> trang sản phẩm trên web; link Yahoo kh
   assert.ok(!/yahoo/i.test(out));
   assert.match(out, /href="https:\/\/example.com\/x"/);
 });
+
+test('phí ship: chỉ "người bán trả" khi Yahoo ghi người bán chịu; cách gửi 0 ¥ của đơn người mua chịu và nhận trực tiếp bị bỏ qua', async () => {
+  const realFetch = globalThis.fetch;
+  let methods = [];
+  globalThis.fetch = async () => Response.json({ prefecture: '大阪府', methods });
+  try {
+    const winner = { id: 'x1', chargeForShipping: 'winner', shippingInput: 'NOW' };
+    // Người bán chịu ship -> miễn phí (không cần hỏi API)
+    assert.equal((await getShipping({ ...winner, chargeForShipping: 'seller' })).status, 'free');
+    // Người mua chịu, có cách gửi 0 ¥ (phí theo cỡ chưa nhập) + cách gửi có giá -> lấy cách có giá
+    methods = [{ name: 'おてがる配送', shippingPrice: 0 }, { name: '宅急便（ヤマト運輸）', shippingPrice: 1300 }];
+    let r = await getShipping(winner);
+    assert.equal(r.status, 'fixed');
+    assert.equal(r.feeJpy, 1300);
+    // Chỉ có nhận trực tiếp (0 ¥) và cách gửi chưa có giá -> KHÔNG coi là miễn phí
+    methods = [{ name: '手渡し', shippingPrice: 0 }, { name: 'ゆうパック' }];
+    r = await getShipping(winner);
+    assert.notEqual(r.status, 'free');
+    assert.equal(r.feeJpy, null);
+    // Người mua chịu, chỉ có cách gửi 0 ¥ -> chưa rõ, chờ người bán báo (không phải miễn phí)
+    methods = [{ name: '宅急便', shippingPrice: 0 }];
+    r = await getShipping({ ...winner, shippingInput: 'LATER' });
+    assert.equal(r.status, 'later');
+    // Nhận trực tiếp rẻ hơn nhưng bị bỏ qua -> lấy cách gửi hàng
+    methods = [{ name: '店頭受取', shippingPrice: 0 }, { name: 'ゆうパケット', shippingPrice: 230 }];
+    r = await getShipping({ ...winner, chargeForShipping: null });
+    assert.equal(r.feeJpy, 230);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});

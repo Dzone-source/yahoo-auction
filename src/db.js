@@ -354,6 +354,13 @@ async function migrate(p) {
         (SELECT MIN(e.created_at) FROM order_events e WHERE e.bid_id = b.id AND e.kind = 'won'), b.updated_at)
       WHERE b.status IN ('won','completed','forfeited') AND b.won_at IS NULL`);
   }
+  // Admin đã xác nhận phí ship nội địa Nhật của đơn thắng -> khách mới thanh toán được; hạn thanh toán tính từ lúc này.
+  // Đơn cũ: đã thanh toán, hoặc đơn thắng đã có phí ship cụ thể -> coi như đã xác nhận (lúc thắng).
+  if (!(await column('bid_requests', 'ship_confirmed_at'))) {
+    await p.query('ALTER TABLE bid_requests ADD COLUMN ship_confirmed_at DATETIME NULL');
+    await p.query(`UPDATE bid_requests SET ship_confirmed_at = COALESCE(won_at, updated_at)
+      WHERE status IN ('completed','forfeited') OR (status = 'won' AND ship_status = 'fixed' AND ship_fee_jpy IS NOT NULL)`);
+  }
   if (!(await column('bid_requests', 'final_total_jpy'))) {
     await p.query('ALTER TABLE bid_requests ADD COLUMN final_total_jpy INT UNSIGNED NULL');
   }

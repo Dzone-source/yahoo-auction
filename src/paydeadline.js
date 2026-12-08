@@ -16,7 +16,8 @@ const name = (b) => String(b.title_vi || b.title || '').slice(0, 80);
 export async function checkPaymentDeadlines(now = Date.now()) {
   const s = await getSettings();
   const days = s.paymentDeadlineDays;
-  const rows = await query("SELECT * FROM bid_requests WHERE status = 'won' AND won_at IS NOT NULL ORDER BY won_at LIMIT 1000");
+  // Chỉ đơn đã xác nhận phí ship (khách thanh toán được) mới tính hạn.
+  const rows = await query("SELECT * FROM bid_requests WHERE status = 'won' AND ship_confirmed_at IS NOT NULL ORDER BY ship_confirmed_at LIMIT 1000");
   const out = { reminded: 0, overdue: 0, forfeited: 0 };
   for (const b of rows) {
     const due = payDueAt(b, days);

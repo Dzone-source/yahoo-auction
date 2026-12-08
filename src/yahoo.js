@@ -384,6 +384,9 @@ export const PREFECTURES = {
  * status: free (người bán trả) | fixed (có giá) | later (người bán báo sau) | arrival (trả khi nhận) | unknown
  * feeJpy: phí rẻ nhất trong các cách gửi (null nếu chưa biết).
  */
+// Nhận trực tiếp (không phải gửi hàng): 手渡し, 直接取引/直接引き取り, 店頭受取, 来店, 現地引き取り, 引き取りのみ.
+const PICKUP_RE = /手渡し|直接(取引|引き?取り|受け?渡し)|店頭|来店|現地引き?取り|引き?取りのみ/;
+
 export async function getShipping(item, prefCode = '27') {
   const base = { prefCode, prefecture: PREFECTURES[prefCode] || null, methods: [], feeJpy: null, methodName: null, size: null };
   if (item.chargeForShipping === 'seller') return { ...base, status: 'free', feeJpy: 0 };
@@ -405,7 +408,11 @@ export async function getShipping(item, prefCode = '27') {
     priceJpy: Number.isFinite(m.shippingPrice) ? m.shippingPrice : null,
     official: !!m.isOfficialDelivery,
   }));
-  const priced = methods.filter((m) => m.priceJpy !== null);
+  // Chỉ tính các cách GỬI HÀNG (bỏ nhận trực tiếp / tới lấy tại cửa hàng – kho Nhật không tới lấy được).
+  // Người mua chịu ship (winner): giá 0 ¥ không có nghĩa là miễn phí (phí theo cỡ chưa nhập, hoặc nhận trực tiếp)
+  // -> bỏ qua; chỉ coi là miễn phí khi Yahoo ghi người bán chịu ship (chargeForShipping = seller, đã xử lý ở trên).
+  const shippable = methods.filter((m) => !PICKUP_RE.test(m.name || ''));
+  const priced = shippable.filter((m) => m.priceJpy !== null && (m.priceJpy > 0 || item.chargeForShipping !== 'winner'));
   const cheapest = priced.sort((a, b) => a.priceJpy - b.priceJpy)[0];
   const result = {
     ...base,

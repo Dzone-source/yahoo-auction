@@ -166,7 +166,7 @@ test('hóa đơn: thắng có phụ phí, khách thanh toán bằng số dư (tr
   let r = await cust.post('/api/bids', { auctionId: 'u1253589055', maxBidJpy: 20000 });
   const id = r.data.bid.id; // số dư 450k -> 250k
   await admin.post(`/api/admin/bids/${id}/status`, { status: 'placed' });
-  r = await admin.post(`/api/admin/bids/${id}/status`, { status: 'won', finalPriceJpy: 2000, extraFeeVnd: 50000 });
+  r = await admin.post(`/api/admin/bids/${id}/status`, { status: 'won', shipFeeJpy: 0, finalPriceJpy: 2000, extraFeeVnd: 50000 });
   // 2.000 × 170 = 340.000; phí 5% = 17.000 + 30.000 = 47.000; phụ phí 50.000 -> 437.000; trừ cọc 200.000 -> 237.000
   assert.deepEqual(
     { total: r.data.bid.invoice.totalVnd, due: r.data.bid.invoice.dueVnd, dep: r.data.bid.invoice.depositAppliedVnd },
@@ -194,7 +194,7 @@ test('admin thu từ ví: báo thiếu số dư; nạp thêm rồi thu được'
   let r = await cust.post('/api/bids', { auctionId: 'u1253589055', maxBidJpy: 20000 }); // -> 213k
   const id = r.data.bid.id;
   await admin.post(`/api/admin/bids/${id}/status`, { status: 'placed' });
-  await admin.post(`/api/admin/bids/${id}/status`, { status: 'won', finalPriceJpy: 5000 }); // 850k + 72.5k = 922.5k - 200k = 722.5k
+  await admin.post(`/api/admin/bids/${id}/status`, { status: 'won', shipFeeJpy: 0, finalPriceJpy: 5000 }); // 850k + 72.5k = 922.5k - 200k = 722.5k
   r = await admin.post(`/api/admin/bids/${id}/charge-wallet`);
   assert.equal(r.status, 402);
   assert.match(r.data.error, /chưa đủ/);
@@ -212,7 +212,7 @@ test('hóa đơn nhỏ hơn tiền cọc: không thu thêm, hoàn phần cọc d
   const id = r.data.bid.id;
   await admin.post(`/api/admin/bids/${id}/status`, { status: 'placed' });
   // 800 × 170 = 136.000 + 5% 6.800 + 30.000 = 172.800 < cọc 200.000
-  r = await admin.post(`/api/admin/bids/${id}/status`, { status: 'won', finalPriceJpy: 800 });
+  r = await admin.post(`/api/admin/bids/${id}/status`, { status: 'won', shipFeeJpy: 0, finalPriceJpy: 800 });
   assert.equal(r.data.bid.invoice.totalVnd, 172800);
   assert.equal(r.data.bid.invoice.depositAppliedVnd, 172800);
   assert.equal(r.data.bid.invoice.dueVnd, 0);
