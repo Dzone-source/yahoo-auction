@@ -2164,6 +2164,7 @@ async function renderOrders() {
         h('div', { class: 'order-actions' },
           // Đổi giá: cùng hộp đặt giá như giỏ hàng (ô nhập có dấu chấm, nút bước giá, ước tính tiền).
           OPEN_BID.includes(b.status) ? h('button', { class: 'btn btn-sm btn-primary', type: 'button', onclick: () => quickBidDialog(b.auctionId, { bidId: b.id, onDone: () => renderOrders() }) }, '✏️ Đổi giá') : null,
+          OPEN_BID.includes(b.status) ? refreshPriceButton(b) : null,
           cancelOrderButton(b),
 
           b.status === 'completed' && !b.finishedAt
@@ -2171,6 +2172,26 @@ async function renderOrders() {
                 ? h('button', { class: 'btn btn-sm btn-primary', type: 'button', onclick: () => deliveryDialog(b) }, b.delivery ? '🚚 Đổi cách nhận hàng' : '🚚 Tùy chọn giao hàng')
                 : null)
             : null)));
+  }
+
+  // Khách tự lấy giá mới nhất từ Yahoo (hữu ích lúc cuối giờ); máy chủ giới hạn 1 lần / 15 giây.
+  function refreshPriceButton(b) {
+    const btn = h('button', { class: 'btn btn-sm', type: 'button', onclick: async () => {
+      btn.disabled = true;
+      btn.textContent = '⏳ Đang cập nhật…';
+      try {
+        const r = await api(`/api/bids/${b.id}/refresh`, { method: 'POST', json: {} });
+        const l = r.bid.live;
+        await pageCache.refresh('/api/bids').catch(() => {});
+        if (l) toast(`Giá hiện tại trên Yahoo: ${yen(l.priceTaxIn || l.price)}${l.taxPercent ? ' (gồm thuế)' : ''} · ${l.bids} lượt`);
+        renderOrders();
+      } catch (ex) {
+        toast(ex.message, true);
+        btn.disabled = false;
+        btn.textContent = '🔄 Cập nhật giá';
+      }
+    } }, '🔄 Cập nhật giá');
+    return btn;
   }
 
   function invoiceBox(b) {

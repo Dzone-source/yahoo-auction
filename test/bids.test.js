@@ -731,6 +731,26 @@ test('Yahoo tạm từ chối (HTTP 500): trang sản phẩm dùng bản cũ, t�
   }
 });
 
+test('khách tự "Cập nhật giá" đơn đang đấu: đọc lại Yahoo, giới hạn 15 giây, chỉ đơn của mình và đang đấu', async () => {
+  const { clearItemCache } = await import('../src/items.js');
+  await dbQuery("UPDATE bid_requests SET status = 'cancelled', deposit_status = 'refunded' WHERE user_id = ? AND status IN ('pending','placed')", [custId]);
+  await admin.post(`/api/admin/users/${custId}/wallet`, { amountVnd: 300000, note: 'test cập nhật giá' });
+  const r = await cust.post('/api/bids', { auctionId: 'u1253589055', maxBidJpy: 20000 });
+  assert.equal(r.status, 201, JSON.stringify(r.data));
+  const id = r.data.bid.id;
+  clearItemCache();
+  const n0 = yahooItemFetches;
+  const a = await cust.post(`/api/bids/${id}/refresh`);
+  assert.equal(a.status, 200, JSON.stringify(a.data));
+  assert.equal(a.data.bid.live.price, 16000);
+  assert.ok(yahooItemFetches > n0, 'đọc lại Yahoo');
+  const b = await cust.post(`/api/bids/${id}/refresh`);
+  assert.equal(b.status, 429, 'bấm liên tục: chờ 15 giây');
+  assert.match(b.data.error, /thử lại sau \d+ giây/);
+  assert.equal((await admin.post(`/api/bids/${id}/refresh`)).status, 404, 'đơn của người khác');
+  await cust.post(`/api/bids/${id}/cancel`);
+});
+
 test('phí thanh toán 330 ¥/đơn: chốt theo đơn lúc đặt, cộng vào ước tính và hóa đơn', async () => {
   assert.equal((await admin.put('/api/admin/settings', { paymentFeeJpy: -1 })).status, 400);
   let r = await admin.put('/api/admin/settings', { paymentFeeJpy: 330 });

@@ -62,6 +62,8 @@ const toMysqlDate = (d) => (d ? new Date(d).toISOString().slice(0, 19).replace('
 
 export const STATUSES = ['pending', 'placed', 'won', 'lost', 'rejected', 'cancelled', 'completed', 'forfeited'];
 const OPEN_STATUSES = ['pending', 'placed'];
+const REFRESH_GAP_MS = 15 * 1000;
+const refreshAt = new Map(); // khách -> lúc bấm "Cập nhật giá" gần nhất
 const MIN_MINUTES_BEFORE_END = 5;
 const MAX_JPY = 100_000_000;
 const MAX_VND = 100_000_000_000;
@@ -491,6 +493,25 @@ export function bidsRouter() {
   }));
 
   // Khách hủy đơn (chỉ khi còn chờ duyệt) -> hoàn cọc.
+  // Khách tự cập nhật giá hiện tại của đơn đang đấu (vd lúc cuối giờ).
+  // Mỗi khách tối đa 1 lần / 15 giây; mọi người dùng chung bản tải mới nhất (Yahoo chỉ được hỏi tối đa 1 lần / 15 giây / phiên).
+  r.post('/:id/refresh', wrap(async (req, res) => {
+    const id = Number(req.params.id);
+    const last = refreshAt.get(req.user.id) || 0;
+    const wait = Math.ceil((last + REFRESH_GAP_MS - Date.now()) / 1000);
+    if (wait > 0) throw new HttpError(429, `Vừa cập nhật xong, thử lại sau ${wait} giây.`);
+    const bid = await one('SELECT * FROM bid_requests WHERE id = ? AND user_id = ?', [id, req.user.id]);
+    if (!bid) throw new HttpError(404, 'Không tìm thấy đơn.');
+    if (!OPEN_STATUSES.includes(bid.status)) throw new HttpError(400, 'Chỉ cập nhật giá cho đơn đang đấu giá.');
+    refreshAt.set(req.user.id, Date.now());
+    if (refreshAt.size > 5000) refreshAt.delete(refreshAt.keys().next().value);
+    await getItemCached(bid.auction_id, { maxAgeMs: REFRESH_GAP_MS }).then((it) => {
+      if (it.stale) throw new HttpError(503, it.staleReason || 'Yahoo đang tạm không phản hồi, vui lòng thử lại sau.');
+    });
+    const live = (await liveInfo([bid.auction_id])).get(bid.auction_id) ?? null;
+    res.json({ bid: publicBid(bid, live) });
+  }));
+
   r.post('/:id/cancel', wrap(async (req, res) => {
     const id = Number(req.params.id);
     const result = await withTransaction(async (c) => {
