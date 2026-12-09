@@ -33,7 +33,7 @@ import { processRouter, processAdminRouter, processConfig } from './process.js';
 import { pagesRouter, landingHtml, LANDING_SLUGS } from './landing.js';
 import { remoteLoginRouter } from './remote-login.js';
 import { yahooConnectPublicRouter, yahooConnectAdminRouter } from './yahoo-connect.js';
-import { securityHeaders, pageMeta, renderHead, baseUrl, robotsTxt, sitemapXml } from './seo.js';
+import { securityHeaders, pageMeta, renderHead, baseUrl, robotsTxt, sitemapXml, homeHtml } from './seo.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
@@ -375,7 +375,7 @@ export function createApp() {
       /* lỗi meta không được làm hỏng trang */
     }
     // Trang đích SEO: trả sẵn nội dung trong <main> để máy tìm kiếm đọc được ngay.
-    const lp = landingHtml(req.path.slice(1));
+    const lp = req.path === '/' && name === 'index.html' ? homeHtml() : landingHtml(req.path.slice(1));
     if (lp) html = html.replace(/<main id="app" class="wrap" tabindex="-1">[\s\S]*?<\/main>/, `<main id="app" class="wrap" tabindex="-1">${lp}</main>`);
     res.type('html').send(html);
   };

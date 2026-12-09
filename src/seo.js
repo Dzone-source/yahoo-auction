@@ -1,6 +1,8 @@
 // SEO (thẻ meta theo từng trang, robots.txt, sitemap.xml) và header bảo mật HTTP.
+import fs from 'node:fs';
 import { getItemCached } from './items.js';
 import * as yahoo from './yahoo.js';
+import { translateMany } from './translate.js';
 import { LANDING, landingJsonLd } from './landing.js';
 
 export const SITE_NAME = 'Omise';
@@ -17,6 +19,22 @@ export const CATEGORIES = [
   [23140, 'Phụ kiện, đồng hồ'], [20000, 'Đồ cổ, sưu tầm'], [24242, 'Sở thích, văn hóa'], [22152, 'Âm nhạc'],
   [21600, 'Sách, tạp chí'], [24698, 'Thể thao, dã ngoại'], [42177, 'Làm đẹp, sức khỏe'], [26318, 'Ô tô, xe máy'],
 ];
+
+const CAT_ICONS = { 25464: '🎮', 23632: '📷', 23336: '💻', 23000: '👗', 23140: '⌚', 20000: '🏺', 24242: '🎨', 22152: '🎵', 21600: '📚', 24698: '⛳', 42177: '💄', 26318: '🚗' };
+
+/** Tiêu đề trang danh mục – giao diện (public/app.js) dùng đúng công thức này để Google thấy cùng một tiêu đề. */
+export const categoryTitle = (name) => `${name} Nhật cũ & mới – Đấu giá hộ Yahoo | ${BRAND}`;
+
+// Ngày cập nhật nội dung tĩnh (sitemap lastmod): lúc sửa file trang đích / lúc khởi động.
+const STATIC_LASTMOD = (() => {
+  try {
+    return fs.statSync(new URL('./landing.js', import.meta.url)).mtime.toISOString().slice(0, 10);
+  } catch {
+    return new Date().toISOString().slice(0, 10);
+  }
+})();
+
+const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]);
 
 // Trang riêng tư / chỉ dùng khi đã đăng nhập: không cho máy tìm kiếm lập chỉ mục.
 const PRIVATE_PATHS = ['/login', '/register', '/forgot-password', '/reset-password', '/account', '/orders', '/cart', '/admin', '/verify-email'];
@@ -65,11 +83,16 @@ export async function pageMeta(req) {
     const q = clip(Array.isArray(req.query.q) ? req.query.q[0] : req.query.q, 80);
     const cat = CATEGORIES.find(([id]) => String(id) === String(req.query.category || ''));
     const label = q || (cat ? cat[1] : 'Sản phẩm');
-    m.title = cat && !q ? `${clip(label, 26)} Nhật cũ & mới – Đấu giá hộ Yahoo | ${BRAND}` : `${clip(label, 36)} – Đấu giá hộ Yahoo Nhật | ${BRAND}`;
+    m.title = cat && !q ? categoryTitle(clip(label, 26)) : `${clip(label, 36)} – Đấu giá hộ Yahoo Nhật | ${BRAND}`;
     m.description = clip(`Mua ${label.toLowerCase()} Nhật cũ và mới trên Yahoo Auction qua dịch vụ đấu giá hộ Omise: dịch tiếng Việt, giá quy đổi VND, ship hàng Nhật về Việt Nam.`, 160);
     // Trang tìm kiếm theo từ khóa tự do: không lập chỉ mục (tránh trang mỏng/trùng); trang danh mục thì có.
     if (q) m.robots = 'noindex, follow';
     m.canonical = cat && !q ? `${base}/search?category=${cat[0]}` : `${base}/search`;
+    if (cat && !q) {
+      m.type = 'website';
+      m.crumbs = [['Trang chủ', `${base}/`], [cat[1], m.canonical]];
+      m.collection = { name: `${cat[1]} – Yahoo! Auctions Nhật Bản`, url: m.canonical };
+    }
   } else if (p.startsWith('/item/')) {
     const id = yahoo.parseAuctionId(req.params.id || p.slice(6));
     if (!id) {
@@ -78,17 +101,45 @@ export async function pageMeta(req) {
     }
     m.canonical = `${base}/item/${id}`;
     m.type = 'product';
+    let item;
     try {
-      const item = await Promise.race([getItemCached(id), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 3000))]);
-      const name = clip(item.title, 44);
-      m.title = `${name} – Đấu giá Nhật | ${BRAND}`;
-      const price = Number(item.price) ? `Giá hiện tại ${Number(item.price).toLocaleString('ja-JP')} ¥. ` : '';
-      m.description = clip(`${price}Đặt giá hộ "${item.title}" trên Yahoo! Auctions Nhật Bản qua Omise, xem mô tả tiếng Việt, thanh toán VND, ship về Việt Nam.`, 160);
-      if (item.images?.[0]) m.image = `${base}/img?url=${encodeURIComponent(item.images[0])}`;
-      m.product = { name: item.title, image: item.images?.[0] ? m.image : undefined, price: Number(item.price) || null, open: item.status ? item.status === 'open' : true };
-    } catch {
+      item = await withTimeout(getItemCached(id), 3000);
+    } catch (err) {
       m.title = `Sản phẩm ${id} – Đấu giá Yahoo Nhật | ${BRAND}`;
+      // Yahoo báo không có sản phẩm (đã xóa…): không lập chỉ mục trang trống. Chậm/lỗi mạng thì để Google thử lại sau.
+      if (err instanceof yahoo.YahooError && [400, 404].includes(err.status)) m.robots = 'noindex, follow';
+      return m;
     }
+    // Tiêu đề tiếng Việt (bản dịch có bộ nhớ đệm; chậm thì dùng tiêu đề gốc) – khớp tiêu đề giao diện đặt sau khi tải.
+    let viTitle = item.title;
+    try {
+      viTitle = (await withTimeout(translateMany([item.title]), 1500)).texts?.[0] || item.title;
+    } catch {
+      /* dùng tiêu đề gốc */
+    }
+    const open = item.status ? item.status === 'open' : true;
+    const priceIn = Number(item.priceTaxIn) > Number(item.price) ? Number(item.priceTaxIn) : Number(item.price) || null;
+    m.title = `${clip(viTitle, 44)} – Đấu giá Nhật | ${BRAND}`;
+    const price = priceIn ? `Giá ${open ? 'hiện tại' : 'cuối'} ${priceIn.toLocaleString('ja-JP')} ¥. ` : '';
+    m.description = clip(`${price}${open ? 'Đặt giá hộ' : 'Phiên đã kết thúc:'} "${viTitle}" trên Yahoo! Auctions Nhật Bản qua Omise – mô tả tiếng Việt, thanh toán VND, ship về Việt Nam.`, 160);
+    if (item.images?.[0]) m.image = `${base}/img?url=${encodeURIComponent(item.images[0])}`;
+    // Phiên đã kết thúc: trang không còn giá trị tìm kiếm -> không lập chỉ mục (vẫn theo liên kết).
+    if (!open || item.isAdult) m.robots = 'noindex, follow';
+    const cat = (item.categoryPath || []).map((c) => CATEGORIES.find(([cid]) => String(cid) === String(c.id))).find(Boolean);
+    m.crumbs = [['Trang chủ', `${base}/`], ...(cat ? [[cat[1], `${base}/search?category=${cat[0]}`]] : []), [clip(viTitle, 80), m.canonical]];
+    const cond = String(item.condition || '');
+    m.product = {
+      name: viTitle,
+      alternateName: viTitle !== item.title ? item.title : undefined,
+      images: (item.images || []).slice(0, 5).map((u) => `${base}/img?url=${encodeURIComponent(u)}`),
+      price: priceIn,
+      open,
+      endTime: item.endTime || null,
+      brand: item.brand ? String(item.brand).split(' / ').pop() : null,
+      condition: !cond ? null : /新品|未使用/.test(cond) ? 'https://schema.org/NewCondition' : 'https://schema.org/UsedCondition',
+      category: cat ? cat[1] : undefined,
+      sku: id,
+    };
   }
   return m;
 }
@@ -105,16 +156,36 @@ export function renderHead(html, m, base) {
   }];
   if (m.extraLd) ld.push(...m.extraLd);
   if (m.product) {
+    const pr = m.product;
     ld.push({
-      '@context': 'https://schema.org', '@type': 'Product', name: m.product.name, image: m.product.image, url: m.canonical,
-      ...(m.product.price ? { offers: { '@type': 'Offer', priceCurrency: 'JPY', price: m.product.price, availability: m.product.open ? 'https://schema.org/InStock' : 'https://schema.org/SoldOut', url: m.canonical } } : {}),
+      '@context': 'https://schema.org', '@type': 'Product', name: pr.name, ...(pr.alternateName ? { alternateName: pr.alternateName } : {}),
+      ...(pr.images?.length ? { image: pr.images } : {}), url: m.canonical, sku: pr.sku, description: m.description,
+      ...(pr.brand ? { brand: { '@type': 'Brand', name: pr.brand } } : {}),
+      ...(pr.category ? { category: pr.category } : {}),
+      ...(pr.price ? { offers: {
+        '@type': 'Offer', priceCurrency: 'JPY', price: pr.price, url: m.canonical,
+        availability: pr.open ? 'https://schema.org/InStock' : 'https://schema.org/SoldOut',
+        ...(pr.condition ? { itemCondition: pr.condition } : {}),
+        ...(pr.endTime ? { priceValidUntil: String(pr.endTime).slice(0, 10) } : {}),
+      } } : {}),
     });
   }
+  if (m.crumbs) {
+    ld.push({ '@context': 'https://schema.org', '@type': 'BreadcrumbList', itemListElement: m.crumbs.map(([name, item], i) => ({ '@type': 'ListItem', position: i + 1, name, item })) });
+  }
+  if (m.collection) {
+    ld.push({ '@context': 'https://schema.org', '@type': 'CollectionPage', name: m.collection.name, url: m.collection.url, inLanguage: 'vi-VN', isPartOf: { '@type': 'WebSite', name: SITE_NAME, url: `${base}/` } });
+  }
+  // Mã xác minh Google Search Console / Bing (thẻ meta), đặt trong .env.
+  const verify = [['google-site-verification', process.env.GOOGLE_SITE_VERIFICATION], ['msvalidate.01', process.env.BING_SITE_VERIFICATION]]
+    .filter(([, v]) => /^[\w-]{10,100}$/.test(String(v || '').trim()))
+    .map(([n, v]) => `<meta name="${n}" content="${esc(String(v).trim())}">`);
   const json = JSON.stringify(ld).replace(/</g, '\\u003c');
   const tags = [
     `<title>${esc(m.title)}</title>`,
     `<meta name="description" content="${esc(m.description)}">`,
-    `<meta name="robots" content="${esc(m.robots)}">`,
+    `<meta name="robots" content="${esc(m.robots)}${m.robots.startsWith('index') ? ', max-image-preview:large, max-snippet:-1' : ''}">`,
+    ...verify,
     `<link rel="canonical" href="${esc(m.canonical)}">`,
     `<meta property="og:site_name" content="${esc(SITE_NAME)}">`,
     `<meta property="og:locale" content="vi_VN">`,
@@ -134,12 +205,30 @@ export function renderHead(html, m, base) {
   return html.replace(/<!--seo-->[\s\S]*?<!--\/seo-->/, `<!--seo-->\n  ${tags}\n  <!--/seo-->`);
 }
 
+const SERVICES = [
+  ['/dau-gia-ho-yahoo', '🔨', 'Đấu giá hộ Yahoo', 'Đặt giá tối đa, chúng tôi đấu giá thay bạn trên Yahoo! Auctions Nhật Bản.'],
+  ['/xach-tay-hang-nhat', '✈️', 'Xách tay hàng Nhật', 'Mua hộ hàng Nhật (cả "Mua ngay"), gom kho Nhật và ship về Việt Nam.'],
+  ['/mua-do-nhat-cu', '♻️', 'Mua đồ Nhật cũ', 'Săn đồ second-hand Nhật chất lượng tốt, giá rẻ từ người bán Nhật.'],
+  ['/process', '📋', 'Quy trình đấu giá', 'Từng bước từ nạp tiền, đặt giá tới nhận hàng tại kho.'],
+];
+
+/** HTML trang chủ giống hệt public/app.js renderHome() (phần không phụ thuộc người dùng). */
+export function homeHtml() {
+  return `<div class="home"><section class="home-hero"><h1>Đấu giá hộ Yahoo Nhật Bản – mua đồ Nhật cũ, xách tay hàng Nhật</h1>`
+    + '<p>Tìm hàng trên Yahoo! Auctions bằng tiếng Việt, đặt giá hộ, thanh toán VND và ship về Việt Nam.</p></section>'
+    + `<section><div class="section-head"><h2>Danh mục</h2></div><div class="cat-grid">${CATEGORIES.map(([id, n]) => `<a href="/search?category=${id}" data-link><span class="cat-icon" aria-hidden="true">${CAT_ICONS[id] || ''}</span><span>${esc(n)}</span></a>`).join('')}</div></section>`
+    + `<section class="section home-services"><div class="section-head"><h2>Dịch vụ của Omise</h2></div><div class="svc-grid">${SERVICES.map(([href, ico, t, d]) => `<a class="svc-card" href="${href}" data-link><span class="svc-ico" aria-hidden="true">${ico}</span><b>${esc(t)}</b><span>${esc(d)}</span></a>`).join('')}</div></section></div>`;
+}
+
 export function robotsTxt(req) {
   const base = baseUrl(req);
   return [
     'User-agent: *',
     'Allow: /',
-    ...['/api/', '/admin', '/account', '/orders', '/cart', '/login', '/register', '/forgot-password', '/reset-password', '/verify-email', '/img'].map((p) => `Disallow: ${p}`),
+    ...['/api/', '/admin', '/account', '/orders', '/cart', '/login', '/register', '/forgot-password', '/reset-password', '/verify-email'].map((p) => `Disallow: ${p}`),
+    // Trang tìm kiếm theo từ khóa tự do (vô hạn biến thể) – chỉ trang danh mục được thu thập.
+    'Disallow: /search?q=',
+    'Disallow: /*&q=',
     '',
     `Sitemap: ${base}/sitemap.xml`,
     '',
@@ -148,6 +237,7 @@ export function robotsTxt(req) {
 
 export function sitemapXml(req) {
   const base = baseUrl(req);
+  const today = new Date().toISOString().slice(0, 10);
   const urls = [
     ['/', 'daily', '1.0'],
     ['/dau-gia-ho-yahoo', 'weekly', '0.9'],
@@ -159,7 +249,7 @@ export function sitemapXml(req) {
     ...CATEGORIES.map(([id]) => [`/search?category=${id}`, 'hourly', '0.8']),
   ];
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls
-    .map(([u, f, pr]) => `  <url><loc>${esc(base + u)}</loc><changefreq>${f}</changefreq><priority>${pr}</priority></url>`)
+    .map(([u, f, pr]) => `  <url><loc>${esc(base + u)}</loc><lastmod>${['hourly', 'daily'].includes(f) ? today : STATIC_LASTMOD}</lastmod><changefreq>${f}</changefreq><priority>${pr}</priority></url>`)
     .join('\n')}\n</urlset>\n`;
 }
 

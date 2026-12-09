@@ -850,6 +850,22 @@ Lưu ý: giữ riêng file `.env` (nhất là `SECRET_KEY`) – thiếu nó thì
   Organization, Product cho trang sản phẩm) cho từng trang. Có `/robots.txt` và `/sitemap.xml` (trang chủ, danh mục,
   bảng giá ship, điều khoản). Trang riêng tư (đăng nhập, tài khoản, đơn hàng, giỏ hàng, quản trị) gắn `noindex`.
   Sau khi go-live: khai báo `https://<tên miền>/sitemap.xml` trong Google Search Console.
+- **Search Console**:
+  - Xác minh bằng DNS (khuyên dùng), hoặc dán phần `content` của thẻ meta vào `GOOGLE_SITE_VERIFICATION` trong `.env`
+    (Bing: `BING_SITE_VERIFICATION`) rồi chạy `deploy/update.sh`.
+  - Trang chủ trả sẵn nội dung (h1, danh mục, dịch vụ) nên Google đọc được ngay, không cần chạy JavaScript.
+  - Trang danh mục có tiêu đề riêng, BreadcrumbList và CollectionPage; giao diện dùng cùng tiêu đề với máy chủ.
+  - Trang sản phẩm: tiêu đề tiếng Việt, Product (giá gồm thuế, tình trạng, hạn giá = giờ kết thúc, thương hiệu,
+    tối đa 5 ảnh) và BreadcrumbList.
+  - Trang không lập chỉ mục (`noindex, follow`): sản phẩm đã kết thúc, sản phẩm Yahoo báo không còn, hàng người lớn.
+  - Ảnh `/img` mở cho Google (hiện ảnh trong kết quả tìm kiếm).
+  - Tìm kiếm theo từ khóa tự do bị chặn trong robots.txt (có vô số biến thể, tốn lượt thu thập).
+  - Sitemap có `lastmod`.
+  - Nếu bật "Yêu cầu đăng nhập" trong admin, Google sẽ không thấy sản phẩm.
+- **Cloudflare chặn IP nước ngoài**: Googlebot thu thập từ IP Mỹ. Nếu luật WAF thách thức (challenge) IP ngoài Việt
+  Nam, phải miễn cho bot đã xác minh, nếu không Google chỉ thấy trang challenge và không lập chỉ mục được:
+  `(ip.geoip.country ne "VN" and not cf.client.bot)` → Managed Challenge. Trong Security → Bots, để "Verified bots"
+  là Allow (không bật Bot Fight Mode chặn bot tốt).
 - **Trang đích theo từ khóa** (máy chủ trả sẵn HTML, có FAQ + Service + Breadcrumb dạng JSON-LD, nằm trong sitemap và
   được liên kết từ trang chủ + chân trang): `/dau-gia-ho-yahoo`, `/xach-tay-hang-nhat`, `/mua-do-nhat-cu`.
   Nội dung sửa trong `src/landing.js`.

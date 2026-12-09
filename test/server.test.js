@@ -189,6 +189,8 @@ test('SEO: mỗi trang có tiêu đề/mô tả/canonical riêng; trang riêng t
   assert.match(item, /<link rel="canonical" href="[^"]+\/item\/u1253589055">/);
   assert.match(item, /<meta property="og:type" content="product">/);
   assert.match(item, /"@type":"Product"/);
+  assert.match(item, /"@type":"BreadcrumbList"/);
+  assert.match(item, /"priceCurrency":"JPY"/);
   const ship = await (await realFetch(base + '/shipping')).text();
   assert.match(ship, /<title>Bảng giá ship hàng Nhật về Việt Nam \| Omise<\/title>/);
   const proc = await (await realFetch(base + '/process')).text();
@@ -202,10 +204,22 @@ test('SEO: mỗi trang có tiêu đề/mô tả/canonical riêng; trang riêng t
   }
   const robots = await (await realFetch(base + '/robots.txt')).text();
   assert.match(robots, /Disallow: \/api\//);
+  assert.doesNotMatch(robots, /Disallow: \/img/, 'Google tải được ảnh sản phẩm');
+  assert.match(robots, /Disallow: \/search\?q=/);
+  // Trang chủ trả sẵn nội dung (h1, danh mục, dịch vụ) – không cần JavaScript
+  assert.match(home, /<main id="app"[^>]*><div class="home"><section class="home-hero"><h1>/);
+  assert.match(home, /href="\/search\?category=25464"/);
+  assert.match(home, /max-image-preview:large/);
+  // Trang danh mục: tiêu đề riêng + breadcrumb
+  const cat = await (await realFetch(base + '/search?category=23632')).text();
+  assert.match(cat, /<title>Điện tử, AV, máy ảnh Nhật cũ &amp; mới/);
+  assert.match(cat, /"@type":"BreadcrumbList"/);
+  assert.match(cat, /"@type":"CollectionPage"/);
   assert.match(robots, /Sitemap: http:\/\/.+\/sitemap\.xml/);
   const sm = await realFetch(base + '/sitemap.xml');
   assert.match(sm.headers.get('content-type'), /xml/);
-  assert.match(await sm.text(), /<loc>http:\/\/[^<]+\/search\?category=23632<\/loc>/);
+  const smText = await sm.text();
+  assert.match(smText, /<loc>http:\/\/[^<]+\/search\?category=23632<\/loc><lastmod>\d{4}-\d\d-\d\d<\/lastmod>/);
   // Ký tự đặc biệt trong từ khóa không phá được HTML
   const xss = await (await realFetch(base + '/search?q=%22%3E%3Cscript%3Ealert(1)%3C%2Fscript%3E')).text();
   assert.doesNotMatch(xss, /<script>alert\(1\)/);

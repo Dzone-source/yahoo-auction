@@ -762,7 +762,11 @@ async function renderSearch(params) {
   catSelect.value = CATEGORIES.some(([id]) => String(id) === category) ? category : '';
   if (params.get('qvi') === '1' && qviInput) qviInput.checked = true;
   renderCatnav(category);
-  document.title = `${q || 'Danh mục'} – Đấu giá Yahoo Nhật | Omise`;
+  // Cùng công thức tiêu đề với máy chủ (src/seo.js) để Google thấy đúng một tiêu đề cho mỗi trang.
+  const catName = CATEGORIES.find(([id]) => String(id) === category)?.[1];
+  const clip = (s, n) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
+  document.title = q ? `${clip(q.trim(), 36)} – Đấu giá hộ Yahoo Nhật | Omise`
+    : catName ? `${clip(catName, 26)} Nhật cũ & mới – Đấu giá hộ Yahoo | Omise` : 'Sản phẩm – Đấu giá hộ Yahoo Nhật | Omise';
 
   setChildren(app, h('div', { class: 'results' },
     h('div', { class: 'skeleton hide-sm', style: 'height:420px' }),
