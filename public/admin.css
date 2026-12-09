@@ -307,3 +307,8 @@ table.data .actions { display: flex; gap: 4px; justify-content: flex-end; }
 .btn.btn-refund { background: #fff; border-color: #dc2626; color: #dc2626; font-weight: 700; }
 .btn.btn-refund:hover { background: #fef2f2; }
 .refund-tx { margin: 0 0 12px; padding-left: 18px; }
+.refund-modes { display: grid; gap: 8px; margin: 0 0 12px; }
+.refund-mode { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--line, #e5e7eb); border-radius: 10px; cursor: pointer; }
+.refund-mode input { margin-top: 3px; flex: none; }
+.refund-mode span { display: grid; gap: 2px; }
+.refund-mode:has(input:checked) { border-color: #dc2626; background: rgba(220, 38, 38, .08); }
