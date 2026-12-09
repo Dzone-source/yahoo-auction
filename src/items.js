@@ -39,9 +39,10 @@ export async function refreshOrderedAuctions(force = false) {
   return orderedLoading;
 }
 export const hasOpenOrder = (id) => ordered.has(id);
-/** Phiên được đồng bộ nhanh: sắp kết thúc VÀ có đơn của khách. */
+/** Phiên được đồng bộ nhanh trên trang Đơn: sắp kết thúc VÀ có đơn của khách. */
 export const fastSync = (id, endTime) => isNearEnd(endTime) && ordered.has(id);
-/** Chu kỳ đồng bộ giá cho một sản phẩm (30 giây khi sắp kết thúc và có đơn, còn lại PRICE_SYNC_MS). */
+/** Nhịp làm mới trang Đơn (khách / admin) cho một phiên: 30 giây khi sắp kết thúc và có đơn, còn lại PRICE_SYNC_MS.
+ *  Trang sản phẩm, giỏ hàng, tìm kiếm luôn dùng PRICE_SYNC_MS. */
 export const syncMsFor = (endTime, id = null) => (isNearEnd(endTime) && (id === null || ordered.has(id)) ? NEAR_END_SYNC_MS : PRICE_SYNC_MS);
 
 /** Phí ship từ người bán tới tỉnh nhận (mặc định Osaka), lưu đệm 30 phút. */
@@ -82,10 +83,11 @@ export async function getItemCached(id, { fresh = false, maxAgeMs = null } = {})
 }
 
 /** Tóm tắt trạng thái hiện tại của nhiều sản phẩm (bỏ qua sản phẩm lỗi), tối đa 4 yêu cầu song song. */
-export async function liveInfo(ids, { fresh = false } = {}) {
+/** fast: chỉ trang Đơn (khách / admin) – phiên sắp kết thúc có đơn được đọc lại Yahoo mỗi 30 giây. */
+export async function liveInfo(ids, { fresh = false, fast = false } = {}) {
   const unique = [...new Set(ids)];
   const out = new Map();
-  await refreshOrderedAuctions();
+  if (fast) await refreshOrderedAuctions();
   let next = 0;
   const worker = async () => {
     while (next < unique.length) {
@@ -93,7 +95,7 @@ export async function liveInfo(ids, { fresh = false } = {}) {
       try {
         // Sắp kết thúc và có đơn của khách: dùng bản lưu đệm tối đa 25 giây để giá cập nhật mỗi 30 giây.
         const cached = itemCache.get(id);
-        const maxAgeMs = cached && fastSync(id, cached.endTime) ? NEAR_END_SYNC_MS - 5000 : null;
+        const maxAgeMs = fast && cached && fastSync(id, cached.endTime) ? NEAR_END_SYNC_MS - 5000 : null;
         const it = await getItemCached(id, { fresh, maxAgeMs });
         out.set(id, {
           price: it.price,

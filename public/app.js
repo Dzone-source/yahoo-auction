@@ -589,7 +589,7 @@ function route(opts = {}) {
   return done;
 }
 
-// Trang Đơn / Giỏ hàng có phiên còn <= 1 giờ: tự làm mới giá mỗi 30 giây (giữ vị trí cuộn, không làm phiền khi đang thao tác).
+// Trang Đơn có phiên còn <= 1 giờ: tự làm mới giá mỗi 30 giây (giữ vị trí cuộn, không làm phiền khi đang thao tác).
 let nearEndTimer = null;
 function scheduleNearEndRefresh(endTimes, urls) {
   clearTimeout(nearEndTimer);
@@ -1080,8 +1080,8 @@ function startLiveSync(item, bidBox) {
     if (!typing) renderBidBox(bidBox, item);
     else toast(`Giá trên Yahoo vừa đổi: ${yen(tp)}${itemTax(item) ? ' (gồm thuế)' : ''} (${live.bids} lượt). Giá tối thiểu mới: ${yen(taxedPrice(item, minCustomerBid(item)))}.`);
   };
-  // Đồng bộ giá theo nhịp máy chủ báo (lần đầu: 30 giây nếu sắp kết thúc, 60 giây nếu không).
-  const nextDelay = () => serverSyncMs ?? (nearEnd(item.endTime) ? NEAR_END_SYNC_MS : 60 * 1000);
+  // Đồng bộ giá theo nhịp máy chủ báo (mặc định 3 phút; đồng bộ 30 giây chỉ có ở trang Đơn).
+  const nextDelay = () => serverSyncMs ?? 3 * 60 * 1000;
   const loop = async () => {
     await tick();
     if (document.body.contains(bidBox)) liveTimer = setTimeout(loop, nextDelay());
@@ -2719,7 +2719,8 @@ async function renderCart() {
     cards.length ? h('div', { class: 'order-list' }, cards)
       : h('div', { class: 'error-box' }, h('h2', {}, 'Giỏ hàng trống'), h('p', { class: 'muted' }, 'Bấm "🛒 Thêm vào giỏ hàng" ở trang sản phẩm để lưu lại xem sau.'),
           h('a', { class: 'btn btn-primary', href: '/', 'data-link': true }, 'Xem sản phẩm'))));
-  if (currentUser) scheduleNearEndRefresh(items.filter((x) => !x.ended).map((x) => x.endTime), ['/api/cart', '/api/bids?live=0']);
+  // Giỏ hàng không tự làm mới 30 giây (chỉ trang Đơn mới đồng bộ nhanh phiên sắp kết thúc).
+  clearTimeout(nearEndTimer);
 }
 
 // ---- Nút liên hệ Zalo (nổi, mọi trang) ---------------------------------------------------------

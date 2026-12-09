@@ -359,7 +359,7 @@ export function bidsRouter() {
     const rows = auctionId
       ? await query('SELECT * FROM bid_requests WHERE user_id = ? AND auction_id = ? ORDER BY id DESC LIMIT 20', [req.user.id, auctionId])
       : await query('SELECT * FROM bid_requests WHERE user_id = ? ORDER BY id DESC LIMIT 200', [req.user.id]);
-    const live = req.query.live === '0' ? new Map() : await liveInfo(rows.filter((b) => OPEN_STATUSES.includes(b.status)).map((b) => b.auction_id));
+    const live = req.query.live === '0' ? new Map() : await liveInfo(rows.filter((b) => OPEN_STATUSES.includes(b.status)).map((b) => b.auction_id), { fast: true });
     const user = await one('SELECT balance_vnd FROM users WHERE id = ?', [req.user.id]);
     res.json({
       bids: rows.map((b) => publicBid(b, live.get(b.auction_id) ?? null)),
@@ -588,7 +588,7 @@ export function adminBidsRouter() {
     const fresh = req.query.fresh === '1';
     if (fresh) await refreshOrderShipping(await query(listSql, params), (await getSettings()).shipDestPref).catch(() => 0);
     const rows = await query(listSql, params);
-    const live = await liveInfo(rows.filter((b) => OPEN_STATUSES.includes(b.status)).map((b) => b.auction_id), { fresh });
+    const live = await liveInfo(rows.filter((b) => OPEN_STATUSES.includes(b.status)).map((b) => b.auction_id), { fresh, fast: true });
     if (fresh) await checkOutbids().catch(() => 0);
     const countRows = await query('SELECT status, COUNT(*) AS n FROM bid_requests GROUP BY status');
     const counts = Object.fromEntries(STATUSES.map((st) => [st, 0]));

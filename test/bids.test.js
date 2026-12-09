@@ -531,7 +531,7 @@ test('giá trực tiếp: phiên còn <= 1 giờ đồng bộ 30 giây; nút "C�
     assert.equal(r.status, 201, JSON.stringify(r.data));
     clearItemCache();
     live = (await cust.get('/api/item/u1253589055/live')).data;
-    assert.equal(live.syncMs, 30000, 'còn 40 phút và có đơn của khách: 30 giây');
+    assert.equal(live.syncMs, 180000, 'trang sản phẩm luôn 3 phút – đồng bộ 30 giây chỉ ở trang Đơn');
     await admin.get('/api/admin/bids?status=open');
     const n0 = yahooItemFetches;
     await admin.get('/api/admin/bids?status=open');
