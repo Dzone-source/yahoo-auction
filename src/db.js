@@ -302,7 +302,7 @@ const SCHEMA = [
      user_id       INT UNSIGNED NOT NULL,
      amount_vnd    BIGINT NOT NULL,
      balance_after BIGINT NOT NULL,
-     type          ENUM('topup','adjust','deposit_hold','deposit_refund','payment') NOT NULL,
+     type          ENUM('topup','adjust','deposit_hold','deposit_refund','payment','refund') NOT NULL,
      bid_id        INT UNSIGNED NULL,
      note          VARCHAR(255) NULL,
      created_at    DATETIME NOT NULL,
@@ -358,6 +358,10 @@ async function migrate(p) {
   // Admin đã xác nhận phí ship nội địa Nhật của đơn thắng -> khách mới thanh toán được; hạn thanh toán tính từ lúc này.
   // Đơn cũ: đã thanh toán, hoặc đơn thắng đã có phí ship cụ thể -> coi như đã xác nhận (lúc thắng).
   // Lúc đã xét kết quả phiên sau khi kết thúc (tự thắng / báo admin kiểm tra) – tránh xét lặp.
+  // Hoàn tiền đơn đã thanh toán (admin hủy đơn / hoàn một phần).
+  if (!(await column('bid_requests', 'refunded_vnd'))) {
+    await p.query('ALTER TABLE bid_requests ADD COLUMN refunded_vnd BIGINT NOT NULL DEFAULT 0, ADD COLUMN refunded_at DATETIME NULL');
+  }
   if (!(await column('bid_requests', 'ended_checked_at'))) {
     await p.query('ALTER TABLE bid_requests ADD COLUMN ended_checked_at DATETIME NULL');
   }
@@ -453,8 +457,8 @@ async function migrate(p) {
     "SELECT COLUMN_TYPE AS t FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'wallet_transactions' AND COLUMN_NAME = 'type'",
     [db],
   );
-  if (txType && !String(txType.t).includes("'payment'")) {
-    await p.query("ALTER TABLE wallet_transactions MODIFY type ENUM('topup','adjust','deposit_hold','deposit_refund','payment') NOT NULL");
+  if (txType && !String(txType.t).includes("'refund'")) {
+    await p.query("ALTER TABLE wallet_transactions MODIFY type ENUM('topup','adjust','deposit_hold','deposit_refund','payment','refund') NOT NULL");
   }
   for (const [col, def] of Object.entries(autoCols)) {
     if (!(await column('bid_requests', col))) await p.query(`ALTER TABLE bid_requests ADD COLUMN ${col} ${def}`);

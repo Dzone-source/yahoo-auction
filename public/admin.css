@@ -304,3 +304,6 @@ table.data .actions { display: flex; gap: 4px; justify-content: flex-end; }
 .rate-auto-grid b { font-size: 18px; font-variant-numeric: tabular-nums; }
 @media (max-width: 640px) { .rate-auto-grid { grid-template-columns: 1fr; } }
 .tax-in { color: var(--muted); margin-top: 2px; } .tax-in b { color: var(--text); }
+.btn.btn-refund { background: #fff; border-color: #dc2626; color: #dc2626; font-weight: 700; }
+.btn.btn-refund:hover { background: #fef2f2; }
+.refund-tx { margin: 0 0 12px; padding-left: 18px; }

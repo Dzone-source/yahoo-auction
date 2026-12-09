@@ -667,6 +667,42 @@ test('phiên kết thúc, giá tối đa > giá cuối -> tự thắng, hóa đ�
   }
 });
 
+test('admin hủy / hoàn tiền đơn đã thanh toán: hoàn về ví, tối đa số đã trả, bắt buộc lý do, khách được báo', async () => {
+  await dbQuery("UPDATE bid_requests SET status = 'cancelled', deposit_status = 'refunded' WHERE user_id = ? AND status IN ('pending','placed')", [custId]);
+  await admin.post(`/api/admin/users/${custId}/wallet`, { amountVnd: 4000000, note: 'test refund' });
+  const r = await cust.post('/api/bids', { auctionId: 'u1253589055', maxBidJpy: 20000 });
+  assert.equal(r.status, 201, JSON.stringify(r.data));
+  const id = r.data.bid.id;
+  await admin.post(`/api/admin/bids/${id}/status`, { status: 'placed' });
+  await admin.post(`/api/admin/bids/${id}/status`, { status: 'won', finalPriceJpy: 18000, shipFeeJpy: 0 });
+  // Chưa thanh toán -> chưa hoàn được
+  assert.equal((await admin.post(`/api/admin/bids/${id}/refund`, { amountVnd: 1, reason: 'thử' })).status, 400);
+  let b = (await cust.get('/api/bids?live=0')).data.bids.find((x) => x.id === id);
+  assert.equal((await cust.post(`/api/bids/${id}/pay`, { expectedDueVnd: b.invoice.dueVnd })).status, 200);
+  const info = (await admin.get(`/api/admin/bids/${id}/refund`)).data;
+  assert.equal(info.refundableVnd, b.invoice.totalVnd, 'đã trả = tổng hóa đơn (cọc + phần còn lại)');
+  const bal0 = (await cust.get('/api/bids/wallet')).data.balanceVnd;
+  assert.equal((await admin.post(`/api/admin/bids/${id}/refund`, { amountVnd: 1000, reason: '' })).status, 400, 'bắt buộc lý do');
+  assert.equal((await admin.post(`/api/admin/bids/${id}/refund`, { amountVnd: info.refundableVnd + 1, reason: 'quá' })).status, 400, 'không quá số đã trả');
+  // Hoàn một phần, đơn vẫn tiếp tục
+  const p = await admin.post(`/api/admin/bids/${id}/refund`, { amountVnd: 100000, cancel: false, reason: 'giảm giá do hộp móp' });
+  assert.equal(p.status, 200, JSON.stringify(p.data));
+  assert.equal(p.data.bid.status, 'completed');
+  assert.equal(p.data.bid.refundedVnd, 100000);
+  // Hủy đơn, hoàn phần còn lại
+  const rest = (await admin.get(`/api/admin/bids/${id}/refund`)).data.refundableVnd;
+  assert.equal(rest, info.refundableVnd - 100000);
+  const c = await admin.post(`/api/admin/bids/${id}/refund`, { amountVnd: rest, cancel: true, reason: 'người bán hủy giao dịch' });
+  assert.equal(c.status, 200, JSON.stringify(c.data));
+  assert.equal(c.data.bid.status, 'cancelled');
+  assert.equal(c.data.bid.refundedVnd, info.refundableVnd);
+  assert.equal((await cust.get('/api/bids/wallet')).data.balanceVnd - bal0, info.refundableVnd);
+  const n = (await cust.get('/api/notifications')).data.notifications.find((x) => x.bidId === id && /hủy/.test(x.title));
+  assert.match(n.message, /người bán hủy giao dịch/);
+  assert.equal((await admin.post(`/api/admin/bids/${id}/refund`, { amountVnd: 1, reason: 'lại' })).status, 400, 'đơn đã hủy');
+  assert.equal((await cust.post(`/api/admin/bids/${id}/refund`, { amountVnd: 1, reason: 'khách' })).status, 403);
+});
+
 test('phí thanh toán 330 ¥/đơn: chốt theo đơn lúc đặt, cộng vào ước tính và hóa đơn', async () => {
   assert.equal((await admin.put('/api/admin/settings', { paymentFeeJpy: -1 })).status, 400);
   let r = await admin.put('/api/admin/settings', { paymentFeeJpy: 330 });

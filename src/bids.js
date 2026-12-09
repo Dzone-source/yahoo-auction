@@ -219,6 +219,8 @@ export function publicBid(r, live = null) {
     depositStatus: r.deposit_status,
     status: r.status,
     finishedAt: r.finished_at ? new Date(r.finished_at).toISOString() : null,
+    refundedVnd: Number(r.refunded_vnd || 0),
+    refundedAt: iso(r.refunded_at),
     customerNote: r.customer_note,
     adminNote: r.admin_note,
     createdAt: iso(r.created_at),
@@ -572,6 +574,60 @@ export function adminBidsRouter() {
     for (const c of countRows) counts[c.status] = Number(c.n);
     const toDeliver = Number((await one("SELECT COUNT(*) AS n FROM bid_requests WHERE status = 'completed' AND finished_at IS NULL")).n);
     res.json({ bids: rows.map((b) => publicBid(b, live.get(b.auction_id) ?? null)), total, page, pageSize, counts, toDeliver });
+  }));
+
+  // ---- Hủy / hoàn tiền đơn khách đã thanh toán --------------------------------------------------
+  // Số tiền khách đã trả qua ví cho đơn (thanh toán hóa đơn, phí ship Nhật–Việt, cọc đã trừ) trừ đi phần đã hoàn.
+  const paidNetVnd = async (c, id) => {
+    const row = await c.one('SELECT COALESCE(-SUM(amount_vnd), 0) AS n FROM wallet_transactions WHERE bid_id = ?', [id]);
+    return Math.max(0, Number(row.n));
+  };
+  r.get('/bids/:id/refund', wrap(async (req, res) => {
+    const id = Number(req.params.id);
+    const bid = await one('SELECT * FROM bid_requests WHERE id = ?', [id]);
+    if (!bid) throw new HttpError(404, 'Không tìm thấy đơn.');
+    const refundableVnd = await paidNetVnd({ one }, id);
+    const txs = await query("SELECT type, amount_vnd, note, created_at FROM wallet_transactions WHERE bid_id = ? ORDER BY id", [id]);
+    res.json({
+      refundableVnd,
+      refundedVnd: Number(bid.refunded_vnd || 0),
+      transactions: txs.map((t) => ({ type: t.type, amountVnd: Number(t.amount_vnd), note: t.note, createdAt: iso(t.created_at) })),
+    });
+  }));
+  r.post('/bids/:id/refund', wrap(async (req, res) => {
+    const id = Number(req.params.id);
+    const reason = String(req.body?.reason ?? '').trim().slice(0, 300);
+    if (reason.length < 3) throw new HttpError(400, 'Nhập lý do hủy / hoàn tiền (khách sẽ thấy lý do này).');
+    const cancel = req.body?.cancel !== false;
+    const amount = Number(req.body?.amountVnd);
+    if (!Number.isInteger(amount) || amount < 0 || amount > MAX_VND || (!cancel && amount === 0)) {
+      throw new HttpError(400, 'Số tiền hoàn phải là số nguyên ₫ không âm.');
+    }
+    const result = await withTransaction(async (c) => {
+      const bid = await c.one('SELECT * FROM bid_requests WHERE id = ? FOR UPDATE', [id]);
+      if (!bid) throw new HttpError(404, 'Không tìm thấy đơn.');
+      if (bid.status !== 'completed') throw new HttpError(400, 'Chỉ hủy / hoàn tiền cho đơn khách đã thanh toán.');
+      const max = await paidNetVnd(c, id);
+      if (amount > max) throw new HttpError(400, `Chỉ hoàn được tối đa ${fmtVnd(max)} (số tiền khách đã trả qua ví cho đơn này).`);
+      if (amount > 0) {
+        await changeBalance(c, bid.user_id, amount, 'refund', { bidId: id, note: `${cancel ? 'Hủy đơn, hoàn tiền' : 'Hoàn tiền'} ${orderCode(id)}: ${reason}`.slice(0, 255), by: req.user.id });
+      }
+      await c.q(
+        `UPDATE bid_requests SET refunded_vnd = refunded_vnd + ?, refunded_at = UTC_TIMESTAMP(),
+           status = IF(?, 'cancelled', status), deposit_status = IF(? AND deposit_status = 'captured', 'refunded', deposit_status),
+           admin_note = ?, updated_at = UTC_TIMESTAMP(), updated_by = ? WHERE id = ?`,
+        [amount, cancel ? 1 : 0, cancel ? 1 : 0, `${cancel ? 'Hủy & hoàn tiền' : 'Hoàn tiền'}: ${reason}`.slice(0, 500), req.user.id, id],
+      );
+      return { bid, after: await c.one('SELECT b.*, u.email AS user_email, u.name AS user_name, u.phone AS user_phone FROM bid_requests b JOIN users u ON u.id = b.user_id WHERE b.id = ?', [id]) };
+    });
+    const name = String(result.bid.title_vi || result.bid.title || '').slice(0, 80);
+    await addEvent(id, cancel ? 'cancelled' : 'refund', cancel ? 'Đơn đã hủy' : 'Hoàn tiền', `${amount ? `Hoàn ${fmtVnd(amount)} về ví. ` : ''}${reason}`).catch(() => {});
+    await createNotification(result.bid.user_id, {
+      type: 'order', bidId: id, link: '/orders',
+      title: cancel ? `${orderCode(id)}: đơn đã được hủy${amount ? ' và hoàn tiền' : ''}` : `${orderCode(id)}: đã hoàn tiền`,
+      message: `${cancel ? `Đơn "${name}" đã được Omise hủy.` : `Omise đã hoàn một phần tiền cho đơn "${name}".`}${amount ? ` Số tiền ${fmtVnd(amount)} đã được hoàn về ví của bạn.` : ''}\nLý do: ${reason}`,
+    }).catch(() => {});
+    res.json({ bid: publicBid(result.after), refundedVnd: amount });
   }));
 
   // Admin thấy trên Yahoo đơn đã bị người khác trả cao hơn -> báo khách đổi (tăng) giá.

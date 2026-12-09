@@ -1410,7 +1410,7 @@ const DEPOSIT_STATUS = {
   captured: 'Cọc đã trừ vào thanh toán',
   forfeited: 'Mất cọc',
 };
-const TX_TYPE = { topup: 'Nạp tiền', adjust: 'Điều chỉnh', deposit_hold: 'Giữ cọc', deposit_refund: 'Hoàn cọc', payment: 'Thanh toán' };
+const TX_TYPE = { topup: 'Nạp tiền', adjust: 'Điều chỉnh', deposit_hold: 'Giữ cọc', deposit_refund: 'Hoàn cọc', payment: 'Thanh toán', refund: 'Hoàn tiền' };
 const statusBadge = (st) => h('span', { class: `badge ${BID_STATUS[st]?.[1] || ''}` }, BID_STATUS[st]?.[0] || st);
 const OPEN_BID = ['pending', 'placed'];
 // Giá gồm thuế tiêu dùng Nhật: hàng của shop trên Yahoo đặt giá theo giá chưa thuế, khi thanh toán cộng thuế (thường 10%).

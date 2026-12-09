@@ -1026,7 +1026,38 @@ async function retentionPanel() {
 }
 
 // ---- Ví người dùng ---------------------------------------------------------------------
-const TX_TYPE = { topup: 'Nạp tiền', adjust: 'Điều chỉnh', deposit_hold: 'Giữ cọc', deposit_refund: 'Hoàn cọc' };
+const TX_TYPE = { topup: 'Nạp tiền', adjust: 'Điều chỉnh', deposit_hold: 'Giữ cọc', deposit_refund: 'Hoàn cọc', payment: 'Thanh toán', refund: 'Hoàn tiền' };
+
+/** Hủy đơn / hoàn tiền cho đơn khách đã thanh toán (tiền hoàn về ví khách). */
+async function openRefund(b) {
+  let info;
+  try {
+    info = await api(`/api/admin/bids/${b.id}/refund`);
+  } catch (ex) {
+    toast(ex.message, true);
+    return;
+  }
+  const amount = h('input', { name: 'amount', type: 'text', inputmode: 'numeric', required: true, value: info.refundableVnd.toLocaleString('vi-VN') });
+  amount.addEventListener('input', () => {
+    const d = amount.value.replace(/\D/g, '');
+    amount.value = d ? Number(d).toLocaleString('vi-VN') : '';
+  });
+  const cancel = h('input', { type: 'checkbox', name: 'cancel', checked: true });
+  openForm(`Hủy / hoàn tiền – đơn ${b.code || `#${b.id}`}`, [
+    h('p', { class: 'muted small' }, `Khách ${b.user?.name || b.user?.email || ''} đã trả qua ví cho đơn này: `, h('b', {}, fmtVnd(info.refundableVnd)),
+      info.refundedVnd ? ` (đã hoàn trước đó ${fmtVnd(info.refundedVnd)})` : '', '. Tiền hoàn được cộng vào ví (số dư) của khách; khách nhận thông báo kèm lý do.'),
+    info.transactions.length ? h('ul', { class: 'small muted refund-tx' }, info.transactions.map((t) => h('li', {}, `${TX_TYPE[t.type] || t.type}: ${t.amountVnd > 0 ? '+' : ''}${fmtVnd(t.amountVnd)}`))) : null,
+    field('Số tiền hoàn về ví (₫) – tối đa số khách đã trả', amount),
+    h('label', { class: 'check', style: 'margin:0 0 12px' }, cancel, h('span', {}, 'Hủy đơn (bỏ chọn nếu chỉ hoàn một phần, đơn vẫn tiếp tục)')),
+    field('Lý do (khách sẽ thấy)', h('textarea', { name: 'reason', rows: 2, required: true, maxlength: 300, placeholder: 'vd: người bán hủy giao dịch, hàng hỏng…' })),
+  ], 'Xác nhận hoàn tiền', async (f) => {
+    const amountVnd = Number(f.amount.value.replace(/\D/g, '') || 0);
+    if (!confirm(`${f.cancel.checked ? 'HỦY đơn và hoàn' : 'Hoàn'} ${fmtVnd(amountVnd)} về ví khách?\nThao tác này không hoàn tác được.`)) throw new Error('Đã bỏ qua.');
+    await api(`/api/admin/bids/${b.id}/refund`, { method: 'POST', json: { amountVnd, cancel: f.cancel.checked, reason: f.reason.value } });
+    toast(f.cancel.checked ? 'Đã hủy đơn và hoàn tiền về ví khách.' : 'Đã hoàn tiền về ví khách.');
+    renderBids();
+  });
+}
 
 async function walletDialog(u) {
   let w;
@@ -1101,7 +1132,7 @@ function bidSettingsPanel(settings) {
 // ---- Đơn đặt giá ---------------------------------------------------------------------------
 const BID_STATUS = {
   pending: ['Chờ đặt giá', 'badge-store'], placed: ['Đã đặt trên Yahoo', 'badge-buy'], won: ['Thắng – chờ thanh toán', 'badge-ship'],
-  lost: ['Không thắng', 'badge-closed'], rejected: ['Từ chối', 'badge-closed'], cancelled: ['Khách hủy', 'badge-closed'],
+  lost: ['Không thắng', 'badge-closed'], rejected: ['Từ chối', 'badge-closed'], cancelled: ['Đã hủy', 'badge-closed'],
   completed: ['Đã thanh toán', 'badge-ship'], forfeited: ['Mất cọc', 'badge-lost'],
 };
 const DEPOSIT_STATUS = { held: 'Đang giữ', refunded: 'Đã hoàn', captured: 'Đã trừ vào thanh toán', forfeited: 'Mất cọc' };
@@ -1364,7 +1395,9 @@ async function renderBids(opts = {}) {
                 toast(ex.message, true);
               }
             } }, '✅ Đánh dấu đã hoàn thành')
-            : null)));
+            : null,
+          b.status === 'completed' ? h('button', { class: 'btn btn-sm btn-refund', type: 'button', onclick: () => openRefund(b) }, '↩️ Hủy / hoàn tiền') : null,
+          b.refundedVnd ? h('div', { class: 'small muted' }, `Đã hoàn ${fmtVnd(b.refundedVnd)} về ví khách${b.refundedAt ? ` · ${fmtDate(b.refundedAt)}` : ''}`) : null)));
   });
   const autoReady = data.bids.filter((b) => b.status === 'pending' && !['queued', 'running'].includes(b.auto?.status));
   const anyBusy = data.bids.some((b) => ['queued', 'running'].includes(b.auto?.status));
