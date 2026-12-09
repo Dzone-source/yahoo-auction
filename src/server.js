@@ -245,7 +245,7 @@ export function createApp() {
       const live = (await liveInfo([id])).get(id);
       if (!live) return res.status(404).json({ error: 'Không đọc được giá hiện tại.' });
       res.set('Cache-Control', 'no-store');
-      res.json({ ...live, syncMs: syncMsFor(live.endTime) });
+      res.json({ ...live, syncMs: syncMsFor(live.endTime, id) });
     } catch (err) {
       next(err);
     }

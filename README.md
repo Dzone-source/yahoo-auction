@@ -409,8 +409,11 @@ mở thẳng ứng dụng Zalo, máy tính mở Zalo Web. Đổi số ở **Cài
 - iPhone/iPad (iOS 16.4+): khách phải **Thêm vào MH chính** rồi mở web từ biểu tượng đó mới bật được thông báo.
 - Khóa VAPID tự sinh lần đầu và lưu trong cơ sở dữ liệu (khóa bí mật được mã hóa bằng `SECRET_KEY`); đừng xóa/đổi
   `SECRET_KEY` nếu không khách phải bật thông báo lại.
-- **Đồng bộ giá với Yahoo mỗi 1 phút**: giá trên trang sản phẩm tự cập nhật (cả lượt đấu, giờ kết thúc khi Yahoo tự gia
-  hạn), kết quả tìm kiếm và kiểm tra "bị vượt giá" cũng 1 phút/lần. Đổi bằng `PRICE_SYNC_MS` (mili giây, tối thiểu 15000).
+- **Đồng bộ giá với Yahoo mỗi 3 phút**: giá trên trang sản phẩm tự cập nhật (cả lượt đấu, giờ kết thúc khi Yahoo tự gia
+  hạn), kết quả tìm kiếm và kiểm tra "bị vượt giá" cũng 3 phút/lần. Đổi bằng `PRICE_SYNC_MS` (mili giây, tối thiểu 15000).
+  Chỉ phiên **sắp kết thúc (≤ 1 giờ) và có đơn của khách** mới đồng bộ 30 giây/lần; sản phẩm khác chỉ tải khi có người
+  xem, mọi người xem dùng chung một bản lưu đệm. Yahoo từ chối (HTTP 5xx/429/403) thì tạm dừng gửi yêu cầu
+  (60 giây, tăng dần tới 10 phút), trang sản phẩm hiện bản tải gần nhất kèm cảnh báo.
 
 #### Hành trình đơn hàng (theo dõi vận chuyển)
 

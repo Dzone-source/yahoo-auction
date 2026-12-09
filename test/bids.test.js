@@ -514,20 +514,24 @@ test('giá trực tiếp: phiên còn <= 1 giờ đồng bộ 30 giây; nút "C�
   assert.equal(isNearEnd(new Date(Date.now() + 30 * 60e3)), true);
   assert.equal(isNearEnd(new Date(Date.now() + 3 * 3600e3)), false);
   assert.equal(syncMsFor(new Date(Date.now() + 30 * 60e3)), 30000);
+  assert.equal(syncMsFor(new Date(Date.now() + 30 * 60e3), 'khong-co-don'), 180000);
   const saved = endIso;
   try {
     clearItemCache();
     let live = (await cust.get('/api/item/u1253589055/live')).data;
-    assert.equal(live.syncMs, 60000, 'còn 3 ngày: 1 phút');
+    assert.equal(live.syncMs, 180000, 'còn 3 ngày: 3 phút');
     endIso = new Date(Date.now() + 40 * 60e3).toISOString();
+    await dbQuery("UPDATE bid_requests SET status = 'cancelled', deposit_status = 'refunded' WHERE user_id = ? AND status IN ('pending','placed')", [custId]);
     clearItemCache();
     live = (await cust.get('/api/item/u1253589055/live')).data;
-    assert.equal(live.syncMs, 30000, 'còn 40 phút: 30 giây');
+    assert.equal(live.syncMs, 180000, 'còn 40 phút nhưng không có đơn: vẫn 3 phút (chỉ tải khi có người xem)');
     // Admin bấm "Cập nhật giá" -> đọc lại Yahoo dù đang có bản lưu đệm
-    await dbQuery("UPDATE bid_requests SET status = 'cancelled', deposit_status = 'refunded' WHERE user_id = ? AND status IN ('pending','placed')", [custId]);
     await admin.post(`/api/admin/users/${custId}/wallet`, { amountVnd: 300000, note: 'test giá' });
     const r = await cust.post('/api/bids', { auctionId: 'u1253589055', maxBidJpy: 20000 });
     assert.equal(r.status, 201, JSON.stringify(r.data));
+    clearItemCache();
+    live = (await cust.get('/api/item/u1253589055/live')).data;
+    assert.equal(live.syncMs, 30000, 'còn 40 phút và có đơn của khách: 30 giây');
     await admin.get('/api/admin/bids?status=open');
     const n0 = yahooItemFetches;
     await admin.get('/api/admin/bids?status=open');

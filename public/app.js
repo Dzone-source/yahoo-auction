@@ -1047,6 +1047,7 @@ function startLiveSync(item, bidBox) {
     void el.offsetWidth; // chạy lại hiệu ứng
     el.classList.add('live-flash');
   });
+  let serverSyncMs = null; // nhịp do máy chủ báo (30 giây chỉ cho phiên sắp kết thúc có đơn; còn lại vài phút)
   const tick = async () => {
     if (document.hidden || !document.body.contains(bidBox)) return;
     let live;
@@ -1055,6 +1056,7 @@ function startLiveSync(item, bidBox) {
     } catch {
       return;
     }
+    if (Number(live.syncMs) >= 15000) serverSyncMs = Number(live.syncMs);
     // Mức thuế theo Yahoo (có thể đổi) -> cập nhật luôn giá gồm thuế.
     const taxChanged = live.taxPercent !== undefined && Number(live.taxPercent) !== itemTax(item);
     if (taxChanged) item.taxPercent = Number(live.taxPercent);
@@ -1078,8 +1080,8 @@ function startLiveSync(item, bidBox) {
     if (!typing) renderBidBox(bidBox, item);
     else toast(`Giá trên Yahoo vừa đổi: ${yen(tp)}${itemTax(item) ? ' (gồm thuế)' : ''} (${live.bids} lượt). Giá tối thiểu mới: ${yen(taxedPrice(item, minCustomerBid(item)))}.`);
   };
-  // Đồng bộ giá: 60 giây; phiên còn <= 1 giờ thì 30 giây một lần (máy chủ cũng lấy giá mới từ Yahoo theo nhịp này).
-  const nextDelay = () => (nearEnd(item.endTime) ? NEAR_END_SYNC_MS : 60 * 1000);
+  // Đồng bộ giá theo nhịp máy chủ báo (lần đầu: 30 giây nếu sắp kết thúc, 60 giây nếu không).
+  const nextDelay = () => serverSyncMs ?? (nearEnd(item.endTime) ? NEAR_END_SYNC_MS : 60 * 1000);
   const loop = async () => {
     await tick();
     if (document.body.contains(bidBox)) liveTimer = setTimeout(loop, nextDelay());
