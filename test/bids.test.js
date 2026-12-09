@@ -13,6 +13,7 @@ let endIso = new Date(Date.now() + 3 * 86400e3).toISOString();
 // Mặc định coi như người bán cá nhân (không thuế); test thuế bật useTax để dùng giá gồm thuế 10% của shop.
 let useTax = false;
 let itemStatus = 'open';
+let yahooFail = 0; // > 0: Yahoo trả HTTP này cho trang sản phẩm
 const itemHtml = () => {
   const html = fs.readFileSync(path.join(dir, 'item.html'), 'utf8')
     .replace(/"endTime":"[^"]+"/, `"endTime":"${endIso}"`)
@@ -25,7 +26,7 @@ let yahooItemFetches = 0;
 globalThis.fetch = async (input, init = {}) => {
   const url = String(input);
   if (url.startsWith('http://127.0.0.1')) return realFetch(input, init);
-  if (url.startsWith('https://auctions.yahoo.co.jp/jp/auction/u1253589055')) { yahooItemFetches++; return new Response(itemHtml(), { status: 200 }); }
+  if (url.startsWith('https://auctions.yahoo.co.jp/jp/auction/u1253589055')) { yahooItemFetches++; return new Response(yahooFail ? 'err' : itemHtml(), { status: yahooFail || 200 }); }
   if (url.startsWith('https://translate.googleapis.com/')) return Response.json([[['VI', 'x']]]);
   throw new Error(`unexpected fetch ${url}`);
 };
@@ -701,6 +702,29 @@ test('admin hủy / hoàn tiền đơn đã thanh toán: hoàn về ví, tối �
   assert.match(n.message, /người bán hủy giao dịch/);
   assert.equal((await admin.post(`/api/admin/bids/${id}/refund`, { amountVnd: 1, reason: 'lại' })).status, 400, 'đơn đã hủy');
   assert.equal((await cust.post(`/api/admin/bids/${id}/refund`, { amountVnd: 1, reason: 'khách' })).status, 403);
+});
+
+test('Yahoo tạm từ chối (HTTP 500): trang sản phẩm dùng bản cũ, tạm dừng gửi yêu cầu, đặt giá báo lỗi rõ ràng', async () => {
+  const { clearItemCache } = await import('../src/items.js');
+  clearItemCache();
+  assert.equal((await cust.get('/api/item/u1253589055')).status, 200);
+  const { getItemCached } = await import('../src/items.js');
+  yahooFail = 500;
+  try {
+    const fresh = await getItemCached('u1253589055', { fresh: true }).catch((e) => e);
+    assert.equal(fresh.status, 503, 'lấy mới (quyết định) thì không dùng bản cũ');
+    assert.match(fresh.message, /tạm từ chối/);
+    const before = yahooItemFetches;
+    const again = await getItemCached('u1253589055', { fresh: true }).catch((e) => e);
+    assert.equal(again.status, 503);
+    assert.equal(yahooItemFetches, before, 'đang tạm dừng: không gửi thêm yêu cầu tới Yahoo');
+    const b = await cust.post('/api/bids', { auctionId: 'u1253589055', maxBidJpy: 30000 });
+    assert.equal(b.status, 503);
+    assert.match(b.data.error, /thử lại sau/);
+  } finally {
+    yahooFail = 0;
+    clearItemCache();
+  }
 });
 
 test('phí thanh toán 330 ¥/đơn: chốt theo đơn lúc đặt, cộng vào ước tính và hóa đơn', async () => {

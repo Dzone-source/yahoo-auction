@@ -1266,6 +1266,7 @@ async function renderItem(id) {
     h('div', { class: 'item-head' },
       translateNotice,
       h('h1', { class: 'item-title' }, vi.title || item.title),
+      item.stale ? h('div', { class: 'outbid-warn' }, '⚠️ Yahoo đang tạm không phản hồi, đây là thông tin lần cập nhật gần nhất (giá có thể đã thay đổi). Trang sẽ tự cập nhật khi Yahoo hoạt động lại.') : null,
       vi.title && vi.title !== item.title ? h('p', { class: 'item-orig', lang: 'ja' }, item.title) : null),
     h('div', { class: 'panel' },
       h('div', { class: 'bb-badges badges' },

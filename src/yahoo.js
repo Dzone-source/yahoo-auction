@@ -89,7 +89,24 @@ export function buildSearchUrl({ q, page = 1, sort, condition, type, min, max, c
   return url.toString();
 }
 
+// Yahoo từ chối / quá tải (HTTP 5xx, 429, 403): tạm dừng gửi yêu cầu một lúc (60 giây, tăng dần tới 10 phút),
+// để không dồn thêm tải khi Yahoo đang giới hạn IP của máy chủ. Thành công một lần là hết tạm dừng.
+const backoff = { until: 0, ms: 0, status: null };
+export const yahooBackoff = () => ({ until: backoff.until, status: backoff.status, active: backoff.until > Date.now() });
+export const resetYahooBackoff = () => { backoff.until = 0; backoff.ms = 0; backoff.status = null; };
+function noteBlocked(status) {
+  backoff.ms = Math.min(10 * 60 * 1000, backoff.ms ? backoff.ms * 2 : 60 * 1000);
+  backoff.until = Date.now() + backoff.ms;
+  backoff.status = status;
+  console.warn(`yahoo: HTTP ${status} – tạm dừng gửi yêu cầu ${Math.round(backoff.ms / 1000)} giây`);
+}
+const blockedError = () => new YahooError(
+  `Yahoo đang tạm từ chối truy cập từ máy chủ (HTTP ${backoff.status}). Vui lòng thử lại sau ${Math.max(1, Math.ceil((backoff.until - Date.now()) / 60000))} phút.`,
+  503,
+);
+
 export async function fetchHtml(url, { timeoutMs = 15000 } = {}) {
+  if (backoff.until > Date.now()) throw blockedError();
   let res;
   try {
     res = await fetch(url, {
@@ -106,7 +123,12 @@ export async function fetchHtml(url, { timeoutMs = 15000 } = {}) {
   }
   const html = await res.text();
   if (res.status === 404) throw new YahooError('Không tìm thấy trang trên Yahoo (404).', 404);
+  if (res.status >= 500 || res.status === 429 || res.status === 403) {
+    noteBlocked(res.status);
+    throw blockedError();
+  }
   if (!res.ok) throw new YahooError(`Yahoo trả về lỗi HTTP ${res.status}.`, 502);
+  if (backoff.ms) resetYahooBackoff();
   return html;
 }
 
