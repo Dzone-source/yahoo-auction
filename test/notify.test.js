@@ -10,6 +10,11 @@ const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures');
 
 // Giá trên "Yahoo" thay đổi được trong test.
 let price = 16000;
+// Mỗi phiên chỉ hỏi Yahoo tối đa 1 lần / 3 phút: xóa bộ nhớ đệm để giả lập đã qua một chu kỳ đồng bộ.
+const checkAfterSync = async () => {
+  (await import('../src/items.js')).clearItemCache();
+  return (await import('../src/notify.js')).checkOutbids();
+};
 const itemHtml = () => fs.readFileSync(path.join(dir, 'item.html'), 'utf8')
   .replace(/"endTime":"[^"]+"/, `"endTime":"${new Date(Date.now() + 3 * 86400e3).toISOString()}"`)
   .replace(/"status":"[a-z]+"/, '"status":"open"')
@@ -80,10 +85,10 @@ test('bị vượt giá -> tạo thông báo một lần; nâng giá rồi bị 
 
   price = 16000;
   const bid = (await cust.post('/api/bids', { auctionId: 'u1253589055', maxBidJpy: 18000 })).data.bid;
-  assert.equal(await notify.checkOutbids({ fresh: true }), 0, 'chưa vượt');
+  assert.equal(await checkAfterSync(), 0, 'chưa vượt');
 
   price = 19000;
-  assert.equal(await notify.checkOutbids({ fresh: true }), 1);
+  assert.equal(await checkAfterSync(), 1);
   let n = await cust.get('/api/notifications?unread=1');
   assert.equal(n.data.unread, 1);
   assert.equal(n.data.notifications[0].type, 'outbid');
@@ -92,7 +97,7 @@ test('bị vượt giá -> tạo thông báo một lần; nâng giá rồi bị 
   assert.equal((await cust.get('/api/bids')).data.bids[0].outbidPriceJpy, 19000);
 
   price = 20000; // giá tiếp tục tăng: không báo lặp
-  assert.equal(await notify.checkOutbids({ fresh: true }), 0);
+  assert.equal(await checkAfterSync(), 0);
 
   // Khách đọc thông báo
   assert.equal((await cust.post(`/api/notifications/${n.data.notifications[0].id}/read`)).status, 200);
@@ -101,9 +106,9 @@ test('bị vượt giá -> tạo thông báo một lần; nâng giá rồi bị 
   // Nâng giá -> hết trạng thái vượt; bị vượt lần nữa -> báo lại
   assert.equal((await cust.patch(`/api/bids/${bid.id}`, { maxBidJpy: 25000 })).status, 200);
   assert.equal((await cust.get('/api/bids')).data.bids[0].outbidPriceJpy, null);
-  assert.equal(await notify.checkOutbids({ fresh: true }), 0);
+  assert.equal(await checkAfterSync(), 0);
   price = 26000;
-  assert.equal(await notify.checkOutbids({ fresh: true }), 1);
+  assert.equal(await checkAfterSync(), 1);
   assert.equal((await cust.get('/api/notifications?unread=1')).data.unread, 1);
   // Người khác không đọc được thông báo của khách
   const other = client();

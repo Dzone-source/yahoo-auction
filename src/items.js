@@ -43,7 +43,7 @@ export const hasOpenOrder = (id) => ordered.has(id);
 export const fastSync = (id, endTime) => isNearEnd(endTime) && ordered.has(id);
 /** Nhịp làm mới trang Đơn (khách / admin) cho một phiên: 30 giây khi sắp kết thúc và có đơn, còn lại PRICE_SYNC_MS.
  *  Trang sản phẩm, giỏ hàng, tìm kiếm luôn dùng PRICE_SYNC_MS. */
-export const syncMsFor = (endTime, id = null) => (isNearEnd(endTime) && (id === null || ordered.has(id)) ? NEAR_END_SYNC_MS : PRICE_SYNC_MS);
+export const syncMsFor = () => PRICE_SYNC_MS; // mọi trang, mọi đơn: 3 phút
 
 /** Phí ship từ người bán tới tỉnh nhận (mặc định Osaka), lưu đệm 30 phút. */
 export function getShippingCached(item, prefCode = '27') {
@@ -83,20 +83,17 @@ export async function getItemCached(id, { fresh = false, maxAgeMs = null } = {})
 }
 
 /** Tóm tắt trạng thái hiện tại của nhiều sản phẩm (bỏ qua sản phẩm lỗi), tối đa 4 yêu cầu song song. */
-/** fast: chỉ trang Đơn (khách / admin) – phiên sắp kết thúc có đơn được đọc lại Yahoo mỗi 30 giây. */
-export async function liveInfo(ids, { fresh = false, fast = false } = {}) {
+// Mỗi phiên (kể cả phiên có đơn sắp kết thúc) chỉ được hỏi Yahoo tối đa 1 lần / PRICE_SYNC_MS (mặc định 3 phút).
+// Tham số fresh / fast giữ để tương thích, không còn ép đọc lại Yahoo.
+export async function liveInfo(ids, { fresh = false, fast = false } = {}) { // eslint-disable-line no-unused-vars
   const unique = [...new Set(ids)];
   const out = new Map();
-  if (fast) await refreshOrderedAuctions();
   let next = 0;
   const worker = async () => {
     while (next < unique.length) {
       const id = unique[next++];
       try {
-        // Sắp kết thúc và có đơn của khách: dùng bản lưu đệm tối đa 25 giây để giá cập nhật mỗi 30 giây.
-        const cached = itemCache.get(id);
-        const maxAgeMs = fast && cached && fastSync(id, cached.endTime) ? NEAR_END_SYNC_MS - 5000 : null;
-        const it = await getItemCached(id, { fresh, maxAgeMs });
+        const it = await getItemCached(id);
         out.set(id, {
           price: it.price,
           // Giá gồm thuế và mức thuế lấy đúng theo Yahoo (hàng shop 10% / 8%; người bán cá nhân 0).

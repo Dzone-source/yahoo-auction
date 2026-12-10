@@ -411,8 +411,9 @@ mở thẳng ứng dụng Zalo, máy tính mở Zalo Web. Đổi số ở **Cài
   `SECRET_KEY` nếu không khách phải bật thông báo lại.
 - **Đồng bộ giá với Yahoo mỗi 3 phút**: giá trên trang sản phẩm tự cập nhật (cả lượt đấu, giờ kết thúc khi Yahoo tự gia
   hạn), kết quả tìm kiếm và kiểm tra "bị vượt giá" cũng 3 phút/lần. Đổi bằng `PRICE_SYNC_MS` (mili giây, tối thiểu 15000).
-  Đồng bộ 30 giây/lần **chỉ ở trang Đơn** (của khách và admin) cho phiên sắp kết thúc (≤ 1 giờ) có đơn; trang sản phẩm,
-  giỏ hàng, tìm kiếm luôn 3 phút, chỉ tải khi có người xem, mọi người xem dùng chung một bản lưu đệm. Yahoo từ chối (HTTP 5xx/429/403) thì tạm dừng gửi yêu cầu
+  Không còn đồng bộ 30 giây: mỗi phiên (kể cả đơn đã đặt giá sắp kết thúc) hỏi Yahoo tối đa 1 lần / 3 phút; trang Đơn tự
+  làm mới mỗi 3 phút, nút "Cập nhật giá" (khách / admin) trả bản mới nhất trong chu kỳ đó. Sản phẩm chỉ tải khi có người
+  xem, mọi người xem dùng chung một bản lưu đệm. Yahoo từ chối (HTTP 5xx/429/403) thì tạm dừng gửi yêu cầu
   (60 giây, tăng dần tới 10 phút), trang sản phẩm hiện bản tải gần nhất kèm cảnh báo.
 
 #### Hành trình đơn hàng (theo dõi vận chuyển)

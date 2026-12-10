@@ -589,11 +589,12 @@ function route(opts = {}) {
   return done;
 }
 
-// Trang Đơn có phiên còn <= 1 giờ: tự làm mới giá mỗi 30 giây (giữ vị trí cuộn, không làm phiền khi đang thao tác).
+// Trang Đơn có đơn đang đấu: tự làm mới giá mỗi 3 phút (giữ vị trí cuộn, không làm phiền khi đang thao tác).
+const ORDER_SYNC_MS = 3 * 60 * 1000;
 let nearEndTimer = null;
 function scheduleNearEndRefresh(endTimes, urls) {
   clearTimeout(nearEndTimer);
-  if (!endTimes.some((t) => nearEnd(t))) return;
+  if (!endTimes.length) return;
   const at = location.pathname + location.search;
   const run = async () => {
     if (location.pathname + location.search !== at) return;
@@ -606,9 +607,9 @@ function scheduleNearEndRefresh(endTimes, urls) {
     for (const u of urls) changed = (await pageCache.refresh(u).catch(() => false)) || changed;
     if (location.pathname + location.search !== at) return;
     if (changed && canSoftRefresh()) route({ soft: true });
-    else nearEndTimer = setTimeout(run, NEAR_END_SYNC_MS);
+    else nearEndTimer = setTimeout(run, ORDER_SYNC_MS);
   };
-  nearEndTimer = setTimeout(run, NEAR_END_SYNC_MS);
+  nearEndTimer = setTimeout(run, ORDER_SYNC_MS);
 }
 
 // Hiệu ứng vào trang: nội dung mới hiện dần (180ms). Không chạy khi tự cập nhật ngầm (soft) để trang không nháy.

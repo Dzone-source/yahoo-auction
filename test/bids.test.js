@@ -509,11 +509,11 @@ test('hạn thanh toán 3 ngày: hiện hạn cho khách, nhắc trước 24 gi�
   await dbQuery("UPDATE bid_requests SET status = 'cancelled', deposit_status = 'refunded' WHERE id IN (?, ?)", [fresh, soon]);
 });
 
-test('giá trực tiếp: phiên còn <= 1 giờ đồng bộ 30 giây; nút "Cập nhật giá" của admin đọc lại Yahoo ngay', async () => {
+test('giá trực tiếp: mọi đơn / mọi trang đồng bộ 3 phút (kể cả phiên sắp kết thúc); mỗi phiên hỏi Yahoo tối đa 1 lần / 3 phút', async () => {
   const { clearItemCache, isNearEnd, syncMsFor } = await import('../src/items.js');
   assert.equal(isNearEnd(new Date(Date.now() + 30 * 60e3)), true);
   assert.equal(isNearEnd(new Date(Date.now() + 3 * 3600e3)), false);
-  assert.equal(syncMsFor(new Date(Date.now() + 30 * 60e3)), 30000);
+  assert.equal(syncMsFor(new Date(Date.now() + 30 * 60e3)), 180000);
   assert.equal(syncMsFor(new Date(Date.now() + 30 * 60e3), 'khong-co-don'), 180000);
   const saved = endIso;
   try {
@@ -538,7 +538,7 @@ test('giá trực tiếp: phiên còn <= 1 giờ đồng bộ 30 giây; nút "C�
     assert.equal(yahooItemFetches, n0, 'làm mới thường: dùng bản lưu đệm');
     const fr = await admin.get('/api/admin/bids?status=open&fresh=1');
     assert.equal(fr.status, 200);
-    assert.ok(yahooItemFetches > n0, 'cập nhật giá: đọc lại Yahoo');
+    assert.equal(yahooItemFetches, n0, 'cập nhật giá: vẫn dùng bản lưu đệm (tối đa 1 lần / 3 phút mỗi phiên)');
     assert.ok(fr.data.bids.find((b) => b.id === r.data.bid.id).live, 'có giá hiện tại');
     await cust.post(`/api/bids/${r.data.bid.id}/cancel`);
   } finally {

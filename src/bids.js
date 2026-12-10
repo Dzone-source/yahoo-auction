@@ -505,7 +505,8 @@ export function bidsRouter() {
     if (!OPEN_STATUSES.includes(bid.status)) throw new HttpError(400, 'Chỉ cập nhật giá cho đơn đang đấu giá.');
     refreshAt.set(req.user.id, Date.now());
     if (refreshAt.size > 5000) refreshAt.delete(refreshAt.keys().next().value);
-    await getItemCached(bid.auction_id, { maxAgeMs: REFRESH_GAP_MS }).then((it) => {
+    // Mỗi đơn: Yahoo chỉ được hỏi tối đa 1 lần / 3 phút (bấm sớm hơn thì nhận bản mới nhất đang có).
+    await getItemCached(bid.auction_id).then((it) => {
       if (it.stale) throw new HttpError(503, it.staleReason || 'Yahoo đang tạm không phản hồi, vui lòng thử lại sau.');
     });
     const live = (await liveInfo([bid.auction_id])).get(bid.auction_id) ?? null;
