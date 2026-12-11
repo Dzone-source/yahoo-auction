@@ -10,6 +10,7 @@
 import { intlOf, maskDelivery, pickupRevealed } from './intlship.js';
 import QRCode from 'qrcode';
 import { journeyOf, addEvent } from './tracking.js';
+import { flowOf, ADMIN_QUEUES, queueWhere } from './flow.js';
 import { deliveryOf } from './delivery.js';
 import { requireTermsAccepted } from './terms.js';
 import { bidIncrement, minCustomerBid, currentPriceTaxIn } from './increment.js';
@@ -233,6 +234,7 @@ export function publicBid(r, live = null) {
     delivery: r.user_email ? deliveryOf(r) : maskDelivery(deliveryOf(r), r),
     intl: intlOf(r),
     journey: journeyOf(r),
+    flow: flowOf(r, live),
     estimate: estimate(jpy, r.rate_vnd, r.fee_percent, r.fee_fixed_vnd, r.ship_fee_jpy, r.payment_fee_jpy, r.tax_percent, r.final_price_jpy != null ? r.final_total_jpy : null),
     live,
     user: r.user_email ? { id: r.user_id, email: r.user_email, name: r.user_name, phone: r.user_phone || null } : undefined,
@@ -562,7 +564,9 @@ export function adminBidsRouter() {
     const where = [];
     const params = [];
     const status = String(req.query.status || '');
-    if (status === 'open') where.push("b.status IN ('pending','placed')");
+    const queue = String(req.query.queue || '');
+    if (queueWhere(queue)) where.push(`(${queueWhere(queue)})`);
+    else if (status === 'open') where.push("b.status IN ('pending','placed')");
     else if (status === 'to_deliver') where.push("b.status = 'completed' AND b.finished_at IS NULL");
     else if (STATUSES.includes(status)) {
       where.push('b.status = ?');
@@ -580,7 +584,7 @@ export function adminBidsRouter() {
     }
     const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
     const total = Number((await one(`SELECT COUNT(*) AS n FROM bid_requests b JOIN users u ON u.id = b.user_id ${whereSql}`, params)).n);
-    const openFirst = ['open', 'pending', 'placed'].includes(status);
+    const openFirst = ['open', 'pending', 'placed'].includes(status) || ['approve', 'result'].includes(queue);
     const listSql = `SELECT b.*, u.email AS user_email, u.name AS user_name, u.phone AS user_phone FROM bid_requests b JOIN users u ON u.id = b.user_id
        ${whereSql} ORDER BY ${openFirst ? 'b.end_time ASC, b.id ASC' : 'b.updated_at DESC, b.id DESC'}
        LIMIT ${pageSize} OFFSET ${(page - 1) * pageSize}`;
@@ -595,7 +599,11 @@ export function adminBidsRouter() {
     const counts = Object.fromEntries(STATUSES.map((st) => [st, 0]));
     for (const c of countRows) counts[c.status] = Number(c.n);
     const toDeliver = Number((await one("SELECT COUNT(*) AS n FROM bid_requests WHERE status = 'completed' AND finished_at IS NULL")).n);
-    res.json({ bids: rows.map((b) => publicBid(b, live.get(b.auction_id) ?? null)), total, page, pageSize, counts, toDeliver });
+    // Số đơn trong từng hàng đợi "Việc cần làm" (+ số đơn quá lâu chưa xử lý).
+    const queues = {};
+    const qRow = await one(`SELECT ${ADMIN_QUEUES.map(([k, , w]) => `SUM(CASE WHEN ${w} THEN 1 ELSE 0 END) AS \`${k}\``).join(', ')} FROM bid_requests b`);
+    for (const [k, label] of ADMIN_QUEUES) queues[k] = { label, n: Number(qRow?.[k] || 0) };
+    res.json({ bids: rows.map((b) => publicBid(b, live.get(b.auction_id) ?? null)), total, page, pageSize, counts, toDeliver, queues });
   }));
 
   // ---- Hủy / hoàn tiền đơn khách đã thanh toán --------------------------------------------------

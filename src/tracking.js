@@ -131,6 +131,30 @@ export async function refreshTracking(bid, { force = false } = {}) {
   return changed || r.delivered;
 }
 
+/** Hàng đã về kho Việt Nam: nhận tại kho -> sẵn sàng lấy; giao tận nơi -> admin gửi tiếp; chưa chọn -> nhắc khách chọn. */
+export async function markVnArrived(b) {
+  if (!b.jp_arrived_at) await markJpArrived(b);
+  const upd = await query('UPDATE bid_requests SET vn_arrived_at = UTC_TIMESTAMP() WHERE id = ? AND vn_arrived_at IS NULL', [b.id]);
+  if (!upd.affectedRows) return false;
+  await addEvent(b.id, 'vn_arrived', 'Đã về kho Việt Nam');
+  let msg;
+  if (!pickupRevealed(b)) {
+    msg = b.intl_fee_vnd !== null
+      ? `"${shortName(b)}" đã về kho Việt Nam. Vui lòng thanh toán phí vận chuyển Nhật–Việt (${Number(b.intl_fee_vnd).toLocaleString('vi-VN')} ₫) ở trang Đơn đấu giá để nhận mã đơn hàng và địa chỉ kho.`
+      : `"${shortName(b)}" đã về kho Việt Nam. Chúng tôi đang cân hàng và sẽ báo phí vận chuyển Nhật–Việt; thanh toán xong bạn sẽ nhận mã đơn hàng và địa chỉ kho.`;
+  } else if (b.delivery_method === 'pickup') {
+    await query("UPDATE bid_requests SET delivery_status = 'ready', delivery_updated_at = UTC_TIMESTAMP() WHERE id = ?", [b.id]);
+    await addEvent(b.id, 'ready', 'Sẵn sàng lấy tại kho', b.delivery_address);
+    msg = `"${shortName(b)}" đã về kho Việt Nam. Mời bạn tới lấy tại ${b.delivery_address}.`;
+  } else if (b.delivery_method === 'ship') {
+    msg = `"${shortName(b)}" đã về kho Việt Nam. Chúng tôi sẽ sớm giao tới ${b.delivery_address}.`;
+  } else {
+    msg = `"${shortName(b)}" đã về kho Việt Nam. Vui lòng chọn cách nhận hàng (giao tận nơi hoặc tới kho lấy) ở trang Đơn đấu giá.`;
+  }
+  await notify(b, `Đơn #${b.id} đã về kho Việt Nam`, msg);
+  return true;
+}
+
 export async function markJpArrived(bid, { auto = false } = {}) {
   const upd = await query('UPDATE bid_requests SET jp_arrived_at = UTC_TIMESTAMP() WHERE id = ? AND jp_arrived_at IS NULL', [bid.id]);
   if (!upd.affectedRows) return;
@@ -307,27 +331,30 @@ export function journeyAdminRouter() {
   // Hàng đã về kho Việt Nam: nhận tại kho -> sẵn sàng lấy; giao tận nơi -> admin gửi tiếp; chưa chọn -> nhắc khách chọn.
   r.post('/bids/:id/vn-arrived', wrap(async (req, res) => {
     const b = await load(req.params.id);
-    if (!b.jp_arrived_at) await markJpArrived(b);
-    const upd = await query('UPDATE bid_requests SET vn_arrived_at = UTC_TIMESTAMP() WHERE id = ? AND vn_arrived_at IS NULL', [b.id]);
-    if (upd.affectedRows) {
-      await addEvent(b.id, 'vn_arrived', 'Đã về kho Việt Nam');
-      let msg;
-      if (!pickupRevealed(b)) {
-        msg = b.intl_fee_vnd !== null
-          ? `"${shortName(b)}" đã về kho Việt Nam. Vui lòng thanh toán phí vận chuyển Nhật–Việt (${Number(b.intl_fee_vnd).toLocaleString('vi-VN')} ₫) ở trang Đơn đấu giá để nhận mã đơn hàng và địa chỉ kho.`
-          : `"${shortName(b)}" đã về kho Việt Nam. Chúng tôi đang cân hàng và sẽ báo phí vận chuyển Nhật–Việt; thanh toán xong bạn sẽ nhận mã đơn hàng và địa chỉ kho.`;
-      } else if (b.delivery_method === 'pickup') {
-        await query("UPDATE bid_requests SET delivery_status = 'ready', delivery_updated_at = UTC_TIMESTAMP() WHERE id = ?", [b.id]);
-        await addEvent(b.id, 'ready', 'Sẵn sàng lấy tại kho', b.delivery_address);
-        msg = `"${shortName(b)}" đã về kho Việt Nam. Mời bạn tới lấy tại ${b.delivery_address}.`;
-      } else if (b.delivery_method === 'ship') {
-        msg = `"${shortName(b)}" đã về kho Việt Nam. Chúng tôi sẽ sớm giao tới ${b.delivery_address}.`;
-      } else {
-        msg = `"${shortName(b)}" đã về kho Việt Nam. Vui lòng chọn cách nhận hàng (giao tận nơi hoặc tới kho lấy) ở trang Đơn đấu giá.`;
-      }
-      await notify(b, `Đơn #${b.id} đã về kho Việt Nam`, msg);
-    }
+    await markVnArrived(b);
     await reply(res, b.id);
+  }));
+
+  // Đánh dấu hàng loạt (bảng "Việc cần làm"): kind = jp | vn, ids = [..] (tối đa 100 đơn đã thanh toán).
+  r.post('/bids/bulk-arrived', wrap(async (req, res) => {
+    const kind = req.body?.kind;
+    if (!['jp', 'vn'].includes(kind)) throw new HttpError(400, 'Loại cập nhật không hợp lệ.');
+    const ids = [...new Set((Array.isArray(req.body?.ids) ? req.body.ids : []).map(Number).filter((n) => Number.isInteger(n) && n > 0))].slice(0, 100);
+    if (!ids.length) throw new HttpError(400, 'Chưa chọn đơn nào.');
+    let done = 0;
+    for (const id of ids) {
+      const b = await one("SELECT * FROM bid_requests WHERE id = ? AND status = 'completed' AND finished_at IS NULL", [id]);
+      if (!b) continue;
+      if (kind === 'jp') {
+        if (b.jp_arrived_at) continue;
+        await markJpArrived(b);
+      } else {
+        if (b.vn_arrived_at) continue;
+        await markVnArrived(b);
+      }
+      done += 1;
+    }
+    res.json({ ok: true, updated: done });
   }));
 
   return r;

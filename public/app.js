@@ -1666,7 +1666,14 @@ async function renderBidBox(box, item, opts = {}) {
         err.hidden = false;
       }
     } }, raise.el, raiseEst.el, h('button', { class: 'btn btn-primary btn-block', type: 'submit' }, 'Đổi giá tối đa'));
-    setChildren(box, head,
+    const isOver = item.price > open.maxBidJpy || (open.outbidPriceJpy !== null && open.outbidPriceJpy !== undefined);
+    // Dòng trạng thái lớn (giống Yahoo): dẫn đầu / bị vượt giá / chờ Omise đặt giá.
+    const strip = isOver
+      ? h('div', { class: 'bid-strip over' }, '⚠️ Bạn đã bị vượt giá')
+      : open.status === 'placed'
+        ? h('div', { class: 'bid-strip lead' }, '👑 Bạn đang dẫn đầu')
+        : h('div', { class: 'bid-strip wait' }, open.placedOnYahoo ? '⏳ Chờ cập nhật giá mới trên Yahoo' : '⏳ Đơn đang chờ Omise đặt giá');
+    setChildren(box, head, strip,
       h('div', { class: `bid-current placed${open.status === 'pending' ? ' is-pending' : ''}` },
         h('div', { class: 'placed-title' }, h('span', { class: 'placed-ico', 'aria-hidden': 'true' }, '✓'),
           h('span', {}, 'Bạn đã đặt giá sản phẩm này')),
@@ -1720,20 +1727,49 @@ async function renderBidBox(box, item, opts = {}) {
   const update = () => estBox.update(stepper.value() ?? minBid);
   update();
   const err = h('div', { class: 'form-error', hidden: true });
-  const submit = h('button', { class: 'btn btn-bid btn-lg btn-block', type: 'submit', disabled: !enough }, 'Đặt giá');
-  const form = h('form', { onsubmit: async (e) => {
-    e.preventDefault();
-    err.hidden = true;
-    const v = stepper.value();
-    if (!v) {
-      err.textContent = `Giá tối đa tối thiểu ${yen(taxedPrice(item, minBid))}.`;
-      err.hidden = false;
-      return;
-    }
-    if (!confirm(`Xác nhận đặt giá tối đa ${yen(taxedPrice(item, v))}${itemTax(item) ? ' (đã gồm thuế)' : ''}?\n\nTài khoản sẽ bị giữ ${fmtVnd(st.depositVnd)} tiền cọc:\n• Không thắng: hoàn lại cọc.\n• Thắng nhưng không thanh toán: mất cọc.`)) return;
-    submit.disabled = true;
+  const isBuyNowOnly = item.buyNowPrice && item.buyNowPrice === item.price && item.bids === 0 && item.initPrice === item.price;
+  const canBuyNow = !!item.buyNowPrice && !isBuyNowOnly && item.buyNowPrice >= minBid;
+  const submit = h('button', { class: 'btn btn-bid btn-lg btn-block', type: 'submit', disabled: !enough }, isBuyNowOnly ? 'Mua ngay' : 'Đặt giá');
+  const buyNowBtn = canBuyNow
+    ? h('button', { class: 'btn btn-buy btn-lg btn-block', type: 'button', disabled: !enough, onclick: () => {
+        err.hidden = true;
+        stepper.input.value = taxedPrice(item, item.buyNowPrice).toLocaleString('vi-VN');
+        update();
+        confirmStep(item.buyNowPrice, true);
+      } }, `Mua ngay ${yen(taxedPrice(item, item.buyNowPrice))}`)
+    : null;
+  // Màn xác nhận trước khi gửi (giống bước 確認 của Yahoo): giá tối đa, tổng ước tính bằng VND, tiền cọc.
+  const confirmStep = (v, buyNow = false) => {
+    const est2 = bidEstimate(st, item.shipping, itemTax(item));
+    est2.update(v);
+    const back = h('button', { class: 'btn btn-block', type: 'button', onclick: () => setChildren(box, head, wonNotice, form) }, '‹ Quay lại sửa giá');
+    const go = h('button', { class: `btn ${buyNow ? 'btn-buy' : 'btn-bid'} btn-lg btn-block`, type: 'button', onclick: async () => {
+      go.disabled = true;
+      back.disabled = true;
+      const ok = await place(v, buyNow, cErr);
+      if (!ok) {
+        go.disabled = false;
+        back.disabled = false;
+      }
+    } }, buyNow ? 'Xác nhận mua ngay' : 'Xác nhận đặt giá');
+    const cErr = h('div', { class: 'form-error', hidden: true });
+    setChildren(box, head,
+      h('div', { class: 'bid-confirm' },
+        h('div', { class: 'bc-title' }, buyNow ? 'Xác nhận mua ngay' : 'Xác nhận đặt giá'),
+        h('div', { class: 'bc-row' }, h('span', {}, buyNow ? 'Giá mua ngay' : 'Giá tối đa của bạn'), h('b', { class: 'price' }, yen(taxedPrice(item, v)))),
+        itemTax(item) ? h('div', { class: 'small muted' }, `Đã gồm thuế ${itemTax(item)}% · giá đặt trên Yahoo (chưa thuế) ${yen(v)}`) : null,
+        h('div', { class: 'bc-row' }, h('span', {}, 'Giá hiện tại'), h('span', {}, yen(taxedPrice(item)), ` · ${item.bids} lượt`)),
+        est2.el,
+        h('div', { class: 'bc-deposit' }, `Giữ cọc ${fmtVnd(st.depositVnd)} từ số dư (${fmtBal(data.balanceVnd)}).`, h('br'),
+          '• Không thắng: hoàn lại cọc. • Thắng nhưng không thanh toán: mất cọc.'),
+        buyNow ? h('div', { class: 'small muted' }, 'Omise sẽ mua ngay trên Yahoo cho bạn với giá trên (nếu sản phẩm còn).') : h('div', { class: 'small muted' }, 'Omise đặt giá trên Yahoo theo giá tối đa: chỉ trả giá vừa đủ để dẫn đầu, không phải trả hết giá tối đa.'),
+        cErr, go, back));
+  };
+  const place = async (v, buyNow, errEl) => {
+    errEl.hidden = true;
     try {
-      const send = () => api('/api/bids', { method: 'POST', json: { auctionId: item.id, maxBidJpy: v, note: noteIn.value } });
+      const note = [buyNow ? '[Mua ngay]' : '', noteIn.value].filter(Boolean).join(' ');
+      const send = () => api('/api/bids', { method: 'POST', json: { auctionId: item.id, maxBidJpy: v, note } });
       let r;
       try {
         r = await send();
@@ -1752,11 +1788,23 @@ async function renderBidBox(box, item, opts = {}) {
       askNotificationPermission();
       if (opts.onDone) opts.onDone('placed', r.bid);
       else again();
+      return true;
     } catch (ex) {
-      err.textContent = ex.message;
-      err.hidden = false;
-      submit.disabled = !enough;
+      errEl.textContent = ex.message;
+      errEl.hidden = false;
+      return false;
     }
+  };
+  const form = h('form', { onsubmit: (e) => {
+    e.preventDefault();
+    err.hidden = true;
+    const v = stepper.value();
+    if (!v) {
+      err.textContent = `Giá tối đa tối thiểu ${yen(taxedPrice(item, minBid))}.`;
+      err.hidden = false;
+      return;
+    }
+    confirmStep(v, isBuyNowOnly);
   } },
   h('div', { class: 'field' }, h('span', {}, itemTax(item) ? `Giá tối đa bạn chấp nhận (¥, đã gồm thuế ${itemTax(item)}%)` : 'Giá tối đa bạn chấp nhận (¥)'), stepper.el),
   h('label', { class: 'field' }, noteIn),
@@ -1769,7 +1817,8 @@ async function renderBidBox(box, item, opts = {}) {
         reason: `Nạp thêm để đủ số dư tối thiểu ${fmtVnd(need)} khi đặt giá (số dư ${fmtVnd(data.balanceVnd)}).`,
       }) }, 'Nạp tiền')]),
   err,
-  submit);
+  submit,
+  buyNowBtn);
   setChildren(box, head, wonNotice, form);
 }
 
@@ -2089,6 +2138,16 @@ async function drawJourney(list) {
 
 // Trang "Đơn đấu giá của tôi".
 let ordersFilter = 'all';
+let ordersSub = 'all';
+const openRows = new Set();
+const CUSTOMER_TODO = { raise: '⚠️ Bị vượt giá – đổi giá', pay_goods: '💳 Thanh toán tiền hàng', pay_intl: '✈️ Trả phí ship Nhật–Việt', choose_delivery: '🚚 Chọn cách nhận hàng', pickup: '🏬 Tới kho lấy hàng' };
+// Thanh 4 chặng: Đấu giá → Thanh toán → Vận chuyển → Nhận hàng (đơn thua / hủy không hiện).
+const FLOW_STEPS = ['Đấu giá', 'Thanh toán', 'Vận chuyển', 'Nhận hàng'];
+function flowBar(fl) {
+  if (!fl || fl.progress === undefined || fl.progress < 1) return null;
+  return h('ol', { class: 'flow-bar' }, FLOW_STEPS.map((label, i) =>
+    h('li', { class: i < fl.progress ? 'done' : i === fl.progress ? 'cur' : '' }, label)));
+}
 async function renderOrders() {
   document.title = 'Đơn đấu giá – Omise';
   if (!currentUser) return navigate('/login?next=%2Forders', { replace: true });
@@ -2102,17 +2161,23 @@ async function renderOrders() {
     return;
   }
   setBalance(data.balanceVnd);
+  const isOutbid = (b) => OPEN_BID.includes(b.status) && ((b.live && b.live.price > b.maxBidJpy) || (b.outbidPriceJpy !== null && b.outbidPriceJpy !== undefined));
   const groups = {
     all: ['Tất cả', () => true],
-    open: ['Đang xử lý', (b) => OPEN_BID.includes(b.status)],
-    won: ['Đã thắng', (b) => ['won', 'completed', 'forfeited'].includes(b.status)],
-    closed: ['Đã kết thúc', (b) => ['lost', 'rejected', 'cancelled'].includes(b.status)],
-    journey: ['🧭 Hành trình', (b) => ['won', 'completed'].includes(b.status)],
+    open: ['Đang đấu', (b) => OPEN_BID.includes(b.status)],
+    won: ['Đã thắng', (b) => ['won', 'completed'].includes(b.status)],
+    closed: ['Không thắng / Đã hủy', (b) => ['lost', 'rejected', 'cancelled', 'forfeited'].includes(b.status)],
+    journey: ['🧭 Hành trình', (b) => ['won', 'completed'].includes(b.status) && !b.finishedAt],
+  };
+  const subs = {
+    all: ['Tất cả', () => true],
+    leading: ['Đang dẫn đầu', (b) => !isOutbid(b)],
+    outbid: ['Bị vượt giá', isOutbid],
   };
   const tabParam = new URLSearchParams(location.search).get('tab');
   // Mở trang Đơn: mặc định "Tất cả"; tab đang chọn được ghi vào địa chỉ (?tab=…) để quay lại / tải lại vẫn giữ đúng tab.
-  ordersFilter = ['journey', 'open', 'won', 'closed', 'all'].includes(tabParam) ? tabParam : 'all';
-  const list = h('div', { class: 'order-list' });
+  ordersFilter = Object.keys(groups).includes(tabParam) ? tabParam : 'all';
+  const list = h('div', { class: 'order-list orow-list' });
   const tabs = Object.entries(groups).map(([key, [label, fn]]) =>
     h('button', { type: 'button', 'aria-pressed': String(ordersFilter === key), onclick: () => {
       ordersFilter = key;
@@ -2126,23 +2191,126 @@ async function renderOrders() {
 
   function draw() {
     if (ordersFilter === 'journey') return drawJourney(list);
-    const items = data.bids.filter(groups[ordersFilter][1]);
-    setChildren(list, items.length ? items.map(orderCard) : h('div', { class: 'error-box' },
+    let items = data.bids.filter(groups[ordersFilter][1]);
+    // Tab "Đang đấu": lọc thêm Đang dẫn đầu / Bị vượt giá (giống Yahoo).
+    const subBar = ordersFilter === 'open' && items.length
+      ? h('div', { class: 'chips orow-sub' }, Object.entries(subs).map(([k, [label, fn]]) => h('button', {
+          type: 'button', class: `chip${ordersSub === k ? ' active' : ''}`, onclick: () => { ordersSub = k; draw(); },
+        }, `${label} (${items.filter(fn).length})`)))
+      : null;
+    if (ordersFilter === 'open') items = items.filter(subs[ordersSub]?.[1] || (() => true));
+    setChildren(list, subBar, items.length ? items.map(orderRow) : h('div', { class: 'error-box' },
       h('h2', {}, 'Chưa có đơn nào'), h('p', { class: 'muted' }, 'Mở một sản phẩm và bấm “Đặt giá” để tạo đơn.')));
   }
 
-  function orderCard(b) {
+  // Việc khách cần làm tiếp theo cho mỗi đơn -> một nút chính.
+  function customerCta(b, row) {
+    const fl = b.flow || {};
+    const expand = () => {
+      if (row) {
+        row.open();
+        row.el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        return;
+      }
+      // Từ khối "Bạn cần làm": mở đúng đơn trong danh sách bên dưới.
+      ordersFilter = 'all';
+      tabs.forEach((t) => t.setAttribute('aria-pressed', String(t.dataset.k === 'all')));
+      openRows.add(b.id);
+      draw();
+      document.getElementById(`order-${b.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    };
+    switch (fl.customerAction) {
+      case 'raise': return h('button', { class: 'btn btn-sm btn-bid', type: 'button', onclick: () => quickBidDialog(b.auctionId, { bidId: b.id, onDone: () => renderOrders() }) }, '✏️ Đổi giá');
+      case 'pay_goods': return h('button', { class: 'btn btn-sm btn-primary', type: 'button', onclick: expand }, `💳 Thanh toán ${b.invoice ? fmtVnd(b.invoice.dueVnd) : ''}`);
+      case 'pay_intl': return h('button', { class: 'btn btn-sm btn-primary', type: 'button', onclick: expand }, `💳 Trả phí ship ${b.intl?.feeVnd ? fmtVnd(b.intl.feeVnd) : ''}`);
+      case 'choose_delivery': return h('button', { class: 'btn btn-sm btn-primary', type: 'button', onclick: () => deliveryDialog(b) }, '🚚 Chọn cách nhận hàng');
+      case 'pickup': return b.code ? h('button', { class: 'btn btn-sm btn-primary', type: 'button', onclick: () => slipDialog(b.id) }, '🧾 Phiếu nhận hàng') : null;
+      default: return null;
+    }
+  }
+
+  // Dòng gọn kiểu "My Auction": ảnh, tên, giá, thời gian, một nút; bấm để xem chi tiết (hóa đơn, vận chuyển…).
+  function orderRow(b) {
+    const fl = b.flow || {};
+    const live = b.live;
+    const open = OPEN_BID.includes(b.status);
+    const outbid = isOutbid(b);
+    const left = open ? timeLeftShort(live?.endTime || b.endTime) : null;
+    const detail = h('div', { class: 'orow-detail' });
+    const el = h('article', { class: `orow${outbid ? ' is-outbid' : ''}${fl.customerAction ? ' needs-action' : ''}`, id: `order-${b.id}` });
+    const ctl = {
+      el,
+      open: () => {
+        if (!detail.firstChild) detail.append(orderCard(b, true));
+        el.classList.add('open');
+        openRows.add(b.id);
+        moreBtn.textContent = 'Thu gọn ▴';
+      },
+      close: () => {
+        el.classList.remove('open');
+        openRows.delete(b.id);
+        moreBtn.textContent = 'Chi tiết ▾';
+      },
+    };
+    const moreBtn = h('button', { class: 'btn btn-sm btn-ghost orow-more', type: 'button', 'aria-expanded': 'false', onclick: () => {
+      if (el.classList.contains('open')) ctl.close(); else ctl.open();
+      moreBtn.setAttribute('aria-expanded', String(el.classList.contains('open')));
+    } }, 'Chi tiết ▾');
+    const priceCol = open
+      ? h('div', { class: 'orow-price' },
+          h('div', {}, h('span', {}, 'Giá hiện tại'), h('b', { class: outbid ? 'price' : '' }, live ? yen(live.priceTaxIn || live.price) : '—'), live ? h('small', {}, ` · ${live.bids} lượt`) : null),
+          h('div', {}, h('span', {}, 'Giá của bạn'), h('b', {}, yen(withTax(b.maxBidJpy, b.taxPercent)))))
+      : h('div', { class: 'orow-price' },
+          b.finalPriceJpy
+            ? h('div', {}, h('span', {}, 'Giá thắng'), h('b', { class: 'price' }, yen(b.finalTotalJpy ?? b.finalPriceJpy)))
+            : h('div', {}, h('span', {}, 'Giá của bạn'), h('b', {}, yen(withTax(b.maxBidJpy, b.taxPercent)))),
+          b.invoice && !b.invoice.paid && b.status === 'won' ? h('div', {}, h('span', {}, 'Cần trả'), h('b', {}, fmtVnd(b.invoice.dueVnd))) : null);
+    el.append(
+      h('a', { class: 'orow-img', href: `/item/${b.auctionId}`, 'data-link': true }, b.image ? img(b.image) : null),
+      h('div', { class: 'orow-main' },
+        h('a', { class: 'orow-title', href: `/item/${b.auctionId}`, 'data-link': true, title: b.title }, b.titleVi || b.title),
+        h('div', { class: 'orow-meta' },
+          h('span', { class: `badge flow-badge flow-${fl.stage || ''}${outbid ? ' flow-outbid' : ''}` }, open && !outbid && b.status === 'placed' ? '👑 Đang dẫn đầu' : fl.label || BID_STATUS[b.status]?.[0]),
+          h('span', { class: 'small muted' }, ` ${b.code || `#${b.id}`}`),
+          left ? h('span', { class: `small orow-left${left.soon ? ' soon' : ''}` }, ` · ⏱ ${left.text}`) : null,
+          b.status === 'won' && b.payDueAt ? h('span', { class: `small${b.payOverdue ? ' price' : ''}` }, ` · hạn TT ${new Date(b.payDueAt).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' })}`) : null),
+        flowBar(fl)),
+      priceCol,
+      h('div', { class: 'orow-act' }, customerCta(b, ctl), moreBtn),
+      detail);
+    if (openRows.has(b.id)) ctl.open();
+    return el;
+  }
+
+  // Khối "Bạn cần làm": các đơn đang chờ khách (đổi giá, thanh toán, trả phí ship, chọn cách nhận, tới lấy hàng).
+  const todo = data.bids.filter((b) => b.flow?.customerAction && !(b.flow.customerAction === 'pickup' && !b.code));
+  const todoBox = todo.length
+    ? h('section', { class: 'todo-box' }, h('h2', {}, `👉 Bạn cần làm (${todo.length})`),
+        todo.map((b) => h('div', { class: 'todo-line' },
+          h('span', { class: 'todo-what' }, h('b', {}, CUSTOMER_TODO[b.flow.customerAction] || b.flow.label), ' · ',
+            h('a', { href: `#order-${b.id}`, onclick: (e) => {
+              e.preventDefault();
+              ordersFilter = 'all';
+              tabs.forEach((t) => t.setAttribute('aria-pressed', String(t.dataset.k === 'all')));
+              openRows.add(b.id);
+              draw();
+              document.getElementById(`order-${b.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            } }, (b.titleVi || b.title || '').slice(0, 70))),
+          customerCta(b, null) || null)))
+    : null;
+
+  function orderCard(b, compact = false) {
     const live = b.live;
     const left = live ? timeLeftShort(live.endTime) : null;
     // Bị vượt giá: giá Yahoo cao hơn giá tối đa, hoặc admin/hệ thống đã ghi nhận bị vượt (tới khi khách đổi giá).
     const outbid = OPEN_BID.includes(b.status) && ((live && live.price > b.maxBidJpy) || (b.outbidPriceJpy !== null && b.outbidPriceJpy !== undefined));
-    return h('article', { class: 'order-card' },
-      h('a', { class: 'order-img', href: `/item/${b.auctionId}`, 'data-link': true }, b.image ? img(b.image) : null),
+    return h('article', { class: `order-card${compact ? ' compact' : ''}` },
+      compact ? null : h('a', { class: 'order-img', href: `/item/${b.auctionId}`, 'data-link': true }, b.image ? img(b.image) : null),
       h('div', { class: 'order-body' },
         h('div', { class: 'order-top' },
           h('span', { class: 'small muted' }, h('b', { class: 'order-code' }, b.code || `#${b.id}`), ` · ${new Date(b.createdAt).toLocaleString('vi-VN', { dateStyle: 'short', timeStyle: 'short' })}`),
           statusBadge(b.finishedAt ? 'finished' : b.status)),
-        h('a', { class: 'order-title', href: `/item/${b.auctionId}`, 'data-link': true, title: b.title }, b.titleVi || b.title),
+        compact ? null : h('a', { class: 'order-title', href: `/item/${b.auctionId}`, 'data-link': true, title: b.title }, b.titleVi || b.title),
         h('div', { class: 'order-facts' },
           h('div', {}, h('span', {}, b.taxPercent ? 'Giá tối đa (gồm thuế)' : 'Giá tối đa'), h('b', {}, yen(withTax(b.maxBidJpy, b.taxPercent)))),
           b.finalPriceJpy ? h('div', {}, h('span', {}, 'Giá thắng'), h('b', { class: 'price' }, yen(b.finalTotalJpy ?? b.finalPriceJpy))) : null,
@@ -2250,6 +2418,7 @@ async function renderOrders() {
     h('div', { class: 'orders-head' },
       h('h1', {}, 'Đơn đấu giá của tôi'),
       h('div', { class: 'balance-chip' }, 'Số dư: ', h('b', {}, fmtBal(data.balanceVnd)), ' · ', h('a', { href: '/account#wallet', 'data-link': true }, 'Nạp tiền / lịch sử'))),
+    todoBox,
     h('div', { class: 'seg', role: 'group', 'aria-label': 'Lọc đơn' }, tabs),
     list,
     serverConfig.orderRetentionDays > 0

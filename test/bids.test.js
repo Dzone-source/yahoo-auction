@@ -776,3 +776,69 @@ test('phí thanh toán 330 ¥/đơn: chốt theo đơn lúc đặt, cộng vào 
   assert.equal(inv.totalVnd, inv.goodsVnd + inv.shipVnd + inv.feeVnd + 56100);
   await admin.put('/api/admin/settings', { paymentFeeJpy: 0 });
 });
+
+test('luồng 4 chặng: bước tiếp theo, hàng đợi "Việc cần làm" của admin, cập nhật hàng loạt kho Nhật / kho VN', async () => {
+  await dbQuery("UPDATE bid_requests SET status = 'cancelled', deposit_status = 'refunded' WHERE user_id = ? AND status IN ('pending','placed')", [custId]);
+  await admin.post(`/api/admin/users/${custId}/wallet`, { amountVnd: 6000000, note: 'test flow' });
+  const r = await cust.post('/api/bids', { auctionId: 'u1253589055', maxBidJpy: 20000 });
+  assert.equal(r.status, 201, JSON.stringify(r.data));
+  const id = r.data.bid.id;
+  const mine = async () => (await cust.get('/api/bids?live=0')).data.bids.find((x) => x.id === id);
+  const queue = async (k) => (await admin.get(`/api/admin/bids?queue=${k}`)).data;
+
+  let b = await mine();
+  assert.equal(b.flow.stage, 'auction');
+  assert.equal(b.flow.adminAction, 'approve');
+  let q = await queue('approve');
+  assert.ok(q.bids.some((x) => x.id === id), 'đơn chờ duyệt nằm trong hàng đợi approve');
+  assert.ok(q.queues.approve.n >= 1);
+  assert.ok(q.bids.every((x) => x.status === 'pending'));
+
+  await admin.post(`/api/admin/bids/${id}/status`, { status: 'placed' });
+  b = await mine();
+  assert.equal(b.flow.queue, 'result');
+
+  await admin.post(`/api/admin/bids/${id}/status`, { status: 'won', finalPriceJpy: 18000, shipFeeJpy: 0 });
+  b = await mine();
+  assert.equal(b.flow.stage, 'pay');
+  assert.equal(b.flow.customerAction, 'pay_goods');
+  assert.equal(b.flow.progress, 1);
+  assert.equal((await cust.post(`/api/bids/${id}/pay`, { expectedDueVnd: b.invoice.dueVnd })).status, 200);
+
+  b = await mine();
+  assert.equal(b.flow.step, 'to_jp');
+  assert.equal(b.flow.adminAction, 'jp_arrived');
+  q = await queue('jp_arrived');
+  assert.ok(q.bids.some((x) => x.id === id));
+
+  // Cập nhật hàng loạt: bỏ qua id không hợp lệ / đơn chưa thanh toán.
+  assert.equal((await admin.post('/api/admin/bids/bulk-arrived', { kind: 'xx', ids: [id] })).status, 400);
+  assert.equal((await cust.post('/api/admin/bids/bulk-arrived', { kind: 'jp', ids: [id] })).status, 403);
+  let bulk = await admin.post('/api/admin/bids/bulk-arrived', { kind: 'jp', ids: [id, 999999999] });
+  assert.equal(bulk.status, 200, JSON.stringify(bulk.data));
+  assert.equal(bulk.data.updated, 1);
+  b = await mine();
+  assert.equal(b.flow.step, 'to_vn');
+  assert.equal(b.flow.stage, 'ship');
+
+  bulk = await admin.post('/api/admin/bids/bulk-arrived', { kind: 'vn', ids: [id] });
+  assert.equal(bulk.data.updated, 1);
+  b = await mine();
+  assert.equal(b.flow.step, 'weigh');
+  assert.equal(b.flow.adminAction, 'set_intl_fee');
+  assert.ok((await queue('set_intl_fee')).bids.some((x) => x.id === id));
+
+  assert.equal((await admin.put(`/api/admin/bids/${id}/intl-fee`, { weightKg: 1.2, feeVnd: 150000 })).status, 200);
+  b = await mine();
+  assert.equal(b.flow.customerAction, 'pay_intl');
+  assert.equal((await cust.post(`/api/intl/${id}/pay`, {})).status, 200);
+  b = await mine();
+  assert.equal(b.flow.customerAction, 'choose_delivery');
+  assert.ok((await queue('handover')).bids.some((x) => x.id === id));
+
+  assert.equal((await admin.post(`/api/admin/bids/${id}/finish`, {})).status, 200);
+  b = await mine();
+  assert.equal(b.flow.stage, 'done');
+  assert.equal(b.flow.progress, 4);
+  assert.ok(!(await queue('handover')).bids.some((x) => x.id === id));
+});

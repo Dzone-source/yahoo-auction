@@ -822,7 +822,7 @@ async function renderWarehouses() {
     h('div', { class: 'row', style: 'justify-content:space-between;margin-bottom:12px' },
       h('h1', { style: 'margin:0' }, 'Kho hàng'),
       h('button', { class: 'btn btn-primary', type: 'button', onclick: () => form() }, '+ Thêm kho')),
-    h('p', { class: 'muted small' }, 'Khách đã thanh toán chọn "Nhận tại kho" sẽ thấy các kho đang hoạt động ở đây (tên, địa chỉ, giờ mở cửa, điện thoại, bản đồ). Đơn cần giao: mục Đơn đặt giá → "🚚 Chờ giao".'),
+    h('p', { class: 'muted small' }, 'Khách đã thanh toán chọn "Nhận tại kho" sẽ thấy các kho đang hoạt động ở đây (tên, địa chỉ, giờ mở cửa, điện thoại, bản đồ). Đơn cần giao: mục Đơn đặt giá → ô "Giao hàng / khách lấy".'),
     warehouses.length
       ? h('div', { class: 'table-wrap' }, h('table', { class: 'data' },
           h('thead', {}, h('tr', {}, ['Kho', 'Địa chỉ', 'Liên hệ', 'Trạng thái', ''].map((x) => h('th', {}, x)))),
@@ -1146,7 +1146,7 @@ const BID_STATUS = {
 };
 const DEPOSIT_STATUS = { held: 'Đang giữ', refunded: 'Đã hoàn', captured: 'Đã trừ vào thanh toán', forfeited: 'Mất cọc' };
 const statusBadge = (st) => h('span', { class: `badge ${BID_STATUS[st]?.[1] || ''}` }, BID_STATUS[st]?.[0] || st);
-const bidFilter = { status: 'open', q: '', page: 1 };
+const bidFilter = { status: '', queue: '', q: '', page: 1 };
 
 function timeLeftText(endIso) {
   if (!endIso) return '—';
@@ -1234,13 +1234,18 @@ function taxInLine(jpy, pct) {
 function bidActions(b) {
   const yahoo = h('a', { class: `btn btn-sm${b.status === 'pending' ? ' btn-bid' : ''}`, ...yahooItemLink(b.auctionId) },
     b.status === 'pending' ? (isAndroid || isIOS ? 'Mở app Yahoo để đặt giá ↗' : 'Mở Yahoo để đặt giá ↗') : 'Yahoo ↗');
-  const btn = (label, onclick, cls = '') => h('button', { class: `btn btn-sm ${cls}`, type: 'button', onclick: async () => {
+  const btn = (label, onclick, cls = '', key = null) => h('button', { class: `btn btn-sm ${cls}`, type: 'button', 'data-act': key, onclick: async () => {
     try {
       await onclick();
     } catch (ex) {
       if (ex.message !== 'Đã hủy.') toast(ex.message, true);
     }
   } }, label);
+  const post = (path, done) => async () => {
+    await api(`/api/admin/bids/${b.id}/${path}`, { method: 'POST', json: {} });
+    toast(done);
+    renderBids();
+  };
   const withNote = (title, status, label, extraFields = [], build = () => ({})) => () => openForm(title, [
     ...extraFields,
     field('Ghi chú gửi khách (không bắt buộc)', h('input', { name: 'note', maxlength: 500, value: b.adminNote || '' })),
@@ -1255,10 +1260,10 @@ function bidActions(b) {
       list.push(btn(autoInfo.autoBidDryRun ? '⚡ Tự đặt giá (chế độ thử)' : '⚡ Duyệt & tự đặt giá', () => {
         if (!autoInfo.autoBidDryRun && !confirm(`Tự đặt giá tối đa ${yen(b.maxBidJpy)} cho đơn #${b.id} trên Yahoo?`)) return;
         return queueAuto([b.id]);
-      }, 'btn-bid'));
+      }, 'btn-bid', 'approve'));
     }
     list.push(
-      btn('✓ Đã đặt giá tay trên Yahoo', () => setBidStatus(b, 'placed'), autoInfo.autoBidEnabled ? '' : 'btn-primary'),
+      btn('✓ Đã đặt giá tay trên Yahoo', () => setBidStatus(b, 'placed'), autoInfo.autoBidEnabled ? '' : 'btn-primary', autoInfo.autoBidEnabled ? null : 'approve'),
       btn('Từ chối', withNote(`Từ chối đơn #${b.id} (hoàn cọc)`, 'rejected', 'Từ chối đơn'), 'btn-danger'));
   } else if (b.status === 'placed') {
     list.push(
@@ -1267,7 +1272,7 @@ function bidActions(b) {
           h('input', { name: 'final', type: 'number', min: 1, step: 1, value: b.live ? (b.live.priceTaxIn || b.live.price) : '', placeholder: 'Tự lấy từ Yahoo' })),
           field('Phí ship nội địa tới kho (¥) – nhập (kể cả 0) = xác nhận ngay, khách thanh toán được. Để trống = đọc lại từ Yahoo, xác nhận sau', h('input', { name: 'ship', type: 'number', min: 0, step: 1, value: '', placeholder: b.shipFeeJpy !== null && b.shipFeeJpy !== undefined ? `Yahoo: ${b.shipFeeJpy} ¥ (${b.shipStatus})` : 'Chưa rõ – để trống nếu chưa biết' })),
           field('Phụ phí khác (₫, không bắt buộc)', h('input', { name: 'extra', type: 'number', min: 0, step: 1000, value: 0 }))],
-        (f) => ({ finalPriceTaxInJpy: f.final.value === '' ? undefined : Number(f.final.value), shipFeeJpy: f.ship.value === '' ? null : Number(f.ship.value), extraFeeVnd: Number(f.extra.value || 0) })), 'btn-primary'),
+        (f) => ({ finalPriceTaxInJpy: f.final.value === '' ? undefined : Number(f.final.value), shipFeeJpy: f.ship.value === '' ? null : Number(f.ship.value), extraFeeVnd: Number(f.extra.value || 0) })), 'btn-primary', 'result'),
       btn('⚠️ Bị vượt giá', () => openForm(`Báo khách: đơn ${b.code || `#${b.id}`} đã bị trả giá cao hơn trên Yahoo`, [
         h('p', { class: 'muted small' }, 'Khách nhận thông báo (web, trình duyệt, email) kèm nút “Đổi giá ngay” và giá tối thiểu mới. Đơn hiện “Đang bị vượt giá” cho tới khi khách đổi giá.'),
         field('Ghi chú cho khách (không bắt buộc)', h('input', { name: 'note', maxlength: 300 })),
@@ -1288,7 +1293,7 @@ function bidActions(b) {
         await api(`/api/admin/bids/${b.id}/ship-confirm`, { method: 'POST', json: { finalTotalJpy: Number(f.goods.value), shipFeeJpy: Number(f.ship.value) } });
         toast('Đã xác nhận hóa đơn. Khách đã được báo thanh toán.');
         renderBids();
-      }), 'btn-bid'));
+      }), 'btn-bid', 'confirm_invoice'));
     }
     list.push(
       btn('✏️ Sửa giá', () => openForm(`Sửa giá đơn ${b.code || `#${b.id}`} (đã thắng, chưa thanh toán)`, [
@@ -1311,9 +1316,39 @@ function bidActions(b) {
         (f) => ({ depositAction: f.dep.value })), 'btn-primary'),
       btn('Không thanh toán – Mất cọc', withNote(`Khách không thanh toán đơn #${b.id}: giữ cọc ${fmtVnd(b.depositVnd)}`, 'forfeited', 'Xác nhận mất cọc'), 'btn-danger'),
       btn('Sửa thành không thắng', withNote(`Đơn #${b.id} không thắng (hoàn cọc)`, 'lost', 'Xác nhận, hoàn cọc')));
+  } else if (b.status === 'completed' && !b.finishedAt) {
+    const j = b.journey || {};
+    if (!j.jpArrivedAt) list.push(btn('📦 Kho Nhật đã nhận', post('jp-arrived', 'Đã ghi nhận hàng tới kho Nhật, khách sẽ nhận thông báo.'), 'btn-primary', 'jp_arrived'));
+    if (!j.vnArrivedAt) {
+      list.push(btn('🇻🇳 Đã về kho Việt Nam', () => {
+        if (!confirm(`Đánh dấu đơn ${b.code} đã về kho Việt Nam? Khách sẽ được báo (cân & phí ship / nhận hàng).`)) return;
+        return post('vn-arrived', 'Đã ghi nhận hàng về kho Việt Nam, khách sẽ nhận thông báo.')();
+      }, j.jpArrivedAt ? 'btn-primary' : '', 'vn_arrived'));
+    }
+    if (b.delivery && b.delivery.method === 'pickup' && ['requested', 'processing'].includes(b.delivery.status) && j.vnArrivedAt) {
+      list.push(btn('🏬 Sẵn sàng cho khách lấy', async () => {
+        await api(`/api/admin/bids/${b.id}/delivery`, { method: 'PATCH', json: { status: 'ready' } });
+        toast('Đã báo khách tới kho lấy hàng.');
+        renderBids();
+      }, 'btn-primary', 'ready'));
+    }
+    list.push(btn('✅ Hoàn thành (khách đã nhận)', () => {
+      if (!confirm(`Đánh dấu đơn ${b.code || `#${b.id}`} đã hoàn thành (khách đã nhận hàng)?\nSản phẩm sẽ được bỏ khỏi giỏ hàng của khách và khách nhận thông báo.`)) return;
+      return post('finish', 'Đã đánh dấu đơn hoàn thành.')();
+    }, 'btn-finish', 'finish'));
   }
   return list;
 }
+
+// Thanh 4 chặng của đơn: Đấu giá → Thanh toán → Vận chuyển → Nhận hàng.
+const FLOW_STEPS = ['Đấu giá', 'Thanh toán', 'Vận chuyển', 'Phí ship & nhận hàng'];
+const CUSTOMER_ACTION = { raise: 'đổi giá (bị vượt)', pay_goods: 'thanh toán tiền hàng', pay_intl: 'trả phí ship Nhật–Việt', choose_delivery: 'chọn cách nhận hàng', pickup: 'tới kho lấy hàng' };
+function adminFlowBar(fl) {
+  if (!fl || fl.progress === undefined || fl.progress < 0) return null;
+  return h('ol', { class: 'flow-bar' }, FLOW_STEPS.map((label, i) =>
+    h('li', { class: i < fl.progress ? 'done' : i === fl.progress ? 'cur' : '' }, label)));
+}
+const bulkSel = new Set();
 
 let bidsRefreshTimer = null;
 async function renderBids(opts = {}) {
@@ -1323,24 +1358,40 @@ async function renderBids(opts = {}) {
   } catch {
     /* giữ thông tin cũ */
   }
-  const params = new URLSearchParams({ page: bidFilter.page, status: bidFilter.status });
+  const params = new URLSearchParams({ page: bidFilter.page });
+  if (bidFilter.queue) params.set('queue', bidFilter.queue);
+  else if (bidFilter.status) params.set('status', bidFilter.status);
   if (bidFilter.q) params.set('q', bidFilter.q);
   if (opts.fresh) params.set('fresh', '1');
   const data = await api(`/api/admin/bids?${params}`);
   const c = data.counts;
   const total = Object.values(c).reduce((a, b) => a + b, 0);
-  const tabsDef = [
-    ['open', 'Cần xử lý', c.pending + c.placed], ['pending', 'Chờ đặt giá', c.pending], ['placed', 'Đã đặt', c.placed],
-    ['won', 'Thắng – chờ TT', c.won], ['completed', 'Đã thanh toán', c.completed], ['to_deliver', '🚚 Chờ giao', data.toDeliver ?? 0], ['forfeited', 'Mất cọc', c.forfeited],
-    ['lost', 'Không thắng', c.lost], ['rejected', 'Từ chối', c.rejected], ['cancelled', 'Khách hủy', c.cancelled], ['', 'Tất cả', total],
+  const queues = data.queues || {};
+  // Bảng "Việc cần làm": mỗi ô là một bước tiếp theo, bấm để lọc. Ô "chờ khách" chỉ để theo dõi.
+  const BOARD = [
+    ['Đấu giá', [['approve', '🟡'], ['result', '🏁']]],
+    ['Thanh toán tiền hàng', [['confirm_invoice', '🧾'], ['await_payment', '⏳', true]]],
+    ['Vận chuyển', [['jp_arrived', '📦'], ['vn_arrived', '✈️']]],
+    ['Phí ship & giao nhận', [['set_intl_fee', '⚖️'], ['await_intl', '⏳', true], ['handover', '🚚']]],
   ];
-  const URGENT = ['open', 'pending', 'won', 'to_deliver'];
-  const segClass = (st, n) => [n === 0 ? 'zero' : '', URGENT.includes(st) && n > 0 ? 'urgent' : ''].filter(Boolean).join(' ') || null;
-  const seg = h('div', { class: 'seg seg-lg' }, tabsDef.map(([st, label, n]) => h('button', { type: 'button', 'aria-pressed': String(bidFilter.status === st), onclick: () => {
-    bidFilter.status = st;
+  const pick = (queue, status) => {
+    bidFilter.queue = queue;
+    bidFilter.status = status;
     bidFilter.page = 1;
+    bulkSel.clear();
     renderBids();
-  }, class: segClass(st, n) }, h('span', {}, label), h('span', { class: 'seg-n' }, fmtNum(n)))));
+  };
+  const board = h('div', { class: 'todo-board' }, BOARD.map(([title, items]) => h('div', { class: 'todo-col' },
+    h('div', { class: 'todo-col-title' }, title),
+    items.map(([k, icon, waiting]) => {
+      const n = queues[k]?.n || 0;
+      return h('button', { type: 'button', class: `todo-tile${n ? '' : ' zero'}${waiting ? ' waiting' : ''}${bidFilter.queue === k ? ' active' : ''}`, onclick: () => pick(bidFilter.queue === k ? '' : k, '') },
+        h('span', { class: 'todo-ic' }, icon), h('span', { class: 'todo-label' }, queues[k]?.label || k), h('b', { class: 'todo-n' }, fmtNum(n)));
+    }))));
+  const statusSel = h('select', { class: 'input', title: 'Xem theo trạng thái', onchange: () => pick('', statusSel.value) },
+    [['', `Tất cả trạng thái (${fmtNum(total)})`], ['open', `Đang đấu giá (${fmtNum(c.pending + c.placed)})`],
+      ...Object.keys(BID_STATUS).map((st) => [st, `${BID_STATUS[st][0]} (${fmtNum(c[st] || 0)})`]), ['to_deliver', `Đã thanh toán, chưa hoàn thành (${fmtNum(data.toDeliver ?? 0)})`]]
+      .map(([v, l]) => h('option', { value: v, selected: !bidFilter.queue && bidFilter.status === v }, l)));
   const search = h('input', { class: 'input grow', type: 'search', placeholder: 'Mã đơn (DG…), mã vận đơn, mã sản phẩm, tên hàng, email khách…', value: bidFilter.q });
   let debounce;
   search.addEventListener('input', () => {
@@ -1352,18 +1403,69 @@ async function renderBids(opts = {}) {
     }, 400);
   });
 
+  // Đánh dấu hàng loạt khi đang xem hàng đợi "Chờ hàng tới kho Nhật" / "Đang về Việt Nam".
+  const bulkKind = { jp_arrived: 'jp', vn_arrived: 'vn' }[bidFilter.queue] || null;
+  const bulkBtn = h('button', { class: 'btn btn-sm btn-primary', type: 'button', disabled: true, onclick: async () => {
+    const ids = [...bulkSel];
+    const what = bulkKind === 'jp' ? 'kho Nhật đã nhận' : 'đã về kho Việt Nam';
+    if (!ids.length || !confirm(`Đánh dấu ${ids.length} đơn: ${what}? Khách sẽ nhận thông báo.`)) return;
+    try {
+      const r = await api('/api/admin/bids/bulk-arrived', { method: 'POST', json: { kind: bulkKind, ids } });
+      toast(`Đã cập nhật ${r.updated} đơn.`);
+      bulkSel.clear();
+      renderBids();
+    } catch (ex) {
+      toast(ex.message, true);
+    }
+  } });
+  const paintBulk = () => {
+    bulkBtn.disabled = !bulkSel.size;
+    bulkBtn.textContent = `${bulkKind === 'jp' ? '📦 Kho Nhật đã nhận' : '🇻🇳 Đã về kho VN'} (${bulkSel.size} đơn đã chọn)`;
+  };
+  const bulkBar = bulkKind && data.bids.length
+    ? h('div', { class: 'bulk-bar' },
+        h('label', { class: 'check' }, h('input', { type: 'checkbox', onchange: (e) => {
+          data.bids.forEach((b) => (e.target.checked ? bulkSel.add(b.id) : bulkSel.delete(b.id)));
+          document.querySelectorAll('.bulk-check').forEach((x) => (x.checked = e.target.checked));
+          paintBulk();
+        } }), ' Chọn tất cả trên trang'), bulkBtn)
+    : null;
+  if (bulkBar) paintBulk();
+
   const cards = data.bids.map((b) => {
     const live = b.live;
     const over = live && live.price > b.maxBidJpy;
-    return h('article', { class: 'order-card' },
+    const fl = b.flow || {};
+    // Một nút chính theo bước tiếp theo; các thao tác khác gom vào menu "⋯".
+    const acts = bidActions(b);
+    const primary = acts.find((x) => x.dataset?.act && x.dataset.act === fl.adminAction) || null;
+    if (primary) primary.classList.add('btn-next');
+    const rest = acts.filter((x) => x !== primary);
+    const needsForm = ['set_intl_fee', 'ship'].includes(fl.adminAction) || (b.status === 'completed' && !b.delivery && !!b.journey?.vnArrivedAt);
+    const detail = h('details', { class: 'order-more', open: needsForm },
+      h('summary', {}, needsForm ? (fl.adminAction === 'set_intl_fee' ? '⚖️ Nhập cân & phí ship Nhật–Việt' : '🚚 Thông tin giao hàng') : 'Chi tiết vận chuyển & giao nhận'),
+      ['won', 'completed'].includes(b.status) ? adminJourneyBox(b) : null,
+      ['won', 'completed'].includes(b.status) ? adminIntlBox(b) : null,
+      b.status === 'completed' && !b.finishedAt ? adminDeliveryBox(b) : null);
+    const more = rest.length
+      ? h('details', { class: 'more-menu' }, h('summary', { class: 'btn btn-sm' }, '⋯ Thao tác khác'), h('div', { class: 'more-list' }, rest,
+          b.status === 'completed' ? h('button', { class: 'btn btn-sm btn-refund', type: 'button', onclick: () => openRefund(b) }, '↩️ Hủy / hoàn tiền') : null))
+      : b.status === 'completed' ? h('button', { class: 'btn btn-sm btn-refund', type: 'button', onclick: () => openRefund(b) }, '↩️ Hủy / hoàn tiền') : null;
+    return h('article', { class: `order-card${fl.stuck ? ' stuck' : ''}` },
+      bulkKind ? h('input', { type: 'checkbox', class: 'bulk-check', checked: bulkSel.has(b.id), title: 'Chọn để cập nhật hàng loạt', onchange: (e) => {
+        if (e.target.checked) bulkSel.add(b.id); else bulkSel.delete(b.id);
+        paintBulk();
+      } }) : null,
       h('a', { class: 'order-img', href: `/item/${b.auctionId}`, target: '_blank' }, b.image ? h('img', { src: b.image, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer', onerror: (e) => {
         if (!e.currentTarget.src.includes('/img?')) e.currentTarget.src = `/img?url=${encodeURIComponent(b.image)}`;
       } }) : null),
       h('div', { class: 'order-body' },
         h('div', { class: 'order-top' }, h('span', { class: 'small muted' }, h('b', { class: 'order-code' }, b.code), ` · ${b.auctionId} · tạo ${fmtDate(b.createdAt)}`),
-          h('span', {}, statusBadge(b.status), b.payOverdue ? h('span', { class: 'badge badge-lost' }, ' ⌛ Quá hạn TT') : null,
-            ['pending', 'placed'].includes(b.status) && b.outbidPriceJpy !== null && b.outbidPriceJpy !== undefined ? h('span', { class: 'badge badge-lost' }, ' ⚠️ Bị vượt giá') : null,
-            b.status === 'won' && !b.shipConfirmed ? h('span', { class: 'badge badge-store' }, ' 🧾 Chờ xác nhận hóa đơn') : null, b.status === 'pending' && b.placedOnYahoo ? h('span', { class: 'badge badge-buy', title: 'Đơn đã đặt trên Yahoo, khách vừa đổi giá tối đa: cập nhật giá mới trên Yahoo' }, ' ↕ Khách đổi giá') : null)),
+          h('span', {}, h('span', { class: `badge flow-badge flow-${fl.stage || ''}` }, fl.label || BID_STATUS[b.status]?.[0] || b.status),
+            fl.stuck ? h('span', { class: 'badge badge-lost', title: 'Đơn ở bước này lâu hơn bình thường' }, ' ⏰ Lâu chưa xử lý') : null,
+            b.payOverdue ? h('span', { class: 'badge badge-lost' }, ' ⌛ Quá hạn TT') : null,
+            b.status === 'pending' && b.placedOnYahoo ? h('span', { class: 'badge badge-buy', title: 'Đơn đã đặt trên Yahoo, khách vừa đổi giá tối đa: cập nhật giá mới trên Yahoo' }, ' ↕ Khách đổi giá') : null)),
+        adminFlowBar(fl),
         h('a', { class: 'order-title', href: `/item/${b.auctionId}`, target: '_blank', title: b.title }, b.titleVi || b.title),
         h('div', { class: 'order-facts' },
           h('div', {}, h('span', {}, 'Khách'), h('b', {}, b.user?.name || ''), h('div', { class: 'small muted' }, b.user?.email || '')),
@@ -1374,7 +1476,7 @@ async function renderBids(opts = {}) {
           b.finalPriceJpy ? h('div', {}, h('span', {}, 'Giá thắng (khách trả)'), h('b', { class: 'price' }, yen(b.finalTotalJpy ?? b.finalPriceJpy)), b.finalTotalJpy && b.finalTotalJpy !== b.finalPriceJpy ? h('div', { class: 'small muted' }, `giá đặt Yahoo (chưa thuế): ${yen(b.finalPriceJpy)}`) : null) : null,
           live ? h('div', {}, h('span', {}, 'Giá hiện tại trên Yahoo'), h('b', { class: over ? 'price' : '' }, yen(live.price)), h('small', {}, ` · ${live.bids} lượt`),
             h('div', { class: 'small tax-in' }, live.taxPercent ? `Gồm thuế ${live.taxPercent}%: ` : 'Gồm thuế: ', h('b', {}, yen(live.priceTaxIn || live.price)), live.taxPercent ? null : ' (không thuế)')) : null,
-          h('div', {}, h('span', {}, 'Kết thúc'), h('b', {}, timeLeftText(live?.endTime || b.endTime)), h('div', { class: 'small muted' }, fmtDate(live?.endTime || b.endTime))),
+          ['pending', 'placed'].includes(b.status) ? h('div', {}, h('span', {}, 'Kết thúc'), h('b', {}, timeLeftText(live?.endTime || b.endTime)), h('div', { class: 'small muted' }, fmtDate(live?.endTime || b.endTime))) : null,
           h('div', {}, h('span', {}, `Ship nội địa (${{ free: 'miễn phí', fixed: 'có giá', later: 'báo sau', arrival: 'trả khi nhận', unknown: 'chưa rõ' }[b.shipStatus] || 'chưa rõ'})`),
             h('b', {}, b.shipFeeJpy !== null ? yen(b.shipFeeJpy) : '—')),
           h('div', {}, h('span', {}, `${b.finalPriceJpy ? 'Khách cần trả' : 'Tổng tối đa'} ${b.shipFeeJpy !== null ? '(gồm ship)' : '(chưa ship)'}`), h('b', {}, fmtVnd(b.estimate.totalVnd)),
@@ -1383,29 +1485,21 @@ async function renderBids(opts = {}) {
           b.invoice
             ? h('div', {}, h('span', {}, b.invoice.paid ? 'Đã thu' : 'Còn phải thu'), h('b', { class: 'price' }, fmtVnd(b.invoice.dueVnd)),
                 h('div', { class: 'small muted' }, `tổng ${fmtVnd(b.invoice.totalVnd)}${b.invoice.extraFeeVnd ? ` (gồm phụ phí ${fmtVnd(b.invoice.extraFeeVnd)})` : ''} − cọc ${fmtVnd(b.invoice.depositAppliedVnd)}`))
+            : null,
+          b.intl?.feeVnd !== null && b.intl?.feeVnd !== undefined
+            ? h('div', {}, h('span', {}, 'Phí ship Nhật–Việt'), h('b', {}, fmtVnd(b.intl.feeVnd)), h('div', { class: 'small muted' }, b.intl.paid ? 'đã thu' : 'chờ khách trả'))
             : null),
         over ? h('div', { class: 'warn-text' }, '⚠ Giá trên Yahoo đã vượt giá tối đa của khách.') : null,
         b.customerNote ? h('div', { class: 'order-note' }, 'Khách ghi chú: ', b.customerNote) : null,
         b.adminNote ? h('div', { class: 'order-note' }, 'Ghi chú của bạn: ', b.adminNote) : null,
         autoLine(b),
-        ['won', 'completed'].includes(b.status) ? adminJourneyBox(b) : null,
-        ['won', 'completed'].includes(b.status) ? adminIntlBox(b) : null,
-        b.status === 'completed' && !b.finishedAt ? adminDeliveryBox(b) : null,
+        ['won', 'completed'].includes(b.status) && !b.finishedAt ? detail : null,
         b.finishedAt ? h('div', { class: 'order-note finished-note' }, '✅ Đơn đã hoàn thành (khách đã nhận hàng) · ', fmtDate(b.finishedAt)) : null,
-        h('div', { class: 'order-actions' }, bidActions(b),
-          b.status === 'completed' && !b.finishedAt
-            ? h('button', { class: 'btn btn-sm btn-finish', type: 'button', onclick: async () => {
-              if (!confirm(`Đánh dấu đơn ${b.code || `#${b.id}`} đã hoàn thành (khách đã nhận hàng)?\nSản phẩm sẽ được bỏ khỏi giỏ hàng của khách và khách nhận thông báo.`)) return;
-              try {
-                await api(`/api/admin/bids/${b.id}/finish`, { method: 'POST', json: {} });
-                toast('Đã đánh dấu đơn hoàn thành.');
-                renderBids();
-              } catch (ex) {
-                toast(ex.message, true);
-              }
-            } }, '✅ Đánh dấu đã hoàn thành')
-            : null,
-          b.status === 'completed' ? h('button', { class: 'btn btn-sm btn-refund', type: 'button', onclick: () => openRefund(b) }, '↩️ Hủy / hoàn tiền') : null,
+        h('div', { class: 'order-actions' },
+          primary,
+          fl.customerAction && !primary ? h('span', { class: 'small muted wait-customer' }, `⏳ Chờ khách: ${CUSTOMER_ACTION[fl.customerAction] || fl.customerAction}`) : null,
+          // Nút Yahoo luôn hiện riêng (mở app / web), phần còn lại vào menu.
+          more,
           b.refundedVnd ? h('div', { class: 'small muted' }, `Đã hoàn ${fmtVnd(b.refundedVnd)} về ví khách${b.refundedAt ? ` · ${fmtDate(b.refundedAt)}` : ''}`) : null)));
   });
   const autoReady = data.bids.filter((b) => b.status === 'pending' && !['queued', 'running'].includes(b.auto?.status));
@@ -1431,7 +1525,7 @@ async function renderBids(opts = {}) {
             btn.textContent = '🔄 Cập nhật giá';
           }
         } }, '🔄 Cập nhật giá'))),
-    seg,
+    board,
     autoInfo.autoBidEnabled
       ? h('div', { class: `auto-banner${autoInfo.autoBidDryRun ? ' dry' : ''}` },
           h('span', {}, autoInfo.autoBidDryRun
@@ -1448,8 +1542,10 @@ async function renderBids(opts = {}) {
               } }, `⚡ Tự đặt giá ${autoReady.length} đơn đang chờ`)
             : null)
       : h('div', { class: 'auto-banner off' }, 'Tự đặt giá đang tắt. ', h('a', { href: '#yahoo' }, 'Cài đặt tài khoản Yahoo ›')),
-    h('div', { class: 'toolbar' }, search),
-    h('p', { class: 'muted small' }, `${fmtNum(data.total)} đơn · giá hiện tại lấy từ Yahoo (cập nhật mỗi 5 phút)`),
+    h('div', { class: 'toolbar' }, statusSel, search),
+    h('p', { class: 'muted small' }, bidFilter.queue ? h('span', {}, h('b', {}, queues[bidFilter.queue]?.label || ''), ' · ', h('button', { class: 'link-btn', type: 'button', onclick: () => pick('', '') }, 'bỏ lọc'), ' · ') : null,
+      `${fmtNum(data.total)} đơn · giá hiện tại lấy từ Yahoo (cập nhật mỗi 3 phút)`),
+    bulkBar,
     cards.length ? h('div', { class: 'order-list' }, cards) : h('div', { class: 'empty panel' }, 'Không có đơn nào.'),
     totalPages > 1
       ? h('nav', { class: 'pager' },
