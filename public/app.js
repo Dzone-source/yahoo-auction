@@ -1646,8 +1646,8 @@ async function renderBidBox(box, item, opts = {}) {
 
   const mbBid = document.querySelector('.mobile-bar button.btn-bid');
   if (mbBid) {
-    mbBid.classList.toggle('mb-placed', !!open);
-    mbBid.textContent = open ? '✓ Đã đặt giá' : 'Đặt giá';
+    mbBid.classList.remove('mb-placed');
+    mbBid.textContent = open ? 'Đổi giá' : 'Đặt giá';
   }
 
   if (open) {
