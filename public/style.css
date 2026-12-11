@@ -1501,3 +1501,66 @@ img.img-fade.no-fade { transition: none; }
 .badge.badge-lost, .badge.flow-badge.flow-outbid { background: #b00014; color: #fff; border-color: #b00014; }
 .badge.badge-closed, .badge.flow-badge.flow-closed { background: var(--surface-2); color: var(--muted); border-color: var(--border-strong); }
 .card-img .badge { padding: 1px 7px; font-size: 11px; }
+
+/* =====================================================================
+   Ô đặt giá kiểu Yahoo! Auctions: giá đỏ, nút chữ nhật bo 4px, chữ đậm 20px, nền sáng
+   (màu lấy theo trang sản phẩm Yahoo: đỏ #E9173D, chữ #2F2C2B, link #0260EA)
+   ===================================================================== */
+:root { --y-red: #e9173d; --y-red-dark: #c80f30; --y-ink: #2f2c2b; --y-link: #0260ea; --y-gray: #878685; --y-yellow: #ffc700; --y-line: #e3e2e0; }
+@media (prefers-color-scheme: dark) { :root { --y-ink: #ecebea; --y-link: #6ea8ff; --y-line: #3a3a3a; } }
+.buybox .bb-value .price, .bid-confirm .price, .mobile-bar .price { color: var(--y-red); font-weight: 700; letter-spacing: -.01em; }
+.buybox .bb-value .price { font-size: 30px; }
+.buybox .bb-label { color: var(--y-ink); font-weight: 600; }
+.buybox .bb-value .tax, .buybox .bb-value .vnd { color: var(--y-gray); }
+
+.bid-box { color: var(--y-ink); }
+.bid-box .bid-head strong { color: var(--y-ink); font-size: 15px; }
+.bid-box a, .bid-box .link-btn { color: var(--y-link); }
+.bid-box .btn { border-radius: 4px; }
+.bid-box .btn-bid, .bid-confirm .btn-bid, .mobile-bar .btn-bid {
+  background: var(--y-red); border-color: var(--y-red); color: #fff; font-weight: 700; border-radius: 4px;
+}
+.bid-box .btn-bid:hover, .bid-confirm .btn-bid:hover, .mobile-bar .btn-bid:hover { background: var(--y-red-dark); border-color: var(--y-red-dark); }
+.bid-box .btn-lg { height: 46px; font-size: 20px; letter-spacing: .02em; }
+.bid-box .btn-buy { background: var(--y-yellow); border-color: var(--y-yellow); color: #2f2c2b; border-radius: 4px; }
+.bid-box .btn-lg.btn-buy { font-size: 18px; }
+.bid-box .btn-bid:disabled, .bid-box .btn-buy:disabled { background: #ebebeb; border-color: #ebebeb; color: var(--y-gray); opacity: 1; }
+.bid-box .btn-primary { background: var(--y-red); border-color: var(--y-red); color: #fff; }
+
+/* Ô nhập giá */
+.bid-box .bs-row { border-radius: 4px; border-color: var(--y-line); height: 46px; }
+.bid-box .bs-row:focus-within { border-color: var(--y-red); box-shadow: 0 0 0 3px rgba(233, 23, 61, .12); }
+.bid-box .bs-btn:hover { background: var(--y-red); }
+.bid-box .bs-row .bs-input { font-size: 20px; font-weight: 700; color: var(--y-ink); }
+.bid-box .bs-quick button { border-radius: 4px; }
+.bid-box .bs-quick button:hover { border-color: var(--y-red); color: var(--y-red); }
+
+/* Ước tính: khung sáng, viền mảnh như bảng phí của Yahoo */
+.bid-box .bid-est { background: var(--surface-2); color: var(--y-ink); border: 1px solid var(--y-line); border-radius: 4px; box-shadow: none; }
+.bid-box .bid-est .est-row > span:first-child, .bid-box .bid-est .est-foot, .bid-box .bid-est .est-intl { color: var(--y-gray); }
+.bid-box .bid-est .est-row > span:last-child { color: var(--y-ink); }
+.bid-box .bid-est .est-row.strong { border-top: 1px solid var(--y-line); }
+.bid-box .bid-est .est-row.strong > span:first-child { color: var(--y-ink); }
+.bid-box .bid-est .est-row.strong > span:last-child { color: var(--y-red); font-weight: 700; }
+.bid-box .bid-est .est-foot a { color: var(--y-link); }
+.bid-box .bid-est .est-select, .bid-box .bid-est .est-kg { background: var(--surface); border-color: var(--y-line); color: var(--y-ink); }
+.bid-box .bid-est .est-select option { color: inherit; }
+
+/* Đơn đã đặt + dòng trạng thái */
+.bid-box .bid-current.placed, .bid-box .bid-current.placed.is-pending {
+  border: 1px solid var(--y-line); border-radius: 4px; background: var(--surface); box-shadow: none; animation: none;
+}
+.bid-box .placed-title, .bid-box .is-pending .placed-title { color: var(--y-ink); font-size: 15px; }
+.bid-box .placed-ico, .bid-box .is-pending .placed-ico { background: var(--y-red); }
+.bid-box .placed-status, .bid-box .is-pending .placed-status { border-radius: 4px; background: var(--y-red); }
+.bid-box .placed-code { border-radius: 4px; }
+.bid-strip { border-radius: 4px; }
+.bid-strip.over { background: var(--y-red); }
+.bid-confirm .bc-deposit { border-radius: 4px; }
+
+/* ---- Sửa tràn ngang thẻ đơn (admin + khách) trên điện thoại ---- */
+.order-body { grid-template-columns: minmax(0, 1fr); }
+.order-top { flex-wrap: wrap; }
+.order-top > span { min-width: 0; }
+.flow-badge { white-space: normal; text-align: left; }
+.order-more, .order-more > * { min-width: 0; max-width: 100%; }

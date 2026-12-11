@@ -1048,7 +1048,7 @@ function startLiveSync(item, bidBox) {
     void el.offsetWidth; // chạy lại hiệu ứng
     el.classList.add('live-flash');
   });
-  let serverSyncMs = null; // nhịp do máy chủ báo (30 giây chỉ cho phiên sắp kết thúc có đơn; còn lại vài phút)
+  let serverSyncMs = null; // nhịp do máy chủ báo (mặc định 3 phút)
   const tick = async () => {
     if (document.hidden || !document.body.contains(bidBox)) return;
     let live;
@@ -1077,11 +1077,13 @@ function startLiveSync(item, bidBox) {
     set('bar-vnd', vnd(tp + ship));
     set('bids', live.bids);
     // Cập nhật khung đặt giá (giá tối thiểu mới) nếu khách không đang nhập giá.
-    const typing = bidBox.contains(document.activeElement) || [...bidBox.querySelectorAll('input')].some((i) => i.value);
+    // Giá điền sẵn (data-auto) không tính là khách đang nhập; đang ở màn xác nhận thì giữ nguyên.
+    const typing = bidBox.contains(document.activeElement) || !!bidBox.querySelector('.bid-confirm')
+      || [...bidBox.querySelectorAll('input')].some((i) => i.value && i.dataset.auto !== i.value);
     if (!typing) renderBidBox(bidBox, item);
     else toast(`Giá trên Yahoo vừa đổi: ${yen(tp)}${itemTax(item) ? ' (gồm thuế)' : ''} (${live.bids} lượt). Giá tối thiểu mới: ${yen(taxedPrice(item, minCustomerBid(item)))}.`);
   };
-  // Đồng bộ giá theo nhịp máy chủ báo (mặc định 3 phút; đồng bộ 30 giây chỉ có ở trang Đơn).
+  // Đồng bộ giá theo nhịp máy chủ báo (mặc định 3 phút).
   const nextDelay = () => serverSyncMs ?? 3 * 60 * 1000;
   const loop = async () => {
     await tick();
@@ -1496,7 +1498,7 @@ function minCustomerBid(item) {
 // Ô nhập giá có nút −/+ theo bước giá, nút nhanh +1/+2/+5 bước và dòng gợi ý bước giá.
 // Ô nhập giá tối đa. Khách luôn nhập và thấy giá ĐÃ GỒM THUẾ (tax %); value() trả về giá đặt trên Yahoo
 // (chưa thuế, đúng bước giá Yahoo) để gửi máy chủ. Người bán cá nhân: tax = 0, hai giá như nhau.
-function bidStepper(min, { placeholder, label = 'Giá tối đa (¥)', onChange, tax = 0 } = {}) {
+function bidStepper(min, { placeholder, label = 'Giá tối đa (¥)', onChange, tax = 0, initial = null } = {}) {
   const show = (v) => withTax(v, tax);
   const back = (t) => untax(t, tax);
   // Ô chữ (không phải type=number) để hiện dấu chấm phân cách hàng nghìn: 22.000
@@ -1540,6 +1542,11 @@ function bidStepper(min, { placeholder, label = 'Giá tối đa (¥)', onChange,
   input.addEventListener('blur', () => {
     if (input.value !== '' && back(typed()) < min) set(min);
   });
+  // Điền sẵn: đặt giá mới = giá tối thiểu; đổi giá = giá cũ + một bước giá (khách sửa tiếp nếu muốn).
+  if (initial) {
+    input.value = fmt(show(Math.max(min, Math.round(initial))));
+    input.dataset.auto = input.value;
+  }
   paint();
   const el = h('div', { class: 'bid-stepper' },
     h('div', { class: 'bs-row' },
@@ -1650,8 +1657,9 @@ async function renderBidBox(box, item, opts = {}) {
     const raiseEst = bidEstimate({ rateVnd: open.rateVnd, feePercent: open.feePercent, feeFixedVnd: open.feeFixedVnd, paymentFeeJpy: open.paymentFeeJpy, tier: st.tier }, item.shipping, item.taxPercent !== undefined ? itemTax(item) : Number(open.taxPercent) || 0);
     const raiseTax = item.taxPercent !== undefined ? itemTax(item) : Number(open.taxPercent) || 0;
     const raise = bidStepper(raiseMin, { placeholder: `Từ ${yen(withTax(raiseMin, raiseTax))}`, label: 'Giá tối đa mới (¥, gồm thuế)', tax: raiseTax,
+      initial: Math.max(raiseMin, open.maxBidJpy + bidIncrement(open.maxBidJpy)),
       onChange: () => raiseEst.update(raise.value() ?? raiseMin) });
-    raiseEst.update(raiseMin);
+    raiseEst.update(raise.value() ?? raiseMin);
     const err = h('div', { class: 'form-error', hidden: true });
     const raiseForm = h('form', { class: 'bid-raise', onsubmit: async (e) => {
       e.preventDefault();
@@ -1719,7 +1727,7 @@ async function renderBidBox(box, item, opts = {}) {
   }
 
   const enough = data.balanceVnd >= need;
-  const stepper = bidStepper(minBid, { placeholder: `Từ ${yen(taxedPrice(item, minBid))}`, label: 'Giá tối đa (¥, gồm thuế)', tax: itemTax(item), onChange: () => update() });
+  const stepper = bidStepper(minBid, { placeholder: `Từ ${yen(taxedPrice(item, minBid))}`, label: 'Giá tối đa (¥, gồm thuế)', tax: itemTax(item), initial: minBid, onChange: () => update() });
   const input = stepper.input;
   const noteIn = h('input', { type: 'text', maxlength: 500, placeholder: 'Ghi chú cho chúng tôi (không bắt buộc)', 'aria-label': 'Ghi chú' });
   const estBox = bidEstimate(st, item.shipping, itemTax(item));
@@ -1806,7 +1814,7 @@ async function renderBidBox(box, item, opts = {}) {
     }
     confirmStep(v, isBuyNowOnly);
   } },
-  h('div', { class: 'field' }, h('span', {}, itemTax(item) ? `Giá tối đa bạn chấp nhận (¥, đã gồm thuế ${itemTax(item)}%)` : 'Giá tối đa bạn chấp nhận (¥)'), stepper.el),
+  h('div', { class: 'field' }, h('span', { class: 'bid-amount-label' }, 'Giá đặt (giá tối đa bạn chấp nhận)', itemTax(item) ? h('small', {}, ` · đã gồm thuế ${itemTax(item)}%`) : null), stepper.el),
   h('label', { class: 'field' }, noteIn),
   est,
   h('div', { class: 'bid-balance' },
@@ -2888,12 +2896,12 @@ async function renderCart() {
         for (const it of items.filter((x) => x.ended)) await toggleCart({ id: it.auctionId });
         renderCart();
       } }, `Xóa ${endedCount} sản phẩm đã kết thúc`) : null),
-    currentUser ? h('p', { class: 'muted small' }, 'Giá được cập nhật từ Yahoo mỗi phút (phiên còn dưới 1 giờ: mỗi 30 giây). Sắp kết thúc xếp trước.')
+    currentUser ? h('p', { class: 'muted small' }, 'Giá được cập nhật từ Yahoo mỗi 3 phút. Sắp kết thúc xếp trước.')
       : h('p', { class: 'notice small' }, 'Giỏ hàng đang lưu trên trình duyệt này. ', h('a', { href: '/login?next=%2Fcart', 'data-link': true }, 'Đăng nhập'), ' để lưu vào tài khoản và đặt giá.'),
     cards.length ? h('div', { class: 'order-list' }, cards)
       : h('div', { class: 'error-box' }, h('h2', {}, 'Giỏ hàng trống'), h('p', { class: 'muted' }, 'Bấm "🛒 Thêm vào giỏ hàng" ở trang sản phẩm để lưu lại xem sau.'),
           h('a', { class: 'btn btn-primary', href: '/', 'data-link': true }, 'Xem sản phẩm'))));
-  // Giỏ hàng không tự làm mới 30 giây (chỉ trang Đơn mới đồng bộ nhanh phiên sắp kết thúc).
+  // Giỏ hàng không tự làm mới (chỉ trang Đơn tự làm mới mỗi 3 phút).
   clearTimeout(nearEndTimer);
 }
 

@@ -345,3 +345,13 @@ table.data .actions { display: flex; gap: 4px; justify-content: flex-end; }
 .order-more { margin-top: 8px; }
 .order-more > summary { cursor: pointer; font-weight: 600; font-size: 13px; color: var(--link); padding: 4px 0; }
 @media (max-width: 640px) { .more-menu[open] > .more-list { left: 0; right: auto; } }
+@media (max-width: 640px) {
+  .todo-board { grid-template-columns: 1fr 1fr; gap: 8px; }
+  .todo-col { padding: 6px; }
+  .todo-tile { padding: 6px 8px; gap: 6px; }
+  .todo-tile .todo-label { font-size: 12px; line-height: 1.25; }
+  .todo-tile .todo-n { font-size: 16px; }
+  .order-card { flex-wrap: wrap; }
+  .intl-admin .row > *, .delivery-admin .row > * { max-width: 100%; }
+  .intl-admin input.input { width: 100% !important; }
+}
