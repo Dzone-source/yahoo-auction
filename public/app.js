@@ -595,9 +595,9 @@ let nearEndTimer = null;
 function scheduleNearEndRefresh(endTimes, urls) {
   clearTimeout(nearEndTimer);
   if (!endTimes.length) return;
-  const at = location.pathname + location.search;
+  const at = location.pathname; // đổi tab (?tab=…) vẫn tiếp tục tự làm mới
   const run = async () => {
-    if (location.pathname + location.search !== at) return;
+    if (location.pathname !== at) return;
     if (document.hidden || !canSoftRefresh()) {
       nearEndTimer = setTimeout(run, 5000);
       return;
@@ -605,7 +605,7 @@ function scheduleNearEndRefresh(endTimes, urls) {
     // Hỏi lại máy chủ; chỉ vẽ lại khi giá / trạng thái thật sự đổi (không đổi thì trang đứng yên, không nháy).
     let changed = false;
     for (const u of urls) changed = (await pageCache.refresh(u).catch(() => false)) || changed;
-    if (location.pathname + location.search !== at) return;
+    if (location.pathname !== at) return;
     if (changed && canSoftRefresh()) route({ soft: true });
     else nearEndTimer = setTimeout(run, ORDER_SYNC_MS);
   };
@@ -2110,11 +2110,15 @@ async function renderOrders() {
     journey: ['🧭 Hành trình', (b) => ['won', 'completed'].includes(b.status)],
   };
   const tabParam = new URLSearchParams(location.search).get('tab');
-  if (['journey', 'open', 'won', 'closed', 'all'].includes(tabParam)) ordersFilter = tabParam;
+  // Mở trang Đơn: mặc định "Tất cả"; tab đang chọn được ghi vào địa chỉ (?tab=…) để quay lại / tải lại vẫn giữ đúng tab.
+  ordersFilter = ['journey', 'open', 'won', 'closed', 'all'].includes(tabParam) ? tabParam : 'all';
   const list = h('div', { class: 'order-list' });
   const tabs = Object.entries(groups).map(([key, [label, fn]]) =>
     h('button', { type: 'button', 'aria-pressed': String(ordersFilter === key), onclick: () => {
       ordersFilter = key;
+      const u = new URL(location.href);
+      if (key === 'all') u.searchParams.delete('tab'); else u.searchParams.set('tab', key);
+      history.replaceState(history.state, '', u.pathname + u.search + u.hash);
       tabs.forEach((t) => t.setAttribute('aria-pressed', String(t.dataset.k === key)));
       draw();
     }, 'data-k': key, class: data.bids.filter(fn).length ? null : 'zero' }, h('span', {}, label), h('span', { class: 'seg-n' }, data.bids.filter(fn).length)));
@@ -2874,7 +2878,7 @@ function withBadge(el, n) {
 function ordersButton() {
   const open = Number(currentUser?.openOrders) || 0;
   const title = [`Đơn đấu giá của tôi`, open ? `${open} đơn đang xử lý` : null, unreadCount ? `${unreadCount} thông báo mới` : null].filter(Boolean).join(' · ');
-  const el = hbtn({ icon: '📦', label: 'Đơn', href: open ? '/orders?tab=open' : '/orders', title, cls: 'hb-orders' });
+  const el = hbtn({ icon: '📦', label: 'Đơn', href: '/orders', title, cls: 'hb-orders' });
   if (open > 0) el.append(h('span', { class: 'hb-badge hb-badge-open', 'aria-label': `${open} đơn đang xử lý` }, open > 99 ? '99+' : open));
   if (unreadCount > 0) el.append(h('span', { class: 'hb-dot', 'aria-label': `${unreadCount} thông báo mới` }));
   return el;
