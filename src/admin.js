@@ -213,6 +213,9 @@ export function adminRouter() {
     if (body.allowRegistration !== undefined) {
       await setSetting('allow_registration', body.allowRegistration ? '1' : '0', req.user.id);
     }
+    if (body.requireLoginItem !== undefined) {
+      await setSetting('require_login_item', body.requireLoginItem ? '1' : '0', req.user.id);
+    }
     if (body.requireLogin !== undefined) {
       await setSetting('require_login', body.requireLogin ? '1' : '0', req.user.id);
     }

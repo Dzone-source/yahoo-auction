@@ -565,6 +565,8 @@ export async function getSettings() {
     jpyToVndUpdatedAt: rateRow?.updated_at ? new Date(rateRow.updated_at).toISOString() : null,
     allowRegistration: map.allow_registration !== '0',
     requireLogin: map.require_login === '1',
+    // Khách chưa đăng nhập xem được trang chủ / danh mục / tìm kiếm, nhưng phải đăng ký mới xem chi tiết sản phẩm (mặc định bật).
+    requireLoginItem: map.require_login_item !== '0',
     bidsEnabled: map.bids_enabled !== '0',
     bidDepositVnd: Number(map.bid_deposit_vnd ?? DEFAULT_SETTINGS.bid_deposit_vnd),
     paymentDeadlineDays: Math.min(30, Math.max(1, Math.floor(Number(map.payment_deadline_days ?? DEFAULT_SETTINGS.payment_deadline_days)) || 3)),

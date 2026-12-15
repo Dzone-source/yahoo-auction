@@ -137,6 +137,7 @@ export function createApp() {
         jpyToVndUpdatedAt: s.jpyToVndUpdatedAt,
         allowRegistration: s.allowRegistration,
         requireLogin: s.requireLogin,
+        requireLoginItem: s.requireLoginItem,
         bidsEnabled: s.bidsEnabled,
         emailVerifyRequired: s.emailVerifyRequired,
         bidDepositVnd: s.bidDepositVnd,
@@ -160,8 +161,14 @@ export function createApp() {
   // Nếu quản trị viên bật "Yêu cầu đăng nhập", chặn các API xem dữ liệu với khách.
   const gate = async (req, _res, next) => {
     try {
-      if (!req.user && (await getSettings()).requireLogin) {
-        return next(new HttpError(401, 'Vui lòng đăng nhập để xem nội dung.'));
+      if (!req.user) {
+        const s = await getSettings();
+        if (s.requireLogin) return next(new HttpError(401, 'Vui lòng đăng nhập để xem nội dung.'));
+        // Chi tiết sản phẩm chỉ cho thành viên; khách được xem bản xem trước (ảnh, tên, giá) để mời đăng ký.
+        const itemApi = req.baseUrl === '/api/item';
+        if (itemApi && s.requireLoginItem && !(req.method === 'GET' && req.query.preview === '1' && /^\/[^/]+$/.test(req.path))) {
+          return next(new HttpError(401, 'Vui lòng đăng ký tài khoản (miễn phí) để xem chi tiết sản phẩm.', 'login_required'));
+        }
       }
       next();
     } catch (err) {
@@ -256,6 +263,13 @@ export function createApp() {
     try {
       const id = yahoo.parseAuctionId(req.params.id);
       if (!id) return res.status(400).json({ error: 'Mã sản phẩm không hợp lệ.' });
+      if (req.query.preview === '1' && !req.user) {
+        const it = await getItemCached(id);
+        return res.json({
+          preview: true, id: it.id, title: it.title, image: it.images?.[0]?.url || null, price: it.price, taxPercent: it.taxPercent ?? 0,
+          buyNowPrice: it.buyNowPrice || null, bids: it.bids, endTime: it.endTime, status: it.status,
+        });
+      }
       const item = structuredClone(await getItemCached(id));
       item.shipping = await getShippingCached(item, (await getSettings()).shipDestPref).catch(() => null);
       item.vi = null;

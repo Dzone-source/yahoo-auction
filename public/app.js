@@ -646,6 +646,7 @@ function renderRoute(opts) {
   if (serverConfig.requireLogin && !currentUser) {
     return navigate(`/login?next=${encodeURIComponent(pathname + search)}`, { replace: true });
   }
+  if (m && !currentUser && serverConfig.requireLoginItem) return renderItemWall(decodeURIComponent(m[1]));
   if (m) return renderItem(decodeURIComponent(m[1]));
   if (pathname === '/search') return renderSearch(new URLSearchParams(search));
   return renderHome();
@@ -1345,6 +1346,43 @@ async function renderItem(id) {
     h('div', { class: 'item-sections' }, h('div', { class: 'sec-tabs', role: 'tablist' }, secBtns), secBody),
     mobileBar,
   );
+}
+
+// Khách chưa đăng nhập bấm vào sản phẩm: xem trước ảnh, tên, giá + mời đăng ký để xem chi tiết và đặt giá.
+async function renderItemWall(id) {
+  renderCatnav(null);
+  document.title = 'Đăng ký để xem sản phẩm – Omise';
+  const next = encodeURIComponent(location.pathname + location.search);
+  setChildren(app, h('div', { class: 'item-wall' }, h('div', { class: 'skeleton', style: 'height:320px' })));
+  let it = null;
+  try {
+    it = await api(`/api/item/${encodeURIComponent(id)}?preview=1`);
+  } catch {
+    /* không đọc được bản xem trước: vẫn hiện lời mời đăng ký */
+  }
+  const left = it ? timeLeftShort(it.endTime) : null;
+  const closed = it?.status && it.status !== 'open';
+  const priceTax = it ? withTax(it.price, it.taxPercent) : null;
+  setChildren(app, h('div', { class: 'item-wall' },
+    it?.image ? h('div', { class: 'iw-img' }, img(it.image, { alt: '' })) : null,
+    h('div', { class: 'iw-body' },
+      it ? h('h1', { class: 'iw-title' }, it.title) : h('h1', { class: 'iw-title' }, 'Sản phẩm đấu giá Yahoo Nhật'),
+      it ? h('div', { class: 'iw-facts' },
+        h('div', {}, h('span', {}, closed ? 'Giá cuối' : 'Giá hiện tại'), h('b', { class: 'price' }, yen(priceTax)), h('div', { class: 'vnd' }, vnd(priceTax))),
+        it.buyNowPrice && it.buyNowPrice !== it.price ? h('div', {}, h('span', {}, 'Giá mua ngay'), h('b', {}, yen(withTax(it.buyNowPrice, it.taxPercent)))) : null,
+        h('div', {}, h('span', {}, 'Lượt đấu giá'), h('b', {}, String(it.bids ?? 0))),
+        h('div', {}, h('span', {}, 'Còn lại'), h('b', { class: left?.soon ? 'price' : '' }, closed ? 'Đã kết thúc' : left ? left.text : '—'))) : null,
+      h('div', { class: 'iw-lock' },
+        h('div', { class: 'iw-lock-title' }, '🔒 Đăng ký miễn phí để xem chi tiết sản phẩm'),
+        h('ul', {},
+          h('li', {}, 'Mô tả tiếng Việt, toàn bộ ảnh, tình trạng, người bán'),
+          h('li', {}, 'Phí ship nội địa Nhật và tổng tiền ước tính bằng VND'),
+          h('li', {}, 'Đặt giá hộ, theo dõi đơn và nhận thông báo khi bị vượt giá')),
+        serverConfig.allowRegistration !== false
+          ? h('a', { class: 'btn btn-bid btn-lg btn-block', href: `/register?next=${next}`, 'data-link': true }, 'Đăng ký miễn phí')
+          : null,
+        h('a', { class: 'btn btn-lg btn-block', href: `/login?next=${next}`, 'data-link': true }, 'Đã có tài khoản? Đăng nhập')),
+      h('a', { class: 'small', href: '/', 'data-link': true }, '‹ Tiếp tục xem sản phẩm khác'))));
 }
 
 function gallery(images, allImages) {

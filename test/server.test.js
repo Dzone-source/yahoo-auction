@@ -85,6 +85,27 @@ test('GET /api/search với link Yahoo -> chuyển hướng tới trang sản ph
   assert.deepEqual(await r.json(), { redirect: '/item/u1253589055' });
 });
 
+test('khách chưa đăng nhập: xem được tìm kiếm, nhưng chi tiết sản phẩm cần đăng ký (chỉ có bản xem trước)', async () => {
+  assert.equal((await realFetch(`${base}/api/search?q=nintendo`)).status, 200);
+  const r = await realFetch(`${base}/api/item/u1253589055`);
+  assert.equal(r.status, 401);
+  assert.equal((await r.json()).code, 'login_required');
+  assert.equal((await realFetch(`${base}/api/item/u1253589055/live`)).status, 401);
+  assert.equal((await realFetch(`${base}/api/item/u1253589055/live?preview=1`)).status, 401, 'xem trước chỉ cho trang sản phẩm');
+  const p = await realFetch(`${base}/api/item/u1253589055?preview=1`);
+  assert.equal(p.status, 200);
+  const it = await p.json();
+  assert.equal(it.preview, true);
+  assert.ok(it.title && it.price > 0);
+  assert.equal(it.descriptionHtml, undefined, 'không lộ mô tả');
+  assert.equal(it.images, undefined);
+  assert.equal((await (await realFetch(`${base}/api/config`)).json()).requireLoginItem, true);
+  // Tắt chế độ này: khách xem chi tiết tự do (các test bên dưới dùng chế độ này)
+  const { setSetting } = await import('../src/db.js');
+  await setSetting('require_login_item', '0');
+  assert.equal((await realFetch(`${base}/api/item/u1253589055`)).status, 200);
+});
+
 test('GET /api/item/:id trả về ảnh và mô tả đã dịch', async () => {
   const r = await realFetch(`${base}/api/item/u1253589055?translate=1`);
   assert.equal(r.status, 200);

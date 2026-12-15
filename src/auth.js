@@ -297,7 +297,7 @@ export function authRouter() {
         user: req.user ? { ...publicUser(req.user), tier: await userTier(req.user, st) } : null,
         settings: {
           jpyToVnd: st.jpyToVnd, jpyToVndUpdatedAt: st.jpyToVndUpdatedAt, allowRegistration: st.allowRegistration,
-          requireLogin: st.requireLogin, bidsEnabled: st.bidsEnabled, emailVerifyRequired: st.emailVerifyRequired,
+          requireLogin: st.requireLogin, requireLoginItem: st.requireLoginItem, bidsEnabled: st.bidsEnabled, emailVerifyRequired: st.emailVerifyRequired,
         },
       });
     } catch (err) {
