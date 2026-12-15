@@ -11,7 +11,7 @@ import { intlOf, maskDelivery, pickupRevealed } from './intlship.js';
 import QRCode from 'qrcode';
 import { journeyOf, addEvent } from './tracking.js';
 import { flowOf, ADMIN_QUEUES, queueWhere } from './flow.js';
-import { deliveryOf } from './delivery.js';
+import { deliveryOf, DELIVERY_STATUSES } from './delivery.js';
 import { requireTermsAccepted } from './terms.js';
 import { bidIncrement, minCustomerBid, currentPriceTaxIn } from './increment.js';
 import { userTier } from './tiers.js';
@@ -584,7 +584,7 @@ export function adminBidsRouter() {
     }
     const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
     const total = Number((await one(`SELECT COUNT(*) AS n FROM bid_requests b JOIN users u ON u.id = b.user_id ${whereSql}`, params)).n);
-    const openFirst = ['open', 'pending', 'placed'].includes(status) || ['approve', 'result'].includes(queue);
+    const openFirst = ['open', 'pending', 'placed'].includes(status) || ['approve', 'result', 'bidding'].includes(queue);
     const listSql = `SELECT b.*, u.email AS user_email, u.name AS user_name, u.phone AS user_phone FROM bid_requests b JOIN users u ON u.id = b.user_id
        ${whereSql} ORDER BY ${openFirst ? 'b.end_time ASC, b.id ASC' : 'b.updated_at DESC, b.id DESC'}
        LIMIT ${pageSize} OFFSET ${(page - 1) * pageSize}`;
@@ -602,8 +602,101 @@ export function adminBidsRouter() {
     // Số đơn trong từng hàng đợi "Việc cần làm" (+ số đơn quá lâu chưa xử lý).
     const queues = {};
     const qRow = await one(`SELECT ${ADMIN_QUEUES.map(([k, , w]) => `SUM(CASE WHEN ${w} THEN 1 ELSE 0 END) AS \`${k}\``).join(', ')} FROM bid_requests b`);
-    for (const [k, label] of ADMIN_QUEUES) queues[k] = { label, n: Number(qRow?.[k] || 0) };
+    for (const [k, label, , waiting] of ADMIN_QUEUES) queues[k] = { label, n: Number(qRow?.[k] || 0), waiting: !!waiting };
     res.json({ bids: rows.map((b) => publicBid(b, live.get(b.auction_id) ?? null)), total, page, pageSize, counts, toDeliver, queues });
+  }));
+
+  // ---- Sửa đơn toàn quyền (admin) ----------------------------------------------------------------
+  // Sửa trực tiếp mọi trường của đơn, không theo luồng: trạng thái, giá, phí, cọc, hành trình, phí ship, giao hàng, hoàn thành.
+  // KHÔNG tự cộng/trừ ví (tiền dùng "Hủy / hoàn tiền" hoặc điều chỉnh ví). Bắt buộc lý do; mọi thay đổi ghi vào lịch sử đơn.
+  r.put('/bids/:id/edit', wrap(async (req, res) => {
+    const id = Number(req.params.id);
+    const bid = await one('SELECT * FROM bid_requests WHERE id = ?', [id]);
+    if (!bid) throw new HttpError(404, 'Không tìm thấy đơn.');
+    const b = req.body || {};
+    const reason = String(b.reason ?? '').trim().slice(0, 300);
+    if (!reason) throw new HttpError(400, 'Hãy ghi lý do sửa đơn.');
+    const set = [];
+    const params = [];
+    const changes = [];
+    const has = (k) => Object.prototype.hasOwnProperty.call(b, k);
+    const intOrNull = (v, label, { nullable = true, max = 1e10 } = {}) => {
+      if (v === '' || v === null || v === undefined) {
+        if (!nullable) throw new HttpError(400, `${label}: không được để trống.`);
+        return null;
+      }
+      const n = Number(v);
+      if (!Number.isInteger(n) || n < 0 || n > max) throw new HttpError(400, `${label}: phải là số nguyên không âm.`);
+      return n;
+    };
+    const put = (col, val, label, show = (x) => (x === null ? '—' : String(x))) => {
+      const cur = bid[col];
+      const norm = (x) => (x === null || x === undefined ? null : /^-?\d+(\.\d+)?$/.test(String(x)) ? String(Number(x)) : String(x));
+      const same = norm(cur) === norm(val);
+      if (same) return;
+      set.push(`${col} = ?`);
+      params.push(val);
+      changes.push(`${label}: ${show(cur ?? null)} → ${show(val)}`);
+    };
+    // Cột thời điểm bật/tắt (đã tới kho Nhật, đã thanh toán phí ship…): true = đặt thời điểm hiện tại nếu chưa có.
+    const flag = (key, col, label) => {
+      if (!has(key)) return;
+      const on = !!b[key];
+      if (on && !bid[col]) { set.push(`${col} = UTC_TIMESTAMP()`); changes.push(`${label}: bật`); }
+      if (!on && bid[col]) { set.push(`${col} = NULL`); changes.push(`${label}: tắt`); }
+    };
+    if (has('status')) {
+      if (!STATUSES.includes(b.status)) throw new HttpError(400, 'Trạng thái không hợp lệ.');
+      put('status', b.status, 'Trạng thái');
+      if (['won', 'completed', 'forfeited'].includes(b.status) && !bid.won_at) set.push('won_at = UTC_TIMESTAMP()');
+      if (b.status !== 'placed' && b.status !== 'pending') set.push('outbid_price_jpy = NULL');
+    }
+    if (has('maxBidJpy')) put('max_bid_jpy', intOrNull(b.maxBidJpy, 'Giá tối đa', { nullable: false, max: MAX_JPY }), 'Giá tối đa (¥)');
+    if (has('finalPriceJpy')) put('final_price_jpy', intOrNull(b.finalPriceJpy, 'Giá thắng', { max: MAX_JPY }), 'Giá thắng Yahoo (¥, chưa thuế)');
+    if (has('finalTotalJpy')) put('final_total_jpy', intOrNull(b.finalTotalJpy, 'Tiền hàng', { max: MAX_JPY }), 'Tiền hàng khách trả (¥)');
+    if (has('shipFeeJpy')) put('ship_fee_jpy', intOrNull(b.shipFeeJpy, 'Phí ship nội địa', { max: 1e7 }), 'Ship nội địa (¥)');
+    flag('shipConfirmed', 'ship_confirmed_at', 'Đã xác nhận hóa đơn');
+    if (has('extraFeeVnd')) put('extra_fee_vnd', intOrNull(b.extraFeeVnd, 'Phụ phí', { nullable: false }), 'Phụ phí (₫)');
+    if (has('depositStatus')) {
+      if (!['held', 'refunded', 'captured', 'forfeited'].includes(b.depositStatus)) throw new HttpError(400, 'Trạng thái cọc không hợp lệ.');
+      put('deposit_status', b.depositStatus, 'Trạng thái cọc');
+    }
+    flag('jpArrived', 'jp_arrived_at', 'Tới kho Nhật');
+    flag('vnArrived', 'vn_arrived_at', 'Về kho Việt Nam');
+    if (has('intlWeightKg')) {
+      const w = b.intlWeightKg === '' || b.intlWeightKg === null ? null : Number(b.intlWeightKg);
+      if (w !== null && !(w > 0 && w < 1000)) throw new HttpError(400, 'Cân nặng không hợp lệ.');
+      put('intl_weight_kg', w, 'Cân nặng (kg)', (x) => (x === null ? '—' : String(Number(x))));
+    }
+    if (has('intlFeeVnd')) put('intl_fee_vnd', intOrNull(b.intlFeeVnd, 'Phí ship Nhật–Việt'), 'Phí ship Nhật–Việt (₫)');
+    flag('intlPaid', 'intl_paid_at', 'Đã thu phí ship Nhật–Việt');
+    if (has('deliveryMethod')) {
+      const m = b.deliveryMethod || null;
+      if (m !== null && !['pickup', 'ship'].includes(m)) throw new HttpError(400, 'Cách nhận hàng không hợp lệ.');
+      put('delivery_method', m, 'Cách nhận hàng');
+      if (m && !bid.delivery_status && !has('deliveryStatus')) set.push("delivery_status = 'requested'");
+    }
+    if (has('deliveryStatus')) {
+      const st = b.deliveryStatus || null;
+      if (st !== null && !DELIVERY_STATUSES.includes(st)) throw new HttpError(400, 'Trạng thái giao hàng không hợp lệ.');
+      put('delivery_status', st, 'Trạng thái giao hàng');
+    }
+    if (has('deliveryTracking')) put('delivery_tracking', String(b.deliveryTracking ?? '').trim().slice(0, 120) || null, 'Mã vận đơn giao hàng');
+    flag('finished', 'finished_at', 'Đơn hoàn thành');
+    if (has('adminNote')) put('admin_note', String(b.adminNote ?? '').trim().slice(0, 500) || null, 'Ghi chú gửi khách');
+    if (!changes.length) throw new HttpError(400, 'Không có gì thay đổi.');
+    if (set.some((x) => x.startsWith('delivery_'))) set.push('delivery_updated_at = UTC_TIMESTAMP()');
+    set.push('ended_checked_at = NULL');
+    await query(`UPDATE bid_requests SET ${set.join(', ')} WHERE id = ?`, [...params, id]);
+    await addEvent(id, 'admin_edit', 'Quản trị viên sửa đơn', `${changes.join('; ')} · Lý do: ${reason}`).catch(() => {});
+    if (b.notify) {
+      await createNotification(bid.user_id, {
+        type: 'bid', bidId: id, title: `Đơn ${orderCode(id)} đã được cập nhật`,
+        message: `${changes.join('; ')}. Lý do: ${reason}`, link: '/orders',
+      }).catch(() => {});
+    }
+    const row = await one('SELECT b.*, u.email AS user_email, u.name AS user_name, u.phone AS user_phone FROM bid_requests b JOIN users u ON u.id = b.user_id WHERE b.id = ?', [id]);
+    res.json({ bid: publicBid(row), changes });
   }));
 
   // ---- Hủy / hoàn tiền đơn khách đã thanh toán --------------------------------------------------

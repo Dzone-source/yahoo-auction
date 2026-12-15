@@ -3,7 +3,7 @@
 // - Máy chủ tự tra cứu trang theo dõi công khai của hãng (Japan Post, Yamato, Sagawa): định kỳ và khi khách mở
 //   tab Hành trình. Thấy "đã giao" -> chuyển sang "Đang vận chuyển về kho Việt Nam" và báo khách.
 // - Admin đánh dấu "Đã về kho Việt Nam" (khách nhận tại kho -> "Sẵn sàng lấy tại kho").
-import { intlOf, maskDelivery, pickupRevealed } from './intlship.js';
+import { intlOf, maskDelivery, pickupRevealed, setIntlFee } from './intlship.js';
 import express from 'express';
 import { query, one, getRawSetting, setSetting } from './db.js';
 import { HttpError, requireUser, requireAdmin } from './auth.js';
@@ -332,6 +332,16 @@ export function journeyAdminRouter() {
   r.post('/bids/:id/vn-arrived', wrap(async (req, res) => {
     const b = await load(req.params.id);
     await markVnArrived(b);
+    await reply(res, b.id);
+  }));
+
+  // Bước gộp: hàng về kho Việt Nam + nhập cân & phí ship trong một lần -> khách nhận MỘT thông báo để thanh toán.
+  // Đơn đã về kho từ trước (chưa có phí): chỉ nhập phí và báo khách.
+  r.post('/bids/:id/arrive-vn', wrap(async (req, res) => {
+    const b = await load(req.params.id);
+    const already = !!b.vn_arrived_at;
+    await setIntlFee(b, req.body || {}, { notify: already });
+    if (!already) await markVnArrived(await one('SELECT * FROM bid_requests WHERE id = ?', [b.id]));
     await reply(res, b.id);
   }));
 

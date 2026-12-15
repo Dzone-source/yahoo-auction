@@ -94,6 +94,40 @@ export function intlOf(r) {
 const shortName = (b) => (b.title_vi || b.title || '').slice(0, 60);
 const code = (id) => `DG${String(id).padStart(6, '0')}`;
 
+/**
+ * Nhập cân nặng + phí vận chuyển Nhật–Việt (cước + phụ phí có lý do). notify = báo khách thanh toán.
+ * Dùng chung cho "Nhập phí" và bước gộp "Về kho Việt Nam & báo phí".
+ */
+export async function setIntlFee(bid, body, { notify = true } = {}) {
+  if (!bid) throw new HttpError(404, 'Không tìm thấy đơn.');
+  const id = bid.id;
+  if (!['won', 'completed'].includes(bid.status)) throw new HttpError(400, 'Chỉ nhập phí cho đơn đã thắng.');
+  if (bid.intl_paid_at) throw new HttpError(409, 'Khách đã thanh toán phí vận chuyển, không sửa được.');
+  const blank = (v) => v === '' || v === undefined || v === null;
+  const weight = blank(body.weightKg) ? null : Number(body.weightKg);
+  if (weight !== null && !(weight > 0 && weight < 1000)) throw new HttpError(400, 'Cân nặng không hợp lệ.');
+  const s = await getSettings();
+  const fee = blank(body.feeVnd) ? NaN : Number(body.feeVnd);
+  if (!Number.isInteger(fee) || fee < 0 || fee > 1e10) throw new HttpError(400, 'Nhập phí vận chuyển (số nguyên ₫ không âm).');
+  const note = String(body.note ?? '').trim().slice(0, 255) || null;
+  const sc = blank(body.surchargeVnd) ? 0 : Number(body.surchargeVnd);
+  if (!Number.isInteger(sc) || sc < 0 || sc > 1e10) throw new HttpError(400, 'Phụ phí phải là số nguyên ₫ không âm.');
+  const scNote = String(body.surchargeNote ?? '').trim().slice(0, 255) || null;
+  if (sc > 0 && !scNote) throw new HttpError(400, 'Hãy ghi lý do thu phụ phí.');
+  const total = fee + sc;
+  await query('UPDATE bid_requests SET intl_weight_kg = ?, intl_fee_vnd = ?, intl_note = ?, intl_surcharge_vnd = ?, intl_surcharge_note = ? WHERE id = ?',
+    [weight, total, note, sc || null, sc ? scNote : null, id]);
+  if (notify) {
+    const detail = sc ? `cước ${vnd(fee)} + phụ phí ${vnd(sc)} (${scNote}) = ${vnd(total)}` : vnd(total);
+    await createNotification(bid.user_id, {
+      type: 'intl', bidId: id, title: `💳 Phí vận chuyển Nhật–Việt đơn #${id}: ${vnd(total)}`,
+      message: `"${shortName(bid)}"${weight ? ` nặng ${weight} kg` : ''}. Phí vận chuyển về Việt Nam: ${detail}${note ? ` (${note})` : ''}. Vui lòng thanh toán ở trang Đơn đấu giá${s.intlPrepayRequired ? ' để nhận mã đơn hàng và địa chỉ kho' : ''}.`,
+      link: '/orders',
+    }).catch(() => {});
+  }
+  return { ok: true, weightKg: weight, shipVnd: fee, surchargeVnd: sc, surchargeNote: sc ? scNote : null, feeVnd: total };
+}
+
 /** Sau khi khách trả phí: hàng đã về kho VN + nhận tại kho -> sẵn sàng lấy; báo mã đơn + địa chỉ kho. */
 async function afterPaid(bid) {
   const fresh = await one('SELECT * FROM bid_requests WHERE id = ?', [bid.id]);
@@ -173,31 +207,8 @@ export function intlAdminRouter() {
 
   // Nhập cân nặng + phí vận chuyển Nhật–Việt cho đơn (khi hàng về kho VN), báo khách thanh toán.
   r.put('/bids/:id/intl-fee', wrap(async (req, res) => {
-    const id = Number(req.params.id);
-    const bid = await one('SELECT * FROM bid_requests WHERE id = ?', [id]);
-    if (!bid) throw new HttpError(404, 'Không tìm thấy đơn.');
-    if (!['won', 'completed'].includes(bid.status)) throw new HttpError(400, 'Chỉ nhập phí cho đơn đã thắng.');
-    if (bid.intl_paid_at) throw new HttpError(409, 'Khách đã thanh toán phí vận chuyển, không sửa được.');
-    const weight = req.body?.weightKg === '' || req.body?.weightKg === undefined || req.body?.weightKg === null ? null : Number(req.body.weightKg);
-    if (weight !== null && !(weight > 0 && weight < 1000)) throw new HttpError(400, 'Cân nặng không hợp lệ.');
-    const s = await getSettings();
-    const fee = req.body?.feeVnd === '' || req.body?.feeVnd === undefined || req.body?.feeVnd === null ? NaN : Number(req.body.feeVnd);
-    if (!Number.isInteger(fee) || fee < 0 || fee > 1e10) throw new HttpError(400, 'Nhập phí vận chuyển (số nguyên ₫ không âm).');
-    const note = String(req.body?.note ?? '').trim().slice(0, 255) || null;
-    const sc = req.body?.surchargeVnd === '' || req.body?.surchargeVnd === undefined || req.body?.surchargeVnd === null ? 0 : Number(req.body.surchargeVnd);
-    if (!Number.isInteger(sc) || sc < 0 || sc > 1e10) throw new HttpError(400, 'Phụ phí phải là số nguyên ₫ không âm.');
-    const scNote = String(req.body?.surchargeNote ?? '').trim().slice(0, 255) || null;
-    if (sc > 0 && !scNote) throw new HttpError(400, 'Hãy ghi lý do thu phụ phí.');
-    const total = fee + sc;
-    await query('UPDATE bid_requests SET intl_weight_kg = ?, intl_fee_vnd = ?, intl_note = ?, intl_surcharge_vnd = ?, intl_surcharge_note = ? WHERE id = ?',
-      [weight, total, note, sc || null, sc ? scNote : null, id]);
-    const detail = sc ? `cước ${vnd(fee)} + phụ phí ${vnd(sc)} (${scNote}) = ${vnd(total)}` : vnd(total);
-    await createNotification(bid.user_id, {
-      type: 'intl', bidId: id, title: `💳 Phí vận chuyển Nhật–Việt đơn #${id}: ${vnd(total)}`,
-      message: `"${shortName(bid)}"${weight ? ` nặng ${weight} kg` : ''}. Phí vận chuyển về Việt Nam: ${detail}${note ? ` (${note})` : ''}. Vui lòng thanh toán ở trang Đơn đấu giá${s.intlPrepayRequired ? ' để nhận mã đơn hàng và địa chỉ kho' : ''}.`,
-      link: '/orders',
-    }).catch(() => {});
-    res.json({ ok: true, weightKg: weight, shipVnd: fee, surchargeVnd: sc, surchargeNote: sc ? scNote : null, feeVnd: total });
+    const bid = await one('SELECT * FROM bid_requests WHERE id = ?', [Number(req.params.id)]);
+    res.json(await setIntlFee(bid, req.body || {}));
   }));
 
   // Admin ghi nhận đã thu phí (khách trả tiền mặt / chuyển khoản riêng).

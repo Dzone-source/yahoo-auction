@@ -88,6 +88,16 @@ export function deliveryRouter() {
     });
   }));
 
+  // Khách tự xác nhận đã nhận hàng (đơn giao tận nơi đã gửi) -> đơn hoàn thành, admin không phải bấm thêm.
+  r.post('/:bidId/received', wrap(async (req, res) => {
+    const bid = await one('SELECT * FROM bid_requests WHERE id = ? AND user_id = ?', [Number(req.params.bidId), req.user.id]);
+    if (!bid) throw new HttpError(404, 'Không tìm thấy đơn.');
+    if (bid.finished_at) throw new HttpError(409, 'Đơn này đã hoàn thành.');
+    if (bid.status !== 'completed' || bid.delivery_status !== 'shipped') throw new HttpError(400, 'Chỉ xác nhận được khi đơn đang được giao tới bạn.');
+    await finishOrder(bid);
+    res.json({ ok: true });
+  }));
+
   // Chọn / đổi cách nhận hàng cho đơn đã thanh toán.
   r.put('/:bidId', wrap(async (req, res) => {
     const bid = await one('SELECT * FROM bid_requests WHERE id = ? AND user_id = ?', [Number(req.params.bidId), req.user.id]);

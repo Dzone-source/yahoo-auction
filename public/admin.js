@@ -1318,19 +1318,45 @@ function bidActions(b) {
       btn('Sửa thành không thắng', withNote(`Đơn #${b.id} không thắng (hoàn cọc)`, 'lost', 'Xác nhận, hoàn cọc')));
   } else if (b.status === 'completed' && !b.finishedAt) {
     const j = b.journey || {};
-    if (!j.jpArrivedAt) list.push(btn('📦 Kho Nhật đã nhận', post('jp-arrived', 'Đã ghi nhận hàng tới kho Nhật, khách sẽ nhận thông báo.'), 'btn-primary', 'jp_arrived'));
-    if (!j.vnArrivedAt) {
-      list.push(btn('🇻🇳 Đã về kho Việt Nam', () => {
-        if (!confirm(`Đánh dấu đơn ${b.code} đã về kho Việt Nam? Khách sẽ được báo (cân & phí ship / nhận hàng).`)) return;
-        return post('vn-arrived', 'Đã ghi nhận hàng về kho Việt Nam, khách sẽ nhận thông báo.')();
-      }, j.jpArrivedAt ? 'btn-primary' : '', 'vn_arrived'));
+    const t = b.intl || {};
+    const d = b.delivery;
+    // Bước gộp: về kho VN + cân + phí ship trong một lần (khách nhận một thông báo để thanh toán).
+    if (!t.paid && (!j.vnArrivedAt || t.feeVnd === null || t.feeVnd === undefined)) {
+      list.push(btn(j.vnArrivedAt ? '⚖️ Báo phí ship Nhật–Việt' : '🇻🇳 Về kho VN & báo phí', () => openForm(
+        `${j.vnArrivedAt ? 'Báo phí ship' : 'Hàng về kho Việt Nam'} – đơn ${b.code}`, [
+          h('p', { class: 'muted small' }, j.vnArrivedAt
+            ? 'Nhập cân nặng và phí, khách nhận thông báo thanh toán.'
+            : 'Đánh dấu hàng đã về kho Việt Nam (tự đánh dấu cả "kho Nhật đã nhận" nếu chưa), nhập cân & phí ship. Khách nhận MỘT thông báo để thanh toán phí.'),
+          field('Cân nặng (kg)', h('input', { name: 'w', type: 'number', min: 0, step: 0.01, value: t.weightKg ?? '' })),
+          field('Cước vận chuyển Nhật–Việt (₫)', h('input', { name: 'fee', type: 'number', min: 0, step: 1000, required: true, value: t.shipVnd ?? '' })),
+          field('Phụ phí (₫, không bắt buộc)', h('input', { name: 'sc', type: 'number', min: 0, step: 1000, value: t.surchargeVnd || '' })),
+          field('Lý do phụ phí', h('input', { name: 'scNote', maxlength: 255, value: t.surchargeNote || '' })),
+          field('Ghi chú cho khách (không bắt buộc)', h('input', { name: 'note', maxlength: 255, value: t.note || '' })),
+        ], j.vnArrivedAt ? 'Gửi phí cho khách' : 'Xác nhận về kho & báo phí', async (f) => {
+          await api(`/api/admin/bids/${b.id}/arrive-vn`, { method: 'POST', json: {
+            weightKg: f.w.value, feeVnd: Number(f.fee.value), surchargeVnd: f.sc.value === '' ? 0 : Number(f.sc.value), surchargeNote: f.scNote.value, note: f.note.value,
+          } });
+          toast('Đã cập nhật, khách đã được báo thanh toán phí ship.');
+          renderBids();
+        }), 'btn-primary', 'arrive_vn'));
+      if (!j.jpArrivedAt && !j.vnArrivedAt) list.push(btn('📦 Kho Nhật đã nhận', post('jp-arrived', 'Đã ghi nhận hàng tới kho Nhật, khách sẽ nhận thông báo.')));
     }
-    if (b.delivery && b.delivery.method === 'pickup' && ['requested', 'processing'].includes(b.delivery.status) && j.vnArrivedAt) {
+    if (d && d.method === 'pickup' && ['requested', 'processing'].includes(d.status) && j.vnArrivedAt) {
       list.push(btn('🏬 Sẵn sàng cho khách lấy', async () => {
         await api(`/api/admin/bids/${b.id}/delivery`, { method: 'PATCH', json: { status: 'ready' } });
         toast('Đã báo khách tới kho lấy hàng.');
         renderBids();
       }, 'btn-primary', 'ready'));
+    }
+    if (d && d.method === 'ship' && ['requested', 'processing'].includes(d.status) && j.vnArrivedAt) {
+      list.push(btn('🚚 Đã gửi hàng cho khách', () => openForm(`Gửi hàng – đơn ${b.code}`, [
+        h('p', { class: 'muted small' }, `Giao tới: ${d.name || ''} · ${d.phone || ''} · ${d.address || ''}. Khách nhận được hàng có thể tự bấm "Đã nhận hàng" để hoàn thành đơn.`),
+        field('Mã vận đơn (không bắt buộc)', h('input', { name: 'tracking', maxlength: 120, value: d.tracking || '' })),
+      ], 'Xác nhận đã gửi', async (f) => {
+        await api(`/api/admin/bids/${b.id}/delivery`, { method: 'PATCH', json: { status: 'shipped', tracking: f.tracking.value } });
+        toast('Đã báo khách hàng đang được giao.');
+        renderBids();
+      }), 'btn-primary', 'ship'));
     }
     list.push(btn('✅ Hoàn thành (khách đã nhận)', () => {
       if (!confirm(`Đánh dấu đơn ${b.code || `#${b.id}`} đã hoàn thành (khách đã nhận hàng)?\nSản phẩm sẽ được bỏ khỏi giỏ hàng của khách và khách nhận thông báo.`)) return;
@@ -1342,7 +1368,60 @@ function bidActions(b) {
 
 // Thanh 4 chặng của đơn: Đấu giá → Thanh toán → Vận chuyển → Nhận hàng.
 const FLOW_STEPS = ['Đấu giá', 'Thanh toán', 'Vận chuyển', 'Phí ship & nhận hàng'];
-const CUSTOMER_ACTION = { raise: 'đổi giá (bị vượt)', pay_goods: 'thanh toán tiền hàng', pay_intl: 'trả phí ship Nhật–Việt', choose_delivery: 'chọn cách nhận hàng', pickup: 'tới kho lấy hàng' };
+const CUSTOMER_ACTION = { raise: 'đổi giá (bị vượt)', pay_goods: 'thanh toán tiền hàng', pay_intl: 'trả phí ship Nhật–Việt', choose_delivery: 'chọn cách nhận hàng', pickup: 'tới kho lấy hàng', received: 'xác nhận đã nhận hàng' };
+
+// Sửa đơn toàn quyền: đổi trực tiếp mọi trường (không theo luồng). Chỉ gửi các trường đã đổi, bắt buộc lý do.
+function openEditOrder(b) {
+  const j = b.journey || {};
+  const t = b.intl || {};
+  const d = b.delivery || {};
+  const num = (name, v, step = 1) => h('input', { name, type: 'number', min: 0, step, value: v ?? '' });
+  const chk = (name, v) => h('input', { name, type: 'checkbox', checked: !!v });
+  const sel = (name, opts, v) => h('select', { name }, opts.map(([val, label]) => h('option', { value: val, selected: String(v ?? '') === val }, label)));
+  const init = {
+    status: b.status, maxBidJpy: b.maxBidJpy, finalPriceJpy: b.finalPriceJpy, finalTotalJpy: b.finalTotalJpy, shipFeeJpy: b.shipFeeJpy,
+    shipConfirmed: !!b.shipConfirmed, extraFeeVnd: b.extraFeeVnd, depositStatus: b.depositStatus, jpArrived: !!j.jpArrivedAt, vnArrived: !!j.vnArrivedAt,
+    intlWeightKg: t.weightKg, intlFeeVnd: t.feeVnd, intlPaid: !!t.paid, deliveryMethod: d.method || '', deliveryStatus: d.status || '',
+    deliveryTracking: d.tracking || '', finished: !!b.finishedAt, adminNote: b.adminNote || '',
+  };
+  const row = (...xs) => h('div', { class: 'edit-grid' }, xs);
+  const box = (label, input) => h('label', { class: 'check' }, input, ' ', label);
+  openForm(`✏️ Sửa đơn ${b.code} (toàn quyền)`, [
+    h('div', { class: 'notice small' }, '⚠️ Sửa trực tiếp, không chạy theo luồng và KHÔNG tự cộng/trừ ví khách. Tiền: dùng "Hủy / hoàn tiền" hoặc điều chỉnh ví ở mục Người dùng. Mọi thay đổi được ghi vào lịch sử đơn.'),
+    h('h3', {}, 'Đơn & giá'),
+    row(field('Trạng thái', sel('status', Object.keys(BID_STATUS).map((k) => [k, BID_STATUS[k][0]]), init.status)),
+      field('Giá tối đa (¥, chưa thuế)', num('maxBidJpy', init.maxBidJpy)),
+      field('Giá thắng Yahoo (¥, chưa thuế)', num('finalPriceJpy', init.finalPriceJpy)),
+      field('Tiền hàng khách trả (¥, gồm thuế)', num('finalTotalJpy', init.finalTotalJpy)),
+      field('Ship nội địa Nhật (¥)', num('shipFeeJpy', init.shipFeeJpy)),
+      field('Phụ phí (₫)', num('extraFeeVnd', init.extraFeeVnd, 1000)),
+      field('Tiền cọc', sel('depositStatus', Object.entries(DEPOSIT_STATUS), init.depositStatus))),
+    box('Đã xác nhận hóa đơn (khách thanh toán được)', chk('shipConfirmed', init.shipConfirmed)),
+    h('h3', {}, 'Vận chuyển & phí ship Nhật–Việt'),
+    h('div', { class: 'row', style: 'gap:14px' }, box('Kho Nhật đã nhận', chk('jpArrived', init.jpArrived)), box('Đã về kho Việt Nam', chk('vnArrived', init.vnArrived)), box('Đã thu phí ship Nhật–Việt', chk('intlPaid', init.intlPaid))),
+    row(field('Cân nặng (kg)', num('intlWeightKg', init.intlWeightKg, 0.01)), field('Phí ship Nhật–Việt (₫, tổng)', num('intlFeeVnd', init.intlFeeVnd, 1000))),
+    h('h3', {}, 'Giao nhận'),
+    row(field('Cách nhận', sel('deliveryMethod', [['', '— chưa chọn —'], ['pickup', 'Nhận tại kho'], ['ship', 'Giao tận nơi']], init.deliveryMethod)),
+      field('Trạng thái giao', sel('deliveryStatus', [['', '—'], ['requested', 'Khách đã chọn'], ['processing', 'Đang chuẩn bị'], ['ready', 'Sẵn sàng lấy'], ['shipped', 'Đã gửi'], ['delivered', 'Đã giao']], init.deliveryStatus)),
+      field('Mã vận đơn giao hàng', h('input', { name: 'deliveryTracking', maxlength: 120, value: init.deliveryTracking }))),
+    box('Đơn đã hoàn thành', chk('finished', init.finished)),
+    field('Ghi chú gửi khách', h('input', { name: 'adminNote', maxlength: 500, value: init.adminNote })),
+    field('Lý do sửa (bắt buộc, ghi vào lịch sử) *', h('input', { name: 'reason', maxlength: 300, required: true })),
+    box('Gửi thông báo thay đổi cho khách', chk('notify', false)),
+  ], 'Lưu thay đổi', async (f) => {
+    const body = { reason: f.reason.value, notify: f.notify.checked };
+    const val = (k) => (f[k].type === 'checkbox' ? f[k].checked : f[k].type === 'number' ? (f[k].value === '' ? null : Number(f[k].value)) : f[k].value);
+    for (const k of Object.keys(init)) {
+      const v = val(k);
+      const a = init[k] === undefined ? null : init[k];
+      if (String(v ?? '') !== String(a ?? '')) body[k] = v;
+    }
+    if (Object.keys(body).length <= 2) throw new Error('Chưa thay đổi gì.');
+    const r = await api(`/api/admin/bids/${b.id}/edit`, { method: 'PUT', json: body });
+    toast(`Đã sửa đơn: ${r.changes.join('; ')}`);
+    renderBids();
+  });
+}
 function adminFlowBar(fl) {
   if (!fl || fl.progress === undefined || fl.progress < 0) return null;
   return h('ol', { class: 'flow-bar' }, FLOW_STEPS.map((label, i) =>
@@ -1369,10 +1448,10 @@ async function renderBids(opts = {}) {
   const queues = data.queues || {};
   // Bảng "Việc cần làm": mỗi ô là một bước tiếp theo, bấm để lọc. Ô "chờ khách" chỉ để theo dõi.
   const BOARD = [
-    ['Đấu giá', [['approve', '🟡'], ['result', '🏁']]],
-    ['Thanh toán tiền hàng', [['confirm_invoice', '🧾'], ['await_payment', '⏳', true]]],
-    ['Vận chuyển', [['jp_arrived', '📦'], ['vn_arrived', '✈️']]],
-    ['Phí ship & giao nhận', [['set_intl_fee', '⚖️'], ['await_intl', '⏳', true], ['handover', '🚚']]],
+    ['Đấu giá', [['approve', '🟡'], ['bidding', '🔨', true], ['result', '🏁']]],
+    ['Thanh toán', [['await_payment', '⏳', true]]],
+    ['Vận chuyển', [['shipping', '✈️']]],
+    ['Nhận hàng', [['await_intl', '⏳', true], ['handover', '🚚']]],
   ];
   const pick = (queue, status) => {
     bidFilter.queue = queue;
@@ -1404,7 +1483,7 @@ async function renderBids(opts = {}) {
   });
 
   // Đánh dấu hàng loạt khi đang xem hàng đợi "Chờ hàng tới kho Nhật" / "Đang về Việt Nam".
-  const bulkKind = { jp_arrived: 'jp', vn_arrived: 'vn' }[bidFilter.queue] || null;
+  const bulkKind = { shipping: 'jp' }[bidFilter.queue] || null;
   const bulkBtn = h('button', { class: 'btn btn-sm btn-primary', type: 'button', disabled: true, onclick: async () => {
     const ids = [...bulkSel];
     const what = bulkKind === 'jp' ? 'kho Nhật đã nhận' : 'đã về kho Việt Nam';
@@ -1441,7 +1520,7 @@ async function renderBids(opts = {}) {
     const primary = acts.find((x) => x.dataset?.act && x.dataset.act === fl.adminAction) || null;
     if (primary) primary.classList.add('btn-next');
     const rest = acts.filter((x) => x !== primary);
-    const needsForm = ['set_intl_fee', 'ship'].includes(fl.adminAction) || (b.status === 'completed' && !b.delivery && !!b.journey?.vnArrivedAt);
+    const needsForm = false;
     const detail = h('details', { class: 'order-more', open: needsForm },
       h('summary', {}, needsForm ? (fl.adminAction === 'set_intl_fee' ? '⚖️ Nhập cân & phí ship Nhật–Việt' : '🚚 Thông tin giao hàng') : 'Chi tiết vận chuyển & giao nhận'),
       ['won', 'completed'].includes(b.status) ? adminJourneyBox(b) : null,
@@ -1449,8 +1528,9 @@ async function renderBids(opts = {}) {
       b.status === 'completed' && !b.finishedAt ? adminDeliveryBox(b) : null);
     const more = rest.length
       ? h('details', { class: 'more-menu' }, h('summary', { class: 'btn btn-sm' }, '⋯ Thao tác khác'), h('div', { class: 'more-list' }, rest,
-          b.status === 'completed' ? h('button', { class: 'btn btn-sm btn-refund', type: 'button', onclick: () => openRefund(b) }, '↩️ Hủy / hoàn tiền') : null))
-      : b.status === 'completed' ? h('button', { class: 'btn btn-sm btn-refund', type: 'button', onclick: () => openRefund(b) }, '↩️ Hủy / hoàn tiền') : null;
+          b.status === 'completed' ? h('button', { class: 'btn btn-sm btn-refund', type: 'button', onclick: () => openRefund(b) }, '↩️ Hủy / hoàn tiền') : null,
+          h('button', { class: 'btn btn-sm', type: 'button', onclick: () => openEditOrder(b) }, '✏️ Sửa đơn (toàn quyền)')))
+      : null;
     return h('article', { class: `order-card${fl.stuck ? ' stuck' : ''}` },
       bulkKind ? h('input', { type: 'checkbox', class: 'bulk-check', checked: bulkSel.has(b.id), title: 'Chọn để cập nhật hàng loạt', onchange: (e) => {
         if (e.target.checked) bulkSel.add(b.id); else bulkSel.delete(b.id);

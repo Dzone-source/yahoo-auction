@@ -2148,7 +2148,7 @@ async function drawJourney(list) {
 let ordersFilter = 'all';
 let ordersSub = 'all';
 const openRows = new Set();
-const CUSTOMER_TODO = { raise: '⚠️ Bị vượt giá – đổi giá', pay_goods: '💳 Thanh toán tiền hàng', pay_intl: '✈️ Trả phí ship Nhật–Việt', choose_delivery: '🚚 Chọn cách nhận hàng', pickup: '🏬 Tới kho lấy hàng' };
+const CUSTOMER_TODO = { raise: '⚠️ Bị vượt giá – đổi giá', pay_goods: '💳 Thanh toán tiền hàng', pay_intl: '✈️ Trả phí ship Nhật–Việt', choose_delivery: '🚚 Chọn cách nhận hàng', pickup: '🏬 Tới kho lấy hàng', received: '📦 Đã nhận được hàng?' };
 // Thanh 4 chặng: Đấu giá → Thanh toán → Vận chuyển → Nhận hàng (đơn thua / hủy không hiện).
 const FLOW_STEPS = ['Đấu giá', 'Thanh toán', 'Vận chuyển', 'Nhận hàng'];
 function flowBar(fl) {
@@ -2233,6 +2233,17 @@ async function renderOrders() {
       case 'pay_intl': return h('button', { class: 'btn btn-sm btn-primary', type: 'button', onclick: expand }, `💳 Trả phí ship ${b.intl?.feeVnd ? fmtVnd(b.intl.feeVnd) : ''}`);
       case 'choose_delivery': return h('button', { class: 'btn btn-sm btn-primary', type: 'button', onclick: () => deliveryDialog(b) }, '🚚 Chọn cách nhận hàng');
       case 'pickup': return b.code ? h('button', { class: 'btn btn-sm btn-primary', type: 'button', onclick: () => slipDialog(b.id) }, '🧾 Phiếu nhận hàng') : null;
+      case 'received': return h('button', { class: 'btn btn-sm btn-primary', type: 'button', onclick: async () => {
+        if (!confirm('Xác nhận bạn đã nhận được hàng? Đơn sẽ được đánh dấu hoàn thành.')) return;
+        try {
+          await api(`/api/delivery/${b.id}/received`, { method: 'POST', json: {} });
+          toast('Cảm ơn bạn! Đơn đã hoàn thành.');
+          await pageCache.refresh('/api/bids').catch(() => {});
+          renderOrders();
+        } catch (ex) {
+          toast(ex.message, true);
+        }
+      } }, '✅ Đã nhận hàng');
       default: return null;
     }
   }
@@ -2407,7 +2418,10 @@ async function renderOrders() {
                     const r = await api(`/api/bids/${b.id}/pay`, { method: 'POST', json: { expectedDueVnd: inv.dueVnd } });
                     setBalance(r.balanceVnd);
                     toast('Đã thanh toán. Cảm ơn bạn!');
+                    await pageCache.refresh('/api/bids').catch(() => {});
                     renderOrders();
+                    // Chọn luôn cách nhận hàng: lúc hàng về kho Việt Nam chỉ còn bước trả phí ship.
+                    if (!b.delivery) deliveryDialog({ ...b, status: 'completed' });
                   } catch (ex) {
                     toast(ex.message, true);
                     if (ex.code === 'amount_changed' || ex.code === 'ship_unconfirmed') renderOrders(); // hiện số tiền / trạng thái mới

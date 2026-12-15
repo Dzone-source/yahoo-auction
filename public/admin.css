@@ -355,3 +355,6 @@ table.data .actions { display: flex; gap: 4px; justify-content: flex-end; }
   .intl-admin .row > *, .delivery-admin .row > * { max-width: 100%; }
   .intl-admin input.input { width: 100% !important; }
 }
+.edit-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 0 12px; }
+.edit-grid .field { margin-bottom: 8px; }
+dialog form h3 { font-size: 14px; margin: 12px 0 6px; color: var(--muted); }
