@@ -313,22 +313,20 @@ table.data .actions { display: flex; gap: 4px; justify-content: flex-end; }
 .refund-mode span { display: grid; gap: 2px; }
 .refund-mode:has(input:checked) { border-color: #dc2626; background: rgba(220, 38, 38, .08); }
 
-/* ---- Bảng "Việc cần làm" -------------------------------------------------------------------- */
-.todo-board { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; margin: 0 0 12px; }
-.todo-col { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 8px; display: grid; gap: 6px; align-content: start; }
-.todo-col-title { font-size: 12px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; }
-.todo-tile {
-  display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 10px; border-radius: 8px; cursor: pointer; text-align: left;
-  border: 1px solid var(--border); background: var(--surface-2); color: var(--text); font: inherit;
+/* ---- Hàng chip "Việc cần làm" -------------------------------------------------------------- */
+.qchips { display: flex; gap: 6px; overflow-x: auto; padding: 2px 0 6px; margin: 0 0 8px; scrollbar-width: thin; }
+.qchip {
+  flex: none; display: inline-flex; align-items: center; gap: 4px; padding: 6px 12px; border-radius: 999px; cursor: pointer; white-space: nowrap;
+  border: 1px solid var(--border); background: var(--surface); color: var(--text); font: inherit; font-size: 13px;
 }
-.todo-tile:hover { border-color: var(--border-strong); }
-.todo-tile .todo-label { flex: 1; min-width: 0; font-size: 13px; }
-.todo-tile .todo-n { font-size: 18px; font-variant-numeric: tabular-nums; }
-.todo-tile:not(.zero):not(.waiting) { background: var(--accent-soft); border-color: transparent; }
-.todo-tile:not(.zero):not(.waiting) .todo-n { color: var(--accent); }
-.todo-tile.waiting .todo-label { color: var(--muted); }
-.todo-tile.zero { opacity: .6; }
-.todo-tile.active { outline: 2px solid var(--accent); outline-offset: 1px; opacity: 1; }
+.qchip b { font-variant-numeric: tabular-nums; }
+.qchip:not(.zero):not(.waiting):not(.all) { background: var(--accent-soft); border-color: transparent; color: var(--accent); font-weight: 600; }
+.qchip.waiting { color: var(--muted); }
+.qchip.zero { opacity: .55; }
+.qchip.active, .qchip.active:not(.zero):not(.waiting):not(.all) { background: var(--accent); border-color: var(--accent); color: #fff; opacity: 1; }
+.bids-toolbar { flex-wrap: nowrap !important; }
+.bids-toolbar .grow { min-width: 0 !important; flex: 1 1 auto !important; }
+.bids-toolbar .status-sel { flex: 0 0 auto; width: auto; max-width: min(42%, 260px); }
 .bulk-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 8px 12px; margin: 0 0 10px; background: var(--info-soft); border-radius: var(--radius); }
 .bulk-check { width: 20px; height: 20px; align-self: start; margin: 4px 0 0; }
 .order-card.stuck { border-left: 3px solid var(--price); }
@@ -346,11 +344,6 @@ table.data .actions { display: flex; gap: 4px; justify-content: flex-end; }
 .order-more > summary { cursor: pointer; font-weight: 600; font-size: 13px; color: var(--link); padding: 4px 0; }
 @media (max-width: 640px) { .more-menu[open] > .more-list { left: 0; right: auto; } }
 @media (max-width: 640px) {
-  .todo-board { grid-template-columns: 1fr 1fr; gap: 8px; }
-  .todo-col { padding: 6px; }
-  .todo-tile { padding: 6px 8px; gap: 6px; }
-  .todo-tile .todo-label { font-size: 12px; line-height: 1.25; }
-  .todo-tile .todo-n { font-size: 16px; }
   .order-card { flex-wrap: wrap; }
   .intl-admin .row > *, .delivery-admin .row > * { max-width: 100%; }
   .intl-admin input.input { width: 100% !important; }
@@ -390,4 +383,10 @@ dialog form h3 { font-size: 14px; margin: 12px 0 6px; color: var(--muted); }
   .okv { text-align: left; min-width: 0; }
   .arow-acts { order: 4; margin-left: auto; }
   .arow-main .bulk-check { order: -1; }
+  .arow-main { padding: 8px; row-gap: 6px; }
+  .arow-keys { gap: 8px; }
+  .okv b { font-size: 13px; }
+  .arow-acts { gap: 4px; }
+  .arow-acts .btn { min-height: 30px; padding: 0 8px; font-size: 12.5px; }
+  .orow-chev { display: none; }
 }

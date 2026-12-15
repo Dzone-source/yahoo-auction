@@ -1442,12 +1442,12 @@ async function renderBids(opts = {}) {
   const c = data.counts;
   const total = Object.values(c).reduce((a, b) => a + b, 0);
   const queues = data.queues || {};
-  // Bảng "Việc cần làm": mỗi ô là một bước tiếp theo, bấm để lọc. Ô "chờ khách" chỉ để theo dõi.
+  // Hàng chip "Việc cần làm": gọn một hàng (cuộn ngang trên điện thoại), bấm để lọc.
+  // Chip đỏ = việc admin cần làm; chip xám = đang chờ khách / chờ Yahoo, chỉ để theo dõi.
   const BOARD = [
-    ['Đấu giá', [['approve', '🟡'], ['bidding', '🔨', true], ['result', '🏁']]],
-    ['Thanh toán', [['await_payment', '⏳', true]]],
-    ['Vận chuyển', [['shipping', '✈️']]],
-    ['Nhận hàng', [['await_intl', '⏳', true], ['handover', '🚚']]],
+    ['approve', 'Cần duyệt'], ['bidding', 'Đang đấu', true], ['result', 'Kết quả'],
+    ['await_payment', 'Chờ trả tiền', true], ['shipping', 'Vận chuyển'],
+    ['await_intl', 'Chờ phí ship', true], ['handover', 'Giao hàng'],
   ];
   const pick = (queue, status) => {
     bidFilter.queue = queue;
@@ -1456,15 +1456,15 @@ async function renderBids(opts = {}) {
     bulkSel.clear();
     renderBids();
   };
-  const board = h('div', { class: 'todo-board' }, BOARD.map(([title, items]) => h('div', { class: 'todo-col' },
-    h('div', { class: 'todo-col-title' }, title),
-    items.map(([k, icon, waiting]) => {
+  const board = h('div', { class: 'qchips' },
+    h('button', { type: 'button', class: `qchip all${!bidFilter.queue && !bidFilter.status ? ' active' : ''}`, onclick: () => pick('', '') }, 'Tất cả ', h('b', {}, fmtNum(total))),
+    BOARD.map(([k, label, waiting]) => {
       const n = queues[k]?.n || 0;
-      return h('button', { type: 'button', class: `todo-tile${n ? '' : ' zero'}${waiting ? ' waiting' : ''}${bidFilter.queue === k ? ' active' : ''}`, onclick: () => pick(bidFilter.queue === k ? '' : k, '') },
-        h('span', { class: 'todo-ic' }, icon), h('span', { class: 'todo-label' }, queues[k]?.label || k), h('b', { class: 'todo-n' }, fmtNum(n)));
-    }))));
-  const statusSel = h('select', { class: 'input', title: 'Xem theo trạng thái', onchange: () => pick('', statusSel.value) },
-    [['', `Tất cả trạng thái (${fmtNum(total)})`], ['open', `Đang đấu giá (${fmtNum(c.pending + c.placed)})`],
+      return h('button', { type: 'button', title: queues[k]?.label || '', class: `qchip${n ? '' : ' zero'}${waiting ? ' waiting' : ''}${bidFilter.queue === k ? ' active' : ''}`, onclick: () => pick(bidFilter.queue === k ? '' : k, '') },
+        label, ' ', h('b', {}, fmtNum(n)));
+    }));
+  const statusSel = h('select', { class: 'input status-sel', title: 'Xem theo trạng thái', onchange: () => pick('', statusSel.value) },
+    [['', 'Mọi trạng thái'], ['open', `Đang đấu giá (${fmtNum(c.pending + c.placed)})`],
       ...Object.keys(BID_STATUS).map((st) => [st, `${BID_STATUS[st][0]} (${fmtNum(c[st] || 0)})`]), ['to_deliver', `Đã thanh toán, chưa hoàn thành (${fmtNum(data.toDeliver ?? 0)})`]]
       .map(([v, l]) => h('option', { value: v, selected: !bidFilter.queue && bidFilter.status === v }, l)));
   const search = h('input', { class: 'input grow', type: 'search', placeholder: 'Mã đơn (DG…), mã vận đơn, mã sản phẩm, tên hàng, email khách…', value: bidFilter.q });
@@ -1646,10 +1646,11 @@ async function renderBids(opts = {}) {
                 }
               } }, `⚡ Tự đặt giá ${autoReady.length} đơn đang chờ`)
             : null)
-      : h('div', { class: 'auto-banner off' }, 'Tự đặt giá đang tắt. ', h('a', { href: '#yahoo' }, 'Cài đặt tài khoản Yahoo ›')),
-    h('div', { class: 'toolbar' }, statusSel, search),
+      : null,
+    h('div', { class: 'toolbar bids-toolbar' }, search, statusSel),
     h('p', { class: 'muted small' }, bidFilter.queue ? h('span', {}, h('b', {}, queues[bidFilter.queue]?.label || ''), ' · ', h('button', { class: 'link-btn', type: 'button', onclick: () => pick('', '') }, 'bỏ lọc'), ' · ') : null,
-      `${fmtNum(data.total)} đơn · giá hiện tại lấy từ Yahoo (cập nhật mỗi 3 phút)`),
+      `${fmtNum(data.total)} đơn · giá Yahoo cập nhật mỗi 3 phút`,
+      autoInfo.autoBidEnabled ? null : h('span', {}, ' · tự đặt giá tắt (', h('a', { href: '#yahoo' }, 'cài đặt'), ')')),
     bulkBar,
     cards.length ? h('div', { class: 'arow-list' }, cards) : h('div', { class: 'empty panel' }, 'Không có đơn nào.'),
     totalPages > 1
