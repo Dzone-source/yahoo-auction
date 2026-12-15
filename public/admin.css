@@ -358,3 +358,36 @@ table.data .actions { display: flex; gap: 4px; justify-content: flex-end; }
 .edit-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 0 12px; }
 .edit-grid .field { margin-bottom: 8px; }
 dialog form h3 { font-size: 14px; margin: 12px 0 6px; color: var(--muted); }
+/* Danh sách đơn đặt giá dạng dòng gọn, bấm để mở chi tiết */
+.arow-list { display: grid; gap: 6px; }
+.arow { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
+.arow.stuck { border-left: 3px solid var(--price); }
+.arow.open { box-shadow: var(--shadow); border-color: var(--border-strong); }
+.arow-main { display: flex; align-items: center; gap: 10px; padding: 8px 10px; cursor: pointer; min-width: 0; }
+.arow-main:hover { background: var(--surface-2); border-radius: var(--radius); }
+.arow-main .bulk-check { align-self: center; margin: 0; }
+.arow-img { flex: none; width: 52px; height: 52px; border-radius: 6px; overflow: hidden; background: var(--surface-2); }
+.arow-img img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.arow-info { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.arow-top { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.arow-top .badge { font-size: 11px; padding: 2px 8px; }
+.arow-title { font-weight: 600; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.arow-sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.arow-keys { flex: none; display: flex; gap: 14px; }
+.okv { display: grid; text-align: right; min-width: 70px; }
+.okv span { font-size: 11px; color: var(--muted); }
+.okv b { font-size: 14px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.arow-acts { flex: none; display: flex; align-items: center; gap: 6px; }
+.arow-acts .more-menu[open] > .more-list { right: 0; left: auto; }
+.orow-chev { color: var(--muted); font-size: 12px; width: 14px; text-align: center; }
+.orow-detail { padding: 4px 12px 12px; border-top: 1px dashed var(--border); display: grid; gap: 8px; }
+.orow-detail[hidden] { display: none; }
+.orow-detail .order-facts { margin: 0; }
+@media (max-width: 760px) {
+  .arow-main { flex-wrap: wrap; gap: 8px; }
+  .arow-info { flex-basis: calc(100% - 70px); }
+  .arow-keys { order: 3; flex: 1; gap: 10px; justify-content: flex-start; }
+  .okv { text-align: left; min-width: 0; }
+  .arow-acts { order: 4; margin-left: auto; }
+  .arow-main .bulk-check { order: -1; }
+}
