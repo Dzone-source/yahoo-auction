@@ -883,7 +883,7 @@ async function renderSettings() {
     h('h1', {}, 'Cài đặt'),
     h('section', { class: 'panel' },
       sw('allowRegistration', 'Cho phép đăng ký tài khoản mới', 'Tắt để chỉ quản trị viên mới tạo được tài khoản (ở mục Người dùng).'),
-      sw('requireLoginItem', 'Phải đăng ký mới xem chi tiết sản phẩm', 'Khách chưa đăng nhập vẫn xem được trang chủ, danh mục, tìm kiếm; bấm vào sản phẩm sẽ thấy ảnh, tên, giá và được mời đăng ký / đăng nhập để xem chi tiết và đặt giá.'),
+      sw('requireLoginItem', 'Phải đăng ký mới xem chi tiết sản phẩm', 'Khách chưa đăng nhập vẫn xem được trang chủ, danh mục, tìm kiếm; bấm vào sản phẩm sẽ chuyển tới trang đăng ký (đăng ký xong quay lại đúng sản phẩm).'),
       sw('requireLogin', 'Yêu cầu đăng nhập để xem', 'Bật để khách phải đăng nhập mới tìm kiếm và xem sản phẩm được.'),
       sw('bidsEnabled', 'Nhận đặt giá hộ', 'Tắt để tạm ngừng nhận đơn đặt giá mới (đơn cũ vẫn xử lý bình thường).')),
     contactSettingsPanel(settings),
