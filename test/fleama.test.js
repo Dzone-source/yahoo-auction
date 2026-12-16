@@ -67,3 +67,11 @@ test('đọc chi tiết sản phẩm: mua ngay = giá, gồm ship Nhật, mô t�
   const sold = parseFleamaItemHtml(read('fleama-item.html').replace(/"status": ?"OPEN"/, '"status":"SOLD"'));
   assert.equal(sold.status, 'closed');
 });
+
+test('không có kết quả (Yahoo!フリマ trả 404 kèm trang rỗng) -> danh sách trống, không báo lỗi', () => {
+  const html = '<script id="__NEXT_DATA__" type="application/json">{"props":{"initialState":{"searchState":{"search":{"isZeroMatch":false,"searchParams":{"query":"x"}}}}}}</script>';
+  const r = parseFleamaSearchHtml(html);
+  assert.equal(r.total, 0);
+  assert.deepEqual(r.items, []);
+  assert.equal(new URL(buildFleamaSearchUrl({ q: 'a/b' })).pathname, '/search/a%20b');
+});

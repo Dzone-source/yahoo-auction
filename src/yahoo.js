@@ -108,7 +108,7 @@ const blockedError = () => new YahooError(
   503,
 );
 
-export async function fetchHtml(url, { timeoutMs = 15000 } = {}) {
+export async function fetchHtml(url, { timeoutMs = 15000, allow404 = false } = {}) {
   if (backoff.until > Date.now()) throw blockedError();
   let res;
   try {
@@ -125,7 +125,8 @@ export async function fetchHtml(url, { timeoutMs = 15000 } = {}) {
     throw new YahooError(`Không kết nối được tới Yahoo: ${err.cause?.code || err.message}`, 504);
   }
   const html = await res.text();
-  if (res.status === 404) throw new YahooError('Không tìm thấy trang trên Yahoo (404).', 404);
+  if (res.status === 404 && !allow404) throw new YahooError('Không tìm thấy trang trên Yahoo (404).', 404);
+  if (res.status === 404) return html;
   if (res.status >= 500 || res.status === 429 || res.status === 403) {
     noteBlocked(res.status);
     throw blockedError();
