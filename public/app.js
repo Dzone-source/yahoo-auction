@@ -757,7 +757,7 @@ const SORT_OPTIONS = [
   ['price_desc', 'Giá cao nhất'], ['bids_desc', 'Nhiều lượt đấu giá'], ['buynow_asc', 'Giá mua ngay thấp'],
 ];
 const isMobile = () => matchMedia('(max-width: 760px)').matches;
-const viewMode = () => store.get('view', isMobile() ? 'list' : 'grid');
+const viewMode = () => store.get('view', 'grid');
 
 let searchSeq = 0;
 async function renderSearch(params) {
@@ -890,21 +890,24 @@ async function renderSearch(params) {
 
   // --- Thanh công cụ ---
   const sort = params.get('sort') || 'recommended';
-  const sortTabs = h('nav', { class: 'sort-tabs', 'aria-label': 'Sắp xếp' }, SORT_OPTIONS.map(([v, label]) =>
-    h('a', { href: setParam('sort', v === 'recommended' ? '' : v), 'data-link': true, class: sort === v ? 'active' : null }, label)));
+  // Tab hình thức bán kiểu Yahoo (Tất cả / Đấu giá / Mua ngay), sắp xếp bằng ô chọn.
+  const curType = params.get('type') || '';
+  const typeTabs = h('nav', { class: 'type-tabs', 'aria-label': 'Hình thức bán' }, [['', 'Tất cả'], ['auction', 'Đấu giá'], ['buynow', 'Mua ngay']].map(([v, label]) =>
+    h('a', { href: setParam('type', v), 'data-link': true, class: curType === v ? 'active' : null, 'aria-current': curType === v ? 'page' : null },
+      h('span', {}, label), curType === v ? h('small', {}, `${fmtCount(data.total)} sản phẩm`) : null)));
   const sortSelect = h('select', { class: 'sort-select', 'aria-label': 'Sắp xếp', onchange: (e) => navigate(setParam('sort', e.target.value === 'recommended' ? '' : e.target.value)) },
-    SORT_OPTIONS.map(([v, label]) => h('option', { value: v, selected: sort === v }, `Sắp xếp: ${label}`)));
+    SORT_OPTIONS.map(([v, label]) => h('option', { value: v, selected: sort === v }, label)));
   const activeCount = ['condition', 'type', 'min', 'max', 'category'].filter((k) => params.get(k)).length;
   const filterBtn = h('button', { class: 'btn btn-sm filter-btn', type: 'button', onclick: openDrawer, 'aria-controls': 'filters' },
     '⚙ Bộ lọc', activeCount ? ` (${activeCount})` : '');
 
   const grid = h('div', { class: `grid${viewMode() === 'list' ? ' list' : ''}` }, data.items.map(productCard));
-  const viewBtns = [['grid', '▦', 'Lưới'], ['list', '☰', 'Danh sách']].map(([mode, icon, label]) =>
+  const viewBtns = [['grid', '', 'Lưới'], ['list', '', 'Danh sách']].map(([mode, icon, label]) =>
     h('button', { type: 'button', title: label, 'aria-label': label, 'aria-pressed': String(viewMode() === mode), onclick: () => {
       store.set('view', mode);
       grid.classList.toggle('list', mode === 'list');
       viewBtns.forEach((b) => b.setAttribute('aria-pressed', String(b === viewBtns[mode === 'grid' ? 0 : 1])));
-    } }, icon, h('span', { class: 'hide-sm' }, ` ${label}`)));
+    } }, h('i', { class: `ic ic-${mode}`, 'aria-hidden': 'true' })));
 
   // --- Bộ lọc đang áp dụng ---
   const condLabel = { new: 'Hàng mới', used: 'Đã qua sử dụng' }[params.get('condition')];
@@ -918,11 +921,11 @@ async function renderSearch(params) {
 
   // Lọc nhanh (hiện ngay trên thanh công cụ, tiện trên điện thoại).
   const quick = [
-    ['condition', 'new', 'Hàng mới'], ['condition', 'used', 'Đã qua sử dụng'], ['type', 'buynow', 'Mua ngay'], ['sort', 'ending', '⏱ Sắp kết thúc'], ['sort', 'price_asc', 'Giá thấp nhất'],
+    ['condition', 'new', 'Hàng mới'], ['condition', 'used', 'Đã qua sử dụng'], ['sort', 'ending', 'Sắp kết thúc'], ['sort', 'price_asc', 'Giá thấp nhất'],
   ];
   const quickChips = h('div', { class: 'quick-chips', role: 'group', 'aria-label': 'Lọc nhanh' }, quick.map(([k, v, l]) => {
     const on = (params.get(k) || '') === v;
-    return h('a', { class: `qchip${on ? ' on' : ''}`, href: setParam(k, on ? '' : v), 'data-link': true, 'aria-pressed': String(on) }, on ? `✓ ${l}` : l);
+    return h('a', { class: `qchip${on ? ' on' : ''}`, href: setParam(k, on ? '' : v), 'data-link': true, 'aria-pressed': String(on) }, on ? `✓ ${l}` : `+ ${l}`);
   }));
   const activeFilters = [
     category && curCatName ? h('a', { href: without('category'), 'data-link': true }, curCatName) : null,
@@ -976,14 +979,16 @@ async function renderSearch(params) {
       h('div', { class: 'results-head' },
         h('h1', {}, heading),
         h('div', { class: 'sub' }, `${fmtCount(data.total)} sản phẩm · trang ${page}/${totalPages}`)),
-      h('div', { class: 'toolbar' }, filterBtn, sortTabs, sortSelect, h('div', { class: 'view-toggle', role: 'group', 'aria-label': 'Kiểu hiển thị' }, viewBtns)),
       quickChips,
+      h('div', { class: 'result-panel' },
+        typeTabs,
+        h('div', { class: 'toolbar' }, filterBtn, sortSelect, h('div', { class: 'view-toggle', role: 'group', 'aria-label': 'Kiểu hiển thị' }, viewBtns)),
       activeFilters.length ? h('div', { class: 'active-filters' }, activeFilters) : null,
       notice,
       data.items.length
         ? grid
         : emptyHelp(),
-      pager(page, totalPages, (p) => setParam('page', p)))),
+      pager(page, totalPages, (p) => setParam('page', p))))),
   backdrop);
 }
 
@@ -1003,12 +1008,15 @@ function pager(page, totalPages, hrefFor) {
   return h('nav', { class: 'pager', 'aria-label': 'Phân trang' }, items);
 }
 
+// Nhãn góc ảnh kiểu Yahoo: chữ trắng nền đỏ (miễn ship / kết thúc hôm nay / sắp kết thúc), "NEW" nền xám.
+const jpDay = (d) => new Date(d).toLocaleDateString('en-CA', { timeZone: 'Asia/Tokyo' });
 function cardBadges(it) {
+  const left = it.isFixedPrice ? null : timeLeftShort(it.endTime);
+  const endsToday = it.endTime && !left?.ended && jpDay(it.endTime) === jpDay(Date.now());
   return [
-    it.isNew ? h('span', { class: 'badge badge-new' }, 'Mới') : null,
-    it.isFixedPrice ? h('span', { class: 'badge badge-buy' }, 'Mua ngay') : null,
-    it.freeShipping ? h('span', { class: 'badge badge-ship' }, 'Free ship') : null,
-    it.isStore ? h('span', { class: 'badge badge-store' }, 'Shop') : null,
+    left && !left.ended && left.soon ? h('span', { class: 'ylabel' }, 'Sắp kết thúc') : endsToday ? h('span', { class: 'ylabel' }, 'Kết thúc hôm nay') : null,
+    it.freeShipping ? h('span', { class: 'ylabel' }, 'Free ship') : null,
+    it.isNew ? h('span', { class: 'ylabel ylabel-new' }, 'NEW') : null,
   ];
 }
 
@@ -1030,15 +1038,15 @@ function productCard(it) {
     h('div', { class: 'card-body' },
       h('div', { class: 'card-title' }, title),
       h('div', { class: 'card-price' },
-        h('span', { class: 'lbl' }, it.isFixedPrice ? 'Giá' : 'Hiện tại'),
+        h('span', { class: 'lbl' }, it.isFixedPrice ? 'Mua ngay' : 'Hiện tại'),
         h('span', { class: 'price' }, yen(it.price)),
         cardShip(it),
         h('div', { class: 'vnd' }, vnd(it.price + (it.shipFeeJpy || 0)), it.shipFeeJpy ? ' gồm ship' : ''),
-        !it.isFixedPrice && it.buyNowPrice ? h('div', { class: 'card-sub' }, 'Mua ngay ', h('b', {}, yen(it.buyNowPrice))) : null),
+        !it.isFixedPrice && it.buyNowPrice ? h('div', { class: 'card-sub' }, h('span', { class: 'lbl' }, 'Mua ngay'), h('b', {}, yen(it.buyNowPrice))) : null),
       h('div', { class: 'card-badges-inline badges' }, cardBadges(it)),
       h('div', { class: 'card-meta' },
-        h('span', {}, it.isFixedPrice ? (it.conditionVi || 'Giá cố định') : `${it.bids} lượt`),
-        left ? h('span', { class: left.soon ? 'soon' : null }, left.ended ? 'Đã kết thúc' : `⏱ ${left.text}`) : null)));
+        h('span', {}, h('i', { class: 'ic ic-bid', 'aria-hidden': 'true' }), it.isFixedPrice ? '–' : it.bids),
+        left ? h('span', { class: left.soon ? 'soon' : null }, h('i', { class: 'ic ic-time', 'aria-hidden': 'true' }), left.ended ? 'Đã kết thúc' : left.text) : null)));
 }
 
 // ---- Đồng bộ giá trên trang sản phẩm (mỗi phút) ------------------------------------
@@ -1140,39 +1148,24 @@ async function renderItem(id) {
     countdowns.push(el);
     return el;
   };
-  // Khung thời gian: đồng hồ đếm ngược ngày/giờ/phút/giây + giờ kết thúc (giờ máy và giờ Nhật).
-  const seg = (label) => {
-    const num = h('span', { class: 'tb-num' }, '--');
-    const el = h('div', { class: 'tb-seg' }, num, h('span', { class: 'tb-unit' }, label));
-    return { el, num };
-  };
-  const segs = { d: seg('ngày'), hh: seg('giờ'), mm: seg('phút'), ss: seg('giây') };
-  const clock = h('div', { class: 'tb-clock', role: 'timer', 'aria-live': 'off' }, Object.values(segs).map((x) => x.el));
+  // Dòng thời gian kiểu Yahoo: lượt đấu giá · thời gian còn lại, dưới là giờ kết thúc (giờ máy và giờ Nhật).
   const endFmt = (tz) => new Date(item.endTime).toLocaleString('vi-VN', { ...(tz ? { timeZone: tz } : {}), weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
   const endLocal = item.endTime ? endFmt() : '—';
   const endJp = item.endTime ? endFmt('Asia/Tokyo') : '—';
-  const timeBox = h('div', { class: 'time-box' },
-    h('div', { class: 'tb-head' }, h('span', { 'aria-hidden': 'true' }, '⏱'), ' Thời gian còn lại'),
-    clock,
-    h('div', { class: 'tb-end' },
-      h('div', {}, h('span', {}, 'Kết thúc'), h('b', {}, endLocal)),
-      endJp !== endLocal ? h('div', {}, h('span', {}, 'Giờ Nhật'), h('b', {}, endJp)) : null));
+  const timeBox = h('div', { class: 'time-line', role: 'timer', 'aria-live': 'off' },
+    h('div', { class: 'tl-main' },
+      isBuyNowOnly
+        ? h('span', { class: 'tl-item' }, 'Số lượng ', h('b', {}, item.quantity))
+        : h('span', { class: 'tl-item' }, h('i', { class: 'ic ic-bid', 'aria-hidden': 'true' }), h('b', { 'data-live': 'bids' }, item.bids), '\u00a0lượt', h('small', {}, `\u00a0(${item.bidders} người)`)),
+      h('span', { class: 'tl-item' }, h('i', { class: 'ic ic-time', 'aria-hidden': 'true' }), h('b', {}, makeCountdown())),
+      h('span', { class: 'tl-item tl-watch' }, h('i', { class: 'ic ic-eye', 'aria-hidden': 'true' }), fmtCount(item.watchCount || 0), ' theo dõi')),
+    h('div', { class: 'tl-end' }, 'Kết thúc ', h('b', {}, endLocal), endJp !== endLocal ? h('span', {}, ` · giờ Nhật ${endJp}`) : null));
   const paintClock = () => {
     const l = timeLeft(item.endTime);
     const ended = closed || !l || l.ended;
     timeBox.classList.toggle('ended', ended);
     timeBox.classList.toggle('soon', !ended && l.soon);
-    timeBox.classList.toggle('urgent', !ended && l.urgent);
-    if (ended) {
-      setChildren(clock, h('div', { class: 'tb-over' }, 'Đã kết thúc'));
-      return false;
-    }
-    segs.d.el.hidden = l.d === 0;
-    segs.d.num.textContent = String(l.d);
-    segs.hh.num.textContent = String(l.hh).padStart(2, '0');
-    segs.mm.num.textContent = String(l.mm).padStart(2, '0');
-    segs.ss.num.textContent = String(l.ss).padStart(2, '0');
-    return true;
+    return !ended;
   };
   paintClock();
   if (!closed) {
@@ -1311,11 +1304,6 @@ async function renderItem(id) {
                 h('div', { class: 'price sm', 'data-live': 'total' }, yen(taxedPrice(item) + item.shipping.feeJpy)),
                 h('div', { class: 'vnd', 'data-live': 'total-vnd' }, vnd(taxedPrice(item) + item.shipping.feeJpy))))
           : null),
-      h('div', { class: 'bb-stats' },
-        isBuyNowOnly
-          ? h('div', {}, h('div', { class: 'k' }, 'Số lượng'), h('div', { class: 'v' }, item.quantity))
-          : h('div', {}, h('div', { class: 'k' }, 'Lượt đấu giá'), h('div', { class: 'v' }, h('span', { 'data-live': 'bids' }, item.bids), h('small', {}, ` (${item.bidders} người)`))),
-        h('div', {}, h('div', { class: 'k' }, 'Lượt theo dõi'), h('div', { class: 'v' }, fmtCount(item.watchCount || 0)))),
       timeBox,
       h('div', { class: 'bb-actions' },
         cartToggle(item),
