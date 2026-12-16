@@ -29,7 +29,7 @@ export const queueWhere = (key) => ADMIN_QUEUES.find(([k]) => k === key)?.[2] ||
 /** Khách đang bị vượt giá? (admin đã báo, hoặc giá Yahoo hiện tại cao hơn giá tối đa). */
 export function isOutbid(r, live) {
   if (!['pending', 'placed'].includes(r.status)) return false;
-  if (Number(r.buy_now) === 1) return false; // đơn mua ngay không đấu giá, không có "bị vượt
+  if (Number(r.buy_now) === 1 || Number(r.is_offer) === 1) return false; // đơn mua ngay không đấu giá, không có "bị vượt
   if (r.outbid_price_jpy !== null && r.outbid_price_jpy !== undefined) return true;
   return !!live && Number(live.price) > Number(r.max_bid_jpy);
 }
@@ -64,7 +64,7 @@ export function flowOf(r, live = null) {
   const outbid = isOutbid(r, live);
 
   if (r.status === 'pending') {
-    return f('auction', 'pending', outbid ? 'Chờ duyệt – đang bị vượt giá' : Number(r.buy_now) ? 'Mua ngay – chờ Omise mua' : 'Chờ duyệt đặt giá', {
+    return f('auction', 'pending', outbid ? 'Chờ duyệt – đang bị vượt giá' : Number(r.is_offer) ? 'Mặc cả – chờ Omise gửi người bán' : Number(r.buy_now) ? 'Mua ngay – chờ Omise mua' : 'Chờ duyệt đặt giá', {
       customer: outbid && !ended ? 'raise' : null,
       admin: 'approve', queue: 'approve',
       stuck: !!endMs && endMs - Date.now() < 3600000,
@@ -72,6 +72,7 @@ export function flowOf(r, live = null) {
   }
   if (r.status === 'placed') {
     if (ended) return f('auction', 'ended', 'Phiên đã kết thúc – đang kiểm tra kết quả', { admin: 'result', queue: 'result', stuck: Date.now() - endMs > 3600000 });
+    if (Number(r.is_offer) === 1) return f('auction', 'buying', 'Đã mặc cả – chờ người bán trả lời', { queue: 'bidding' });
     if (Number(r.buy_now) === 1) return f('auction', 'buying', 'Mua ngay – Omise đang mua', { queue: 'bidding' });
     return f('auction', outbid ? 'outbid' : 'leading', outbid ? 'Đã bị vượt giá' : 'Đã đặt giá – đang dẫn đầu', {
       customer: outbid ? 'raise' : null, queue: 'bidding',

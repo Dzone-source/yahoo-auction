@@ -1896,3 +1896,8 @@ body.market-fm .catnav a.active { color: #ff0033; }
 .fm-points { margin: 10px 0 0; padding: 0; list-style: none; display: grid; gap: 4px; font-size: 14px; }
 .time-line.fm-line .tl-main { flex-wrap: wrap; }
 .bid-box .fixed-price { display: flex; justify-content: space-between; align-items: baseline; padding: 6px 0 10px; border-bottom: 1px dashed var(--border); margin-bottom: 8px; }
+.btn-offer { margin-top: 8px; background: #fff; color: #ff0033; border: 1px solid #ff0033; font-weight: 700; }
+.btn-offer:hover { background: #fff0f3; }
+.offer-input { width: 100%; font-size: 18px; font-weight: 700; }
+.offer-chips { margin: 8px 0; flex-wrap: wrap; }
+.offer-chips .qchip.on { background: #ff0033; color: #fff; border-color: #ff0033; }

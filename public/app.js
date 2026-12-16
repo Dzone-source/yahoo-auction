@@ -1750,7 +1750,7 @@ async function renderBidBox(box, item, opts = {}) {
   const mbBid = document.querySelector('.mobile-bar button.btn-bid');
   if (mbBid) {
     mbBid.classList.remove('mb-placed');
-    mbBid.textContent = open ? (open.buyNow ? 'Xem đơn' : 'Đổi giá') : fmItem ? 'Mua ngay' : 'Đặt giá';
+    mbBid.textContent = open ? (open.buyNow || open.offer ? 'Xem đơn' : 'Đổi giá') : fmItem ? 'Mua ngay' : 'Đặt giá';
   }
 
   if (open) {
@@ -1792,18 +1792,22 @@ async function renderBidBox(box, item, opts = {}) {
           h('span', { class: 'placed-code' }, `Đơn ${open.code || `#${open.id}`}`),
           h('span', { class: 'placed-status' }, open.status === 'pending' ? h('span', { class: 'placed-dot' }) : null,
             open.status === 'pending' && open.placedOnYahoo ? 'Chờ cập nhật giá mới' : BID_STATUS[open.status]?.[0] || open.status)),
-        open.status === 'pending' && !open.placedOnYahoo
+        open.offer
+          ? h('div', { class: 'placed-note' }, open.status === 'pending'
+            ? '💬 Omise đã nhận giá mặc cả của bạn và sẽ gửi cho người bán trên Yahoo!フリマ. Có trả lời sẽ báo qua thông báo và email.'
+            : '💬 Đã gửi giá mặc cả cho người bán – đang chờ người bán đồng ý. Người bán đồng ý: bạn thanh toán theo giá đã mặc cả; không đồng ý: hoàn cọc.')
+        : open.status === 'pending' && !open.placedOnYahoo
           ? h('div', { class: 'placed-note' }, 'Omise đã nhận đơn và sẽ đặt giá trên Yahoo cho bạn. Có kết quả sẽ báo qua thông báo và email.')
           : h('div', { class: 'placed-note' }, open.status === 'pending'
             ? 'Bạn vừa đổi giá: Omise sẽ cập nhật giá mới trên Yahoo. Đơn đã đặt trên Yahoo nên không hủy được.'
             : '🔒 Đã đặt giá trên Yahoo: không hủy được. Bạn vẫn đổi được giá tối đa (từ giá hiện tại trên Yahoo + một bước giá).'),
-        h('div', { class: 'placed-max' }, 'Giá tối đa của bạn: ', h('b', {}, yen(withTax(open.maxBidJpy, itemTax(item) || open.taxPercent))), h('span', { class: 'vnd' }, ` · tổng ước tính ${fmtVnd(open.estimate.totalVnd)}`)),
+        h('div', { class: 'placed-max' }, open.offer ? 'Giá bạn mặc cả: ' : 'Giá tối đa của bạn: ', h('b', {}, yen(withTax(open.maxBidJpy, itemTax(item) || open.taxPercent))), h('span', { class: 'vnd' }, ` · tổng ước tính ${fmtVnd(open.estimate.totalVnd)}`)),
         open.buyNow
           ? h('div', { class: 'small muted' }, `🛒 Mua ngay – đã thanh toán trước ${fmtVnd(open.depositVnd)}. Không mua được sẽ hoàn lại toàn bộ.`)
           : h('div', { class: 'small muted' }, `Cọc ${fmtVnd(open.depositVnd)}: ${DEPOSIT_STATUS[open.depositStatus]}`),
-        item.price > open.maxBidJpy || (open.outbidPriceJpy !== null && open.outbidPriceJpy !== undefined)
-          ? h('div', { class: 'warn-text outbid-warn' }, '⚠️ Bạn đã bị trả giá cao hơn trên Yahoo. Đổi giá bên dưới nếu muốn tiếp tục đấu.') : null),
-      tooLate ? lateNotice : open.buyNow ? null : [h('div', { class: 'raise-label' }, 'Muốn đổi giá tối đa? (từ giá hiện tại trên Yahoo + một bước giá)'), err, raiseForm],
+        !open.offer && !open.buyNow && (item.price > open.maxBidJpy || (open.outbidPriceJpy !== null && open.outbidPriceJpy !== undefined)
+          ? h('div', { class: 'warn-text outbid-warn' }, '⚠️ Bạn đã bị trả giá cao hơn trên Yahoo. Đổi giá bên dưới nếu muốn tiếp tục đấu.') : null)),
+      tooLate ? lateNotice : open.buyNow || open.offer ? null : [h('div', { class: 'raise-label' }, 'Muốn đổi giá tối đa? (từ giá hiện tại trên Yahoo + một bước giá)'), err, raiseForm],
       h('div', { class: 'bid-links' },
         open.status === 'pending' && !open.placedOnYahoo
           ? h('button', { class: 'link-btn', type: 'button', onclick: async () => {
@@ -1855,6 +1859,69 @@ async function renderBidBox(box, item, opts = {}) {
       } }, `Mua ngay ${yen(taxedPrice(item, item.buyNowPrice))}`),
       h('div', { class: 'small muted center buy-note' }, `Mua ngay: thanh toán toàn bộ ${fmtVnd(prepayVnd)} ngay khi đặt`)]
     : null;
+  // Yahoo!フリマ: mặc cả (từ 80% giá bán, dưới giá bán) – giữ cọc; mua ngay thì trả toàn bộ, không giữ cọc.
+  const offerMin = Math.ceil(item.price * 0.8);
+  const canOffer = fmItem && item.price > 1 && offerMin < item.price;
+  const offerBtn = canOffer
+    ? h('button', { class: 'btn btn-lg btn-block btn-offer', type: 'button', onclick: () => offerStep() }, '💬 Mặc cả')
+    : null;
+  const offerStep = () => {
+    const oErr = h('div', { class: 'form-error', hidden: true });
+    const est3 = bidEstimate(st, item.shipping, 0);
+    const amount = h('input', { class: 'input offer-input', type: 'number', inputmode: 'numeric', min: offerMin, max: item.price - 1, step: 1, required: true,
+      value: Math.ceil(item.price * 0.9), 'aria-label': 'Giá mặc cả (¥)', oninput: () => upd() });
+    const upd = () => {
+      const v = Number(amount.value);
+      est3.update(v > 0 ? v : offerMin);
+      chips.forEach((c) => c.classList.toggle('on', Number(c.dataset.v) === v));
+    };
+    const chips = [80, 85, 90, 95].map((pct) => {
+      const v = Math.max(offerMin, Math.ceil((item.price * pct) / 100));
+      return h('button', { class: 'qchip', type: 'button', 'data-v': v, onclick: () => { amount.value = v; upd(); } }, `${pct}% · ${yen(v)}`);
+    });
+    const send = h('button', { class: 'btn btn-bid btn-lg btn-block', type: 'submit', disabled: !enough }, 'Gửi giá cho người bán');
+    const f = h('form', { class: 'bid-confirm offer-form', onsubmit: async (e) => {
+      e.preventDefault();
+      oErr.hidden = true;
+      const v = Number(amount.value);
+      if (!Number.isInteger(v) || v < offerMin || v >= item.price) {
+        oErr.textContent = `Giá mặc cả phải từ ${yen(offerMin)} (80% giá bán) đến dưới ${yen(item.price)}.`;
+        oErr.hidden = false;
+        return;
+      }
+      if (!confirm(`Mặc cả ${yen(v)} cho sản phẩm này? Giữ cọc ${fmtVnd(st.depositVnd)} từ số dư.`)) return;
+      send.disabled = true;
+      try {
+        const r = await api('/api/bids', { method: 'POST', json: { auctionId: item.id, maxBidJpy: v, offer: true, note: ['[Mặc cả]', noteIn.value].filter(Boolean).join(' ') } });
+        setBalance(r.balanceVnd);
+        cart.ids.add(item.id);
+        paintCart();
+        toast(`Đã gửi mặc cả (đơn #${r.bid.id}). Omise sẽ gửi giá cho người bán.`);
+        askNotificationPermission();
+        if (opts.onDone) opts.onDone('placed', r.bid);
+        else again();
+      } catch (ex) {
+        oErr.textContent = ex.message;
+        oErr.hidden = false;
+        send.disabled = false;
+      }
+    } },
+    h('div', { class: 'bc-title' }, '💬 Mặc cả'),
+    h('div', { class: 'bc-row' }, h('span', {}, 'Giá bán hiện tại'), h('b', {}, yen(item.price))),
+    h('label', { class: 'field' }, h('span', { class: 'bid-amount-label' }, `Giá mặc cả (¥) – từ ${yen(offerMin)} (80%) đến dưới ${yen(item.price)}`), amount),
+    h('div', { class: 'quick-chips offer-chips' }, chips),
+    est3.el,
+    h('div', { class: 'bc-deposit' }, `Giữ cọc ${fmtVnd(st.depositVnd)} từ số dư (${fmtBal(data.balanceVnd)}).`, h('br'),
+      '• Người bán không đồng ý / đã bán cho người khác: hoàn lại cọc.', h('br'),
+      '• Người bán đồng ý: bạn thanh toán theo giá đã mặc cả (trừ cọc), quá hạn không thanh toán sẽ mất cọc.'),
+    enough ? null : h('div', { class: 'warn-text' }, `Số dư cần tối thiểu ${fmtVnd(need)}. `,
+      h('button', { class: 'link-btn', type: 'button', onclick: () => openTopupDialog(() => again(), { amount: need - data.balanceVnd, reason: `Nạp thêm để đủ cọc mặc cả (cần ${fmtVnd(need)}).` }) }, 'Nạp tiền')),
+    oErr, send,
+    h('button', { class: 'btn btn-block', type: 'button', onclick: () => setChildren(box, head, wonNotice, form) }, '‹ Quay lại'));
+    setChildren(box, head, f);
+    upd();
+    amount.focus();
+  };
   // Màn xác nhận trước khi gửi (giống bước 確認 của Yahoo): giá tối đa, tổng ước tính bằng VND, tiền cọc.
   const confirmStep = (v, buyNow = false) => {
     const est2 = bidEstimate(st, item.shipping, itemTax(item));
@@ -1952,7 +2019,9 @@ async function renderBidBox(box, item, opts = {}) {
   err,
   submit,
   isBuyNowOnly ? h('div', { class: 'small muted center buy-note' }, `Mua ngay: thanh toán toàn bộ ${fmtVnd(prepayVnd)} ngay khi đặt`) : null,
-  buyNowBtn);
+  buyNowBtn,
+  offerBtn,
+  offerBtn ? h('div', { class: 'small muted center buy-note' }, `Mặc cả từ ${yen(offerMin)} (80% giá bán) – giữ cọc ${fmtVnd(st.depositVnd)}; Mua ngay: trả toàn bộ, không cọc`) : null);
   setChildren(box, head, wonNotice, form);
 }
 

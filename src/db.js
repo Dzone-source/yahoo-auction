@@ -337,6 +337,7 @@ async function migrate(p) {
     auto_screenshot: 'VARCHAR(255) NULL',
     // Đơn "Mua ngay": khách trả trước toàn bộ chi phí (giữ trong deposit_vnd), tự quyết toán khi hóa đơn xác nhận.
     buy_now: 'TINYINT(1) NOT NULL DEFAULT 0',
+    is_offer: 'TINYINT(1) NOT NULL DEFAULT 0', // Yahoo!フリマ: khách mặc cả (値下げ交渉), chờ người bán đồng ý
   };
   if (!(await column('bid_requests', 'intl_fee_vnd'))) {
     await p.query(`ALTER TABLE bid_requests

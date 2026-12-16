@@ -1269,8 +1269,17 @@ function bidActions(b) {
       }, 'btn-bid', 'approve'));
     }
     list.push(
-      btn('✓ Đã đặt giá tay trên Yahoo', () => setBidStatus(b, 'placed'), autoInfo.autoBidEnabled ? '' : 'btn-primary', autoInfo.autoBidEnabled ? null : 'approve'),
+      btn(fm ? (b.offer ? `✓ Đã gửi mặc cả ${yen(b.maxBidJpy)} trên フリマ` : '✓ Đã bấm mua trên フリマ') : '✓ Đã đặt giá tay trên Yahoo', () => setBidStatus(b, 'placed'), autoInfo.autoBidEnabled && !fm ? '' : 'btn-primary', autoInfo.autoBidEnabled && !fm ? null : 'approve'),
       btn('Từ chối', withNote(`Từ chối đơn #${b.id} (hoàn cọc)`, 'rejected', 'Từ chối đơn'), 'btn-danger'));
+  } else if (b.status === 'placed' && fm) {
+    // Yahoo!フリマ: giá đã chốt (giá bán / giá khách mặc cả) – chỉ cần báo kết quả.
+    list.push(
+      btn(b.offer ? '✓ Người bán đồng ý – đã mua' : '✓ Đã mua được', withNote(`Đơn #${b.id}: đã mua được trên フリマ`, 'won', 'Xác nhận đã mua',
+        [field(`Tiền hàng (¥) – để trống = giá đã chốt ${yen(b.maxBidJpy)}`, h('input', { name: 'final', type: 'number', min: 1, step: 1, value: '', placeholder: String(b.maxBidJpy) })),
+          field('Phí ship nội địa (¥) – フリマ đã gồm ship: 0', h('input', { name: 'ship', type: 'number', min: 0, step: 1, value: 0 }))],
+        (f) => ({ finalPriceTaxInJpy: f.final.value === '' ? undefined : Number(f.final.value), shipFeeJpy: f.ship.value === '' ? null : Number(f.ship.value) })), 'btn-primary', 'result'),
+      btn(b.offer ? '✗ Người bán không đồng ý (hoàn cọc)' : '✗ Không mua được (hoàn tiền)', withNote(`Đơn #${b.id}: không mua được`, 'lost', 'Xác nhận, hoàn tiền')),
+      btn('Từ chối', withNote(`Từ chối đơn #${b.id} (hoàn tiền)`, 'rejected', 'Từ chối đơn'), 'btn-danger'));
   } else if (b.status === 'placed') {
     list.push(
       btn('🏆 Thắng', withNote(`Đơn #${b.id} thắng`, 'won', 'Xác nhận thắng',
@@ -1606,7 +1615,8 @@ async function renderBids(opts = {}) {
             b.status === 'pending' && b.placedOnYahoo ? h('span', { class: 'badge badge-buy', title: 'Đơn đã đặt trên Yahoo, khách vừa đổi giá tối đa: cập nhật giá mới trên Yahoo' }, '↕ Khách đổi giá') : null,
             over && !b.buyNow ? h('span', { class: 'badge badge-lost', title: 'Giá Yahoo đã vượt giá tối đa của khách' }, 'Bị vượt') : null,
             String(b.auctionId).startsWith('fm-') ? h('span', { class: 'badge badge-fm', title: 'Hàng Yahoo!フリマ (nhánh 2): mua giá cố định trên paypayfleamarket.yahoo.co.jp' }, 'フリマ') : null,
-            b.buyNow ? h('span', { class: 'badge badge-buy', title: `Khách mua ngay, đã trả trước ${fmtVnd(b.depositVnd)}` }, '🛒 Mua ngay · đã trả trước') : null),
+            b.buyNow ? h('span', { class: 'badge badge-buy', title: `Khách mua ngay, đã trả trước ${fmtVnd(b.depositVnd)}` }, '🛒 Mua ngay · đã trả trước') : null,
+            b.offer ? h('span', { class: 'badge badge-buy', title: `Khách mặc cả ${yen(b.maxBidJpy)}, giữ cọc ${fmtVnd(b.depositVnd)}` }, `💬 Mặc cả ${yen(b.maxBidJpy)}`) : null),
           h('div', { class: 'arow-title', title: b.title }, b.titleVi || b.title),
           h('div', { class: 'arow-sub small muted' }, h('b', { class: 'order-code' }, b.code), ' · ', b.user?.name || b.user?.email || '',
             fl.customerAction && !primary ? h('span', { class: 'wait-customer' }, ` · ⏳ Chờ khách: ${CUSTOMER_ACTION[fl.customerAction] || fl.customerAction}`) : null)),

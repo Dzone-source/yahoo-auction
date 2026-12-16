@@ -34,14 +34,24 @@ export function payDueAt(r, days = cachedSettings()?.paymentDeadlineDays ?? 3) {
 }
 const fmtDue = (d) => (d ? d.toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', year: 'numeric' }) : '');
 
+/** Giá mặc cả thấp nhất cho hàng Yahoo!フリマ: 80% giá bán (làm tròn lên). */
+export const minOfferJpy = (price) => Math.ceil(Number(price) * 0.8);
+
 /** Báo khách (trên web + trình duyệt + email) khi trạng thái đơn đổi. */
 export async function notifyOrderStatus(bid, status, { note = null } = {}) {
   const name = (bid.title_vi || bid.title || '').slice(0, 80);
   const ref = `Đơn #${bid.id}`;
   const why = note ? `\nGhi chú: ${note}` : '';
   const prepaid = Number(bid.buy_now) === 1;
+  const offer = Number(bid.is_offer) === 1;
   const held = prepaid ? `Số tiền trả trước ${fmtVnd(bid.deposit_vnd)}` : `Tiền cọc ${fmtVnd(bid.deposit_vnd)}`;
-  const m = {
+  const m = offer && ['placed', 'lost', 'won'].includes(status) ? {
+    placed: [`${ref}: đã gửi giá mặc cả cho người bán`, `Omise đã gửi giá mặc cả ${fmtJpy(bid.max_bid_jpy)} cho "${name}" trên Yahoo!フリマ. Bạn sẽ được báo khi người bán trả lời.`],
+    won: [`🎉 ${ref}: người bán đồng ý giá của bạn`, `Người bán đã đồng ý giá ${fmtJpy(goodsOf(bid))} cho "${name}", Omise đã mua được sản phẩm. ${payDueAt(bid)
+      ? `Vui lòng thanh toán ở mục Đơn đấu giá trước ${fmtDue(payDueAt(bid))}; quá hạn sẽ mất tiền cọc.`
+      : 'Omise sẽ báo ngay khi hóa đơn sẵn sàng thanh toán.'}`],
+    lost: [`${ref}: người bán không đồng ý giá`, `Người bán không đồng ý giá ${fmtJpy(bid.max_bid_jpy)} cho "${name}" (hoặc sản phẩm đã bán cho người khác). ${held} đã được hoàn về ví của bạn. Bạn có thể mặc cả giá khác hoặc mua ngay theo giá bán.`],
+  }[status] : {
     placed: [`${ref}: đã đặt giá trên Yahoo`, `Chúng tôi đã đặt giá cho "${name}" với giá tối đa ${fmtJpy(withTax(bid.max_bid_jpy, bid.tax_percent))}${Number(bid.tax_percent) ? ' (gồm thuế)' : ''}. Bạn sẽ được báo khi phiên kết thúc.`],
     won: prepaid
       ? [`🎉 ${ref}: Omise đã mua được sản phẩm`, `Omise đã mua ngay "${name}" với giá ${fmtJpy(goodsOf(bid))}. Bạn đã thanh toán trước khi đặt đơn; nếu có phát sinh (phí ship nội địa Nhật báo sau…) Omise sẽ báo số tiền cần trả thêm, phần trả dư được hoàn về ví.`]
@@ -239,6 +249,7 @@ export function publicBid(r, live = null) {
     payOverdue: r.status === 'won' && payDueAt(r) ? payDueAt(r).getTime() < Date.now() : false,
     depositVnd: Number(r.deposit_vnd),
     buyNow: Number(r.buy_now) === 1,
+    offer: Number(r.is_offer) === 1,
     depositStatus: r.deposit_status,
     status: r.status,
     finishedAt: r.finished_at ? new Date(r.finished_at).toISOString() : null,
@@ -406,8 +417,11 @@ export function bidsRouter() {
     const maxBid = parseJpy(req.body?.maxBidJpy);
     const note = String(req.body?.note ?? '').trim().slice(0, 500) || null;
     // "Mua ngay": khách trả trước toàn bộ (tiền hàng + phí + ship nội địa nếu đã biết) thay vì chỉ giữ cọc.
-    const buyNow = req.body?.buyNow === true;
-    if (auctionId.startsWith('fm-') && !buyNow) throw new HttpError(400, 'Hàng Yahoo!フリマ chỉ mua theo giá cố định (Mua ngay).');
+    // Mặc cả (chỉ hàng Yahoo!フリマ): giữ tiền cọc như đặt giá; người bán đồng ý thì khách thanh toán theo giá đã trả.
+    const offer = req.body?.offer === true;
+    const buyNow = req.body?.buyNow === true && !offer;
+    if (offer && !auctionId.startsWith('fm-')) throw new HttpError(400, 'Chỉ hàng Yahoo!フリマ mới mặc cả được.');
+    if (auctionId.startsWith('fm-') && !buyNow && !offer) throw new HttpError(400, 'Hàng Yahoo!フリマ chỉ mua theo giá cố định (Mua ngay) hoặc mặc cả.');
 
     // Kiểm tra nhanh số dư trước khi gọi Yahoo (kiểm tra lại trong giao dịch bên dưới).
     let need = Math.max(s.bidMinBalanceVnd, s.bidDepositVnd);
@@ -416,7 +430,15 @@ export function bidsRouter() {
     }
 
     const tier = await userTier(req.user, s);
-    const item = await checkAuction(auctionId, maxBid, { buyNow });
+    const item = await checkAuction(auctionId, maxBid, { buyNow: buyNow || offer });
+    if (offer) {
+      // Từ 80% giá bán trở lên và thấp hơn giá bán (bằng giá bán thì dùng "Mua ngay").
+      const listPrice = Number(item.price) || 0;
+      const min = minOfferJpy(listPrice);
+      if (!listPrice || maxBid < min || maxBid >= listPrice) {
+        throw Object.assign(new HttpError(400, `Giá mặc cả phải từ ${min.toLocaleString('ja-JP')} ¥ (80% giá bán) đến dưới ${listPrice.toLocaleString('ja-JP')} ¥.`), { code: 'offer_range' });
+      }
+    }
     const ship = await getShippingCached(item, s.shipDestPref).catch(() => null);
     let hold = s.bidDepositVnd;
     if (buyNow) {
@@ -469,8 +491,9 @@ export function bidsRouter() {
           s.paymentFeeJpy, Number(item.taxPercent) || 0, buyNow ? 1 : 0,
         ],
       );
+      if (offer) await c.q('UPDATE bid_requests SET is_offer = 1 WHERE id = ?', [ins.insertId]);
       await changeBalance(c, req.user.id, -hold, 'deposit_hold', {
-        bidId: ins.insertId, note: buyNow ? `Thanh toán trước (mua ngay) đơn #${ins.insertId}` : `Cọc đơn #${ins.insertId}`, by: req.user.id,
+        bidId: ins.insertId, note: offer ? `Cọc mặc cả フリマ đơn #${ins.insertId}` : buyNow ? `Thanh toán trước (mua ngay) đơn #${ins.insertId}` : `Cọc đơn #${ins.insertId}`, by: req.user.id,
       });
       return ins.insertId;
     });
@@ -481,7 +504,7 @@ export function bidsRouter() {
     await addCartItem(req.user.id, auctionId).catch(() => false);
     await notifyAdmins({
       type: 'admin_order', bidId, link: '/admin#bids',
-      title: buyNow ? `🛒 Đơn MUA NGAY mới ${orderCode(bidId)} (đã trả trước)` : `🆕 Đơn đặt giá mới ${orderCode(bidId)}`,
+      title: offer ? `💬 Đơn MẶC CẢ フリマ mới ${orderCode(bidId)}: ${maxBid.toLocaleString('ja-JP')} ¥ (giá bán ${Number(item.price).toLocaleString('ja-JP')} ¥, giữ cọc)` : buyNow ? `🛒 Đơn MUA NGAY mới ${orderCode(bidId)} (đã trả trước)` : `🆕 Đơn đặt giá mới ${orderCode(bidId)}`,
       message: `${req.user.name} (${req.user.email}${req.user.phone ? ` · ${req.user.phone}` : ''}) ${buyNow ? `mua ngay ${Number(bid.max_bid_jpy).toLocaleString('ja-JP')} ¥, đã trả trước ${hold.toLocaleString('vi-VN')} ₫,` : `đặt giá tối đa ${Number(bid.max_bid_jpy).toLocaleString('ja-JP')} ¥`} cho "${String(bid.title_vi || bid.title || '').slice(0, 80)}" (${bid.auction_id}).${bid.end_time ? ` Kết thúc: ${new Date(bid.end_time).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}.` : ''}${bid.customer_note ? ` Ghi chú: ${bid.customer_note}` : ''}`,
     }).catch(() => {});
     res.status(201).json({ bid: publicBid(bid), balanceVnd: Number(u.balance_vnd), cartCount: await cartCount(req.user.id) });
@@ -509,6 +532,7 @@ export function bidsRouter() {
     if (!bid) throw new HttpError(404, 'Không tìm thấy đơn.');
     if (!OPEN_STATUSES.includes(bid.status)) throw new HttpError(400, 'Đơn này không còn sửa được.');
     if (Number(bid.buy_now) === 1) throw new HttpError(400, 'Đơn mua ngay không đổi giá được.');
+    if (Number(bid.is_offer) === 1) throw new HttpError(400, 'Đơn mặc cả không đổi giá được: hủy đơn (khi Omise chưa gửi) rồi mặc cả lại.');
     if (maxBid === Number(bid.max_bid_jpy)) throw new HttpError(400, 'Giá mới giống giá tối đa hiện tại.');
     // Sửa giá (lên hoặc xuống, kể cả đơn đã đặt trên Yahoo) miễn giá mới >= giá hiện tại trên Yahoo + một bước giá
     // (kiểm tra ở checkAuction, theo giá mới nhất từ Yahoo).
@@ -967,6 +991,10 @@ export function adminBidsRouter() {
         if (!blank(taxIn)) {
           finalPrice = parseJpy(taxIn, 'Giá thắng');
           finalTotal = finalPrice;
+        } else if (blank(typed) && (Number(bid.buy_now) === 1 || Number(bid.is_offer) === 1)) {
+          // Mua ngay / mặc cả: giá đã chốt lúc khách đặt đơn (không lấy giá niêm yết trên Yahoo).
+          finalPrice = Number(bid.max_bid_jpy);
+          finalTotal = withTax(finalPrice, taxPct);
         } else if (blank(typed) && yahooItem?.price && yahooItem.status && yahooItem.status !== 'open') {
           finalPrice = Number(yahooItem.price);
           finalTotal = yahooItem.priceTaxIn && yahooItem.priceTaxIn > yahooItem.price ? Number(yahooItem.priceTaxIn) : withTax(finalPrice, taxPct);

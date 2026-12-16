@@ -958,3 +958,40 @@ test('Yahoo!フリマ (nhánh 2): chỉ mua giá cố định, trả trước to
     fmStatus = 'OPEN';
   }
 });
+
+test('Yahoo!フリマ mặc cả: từ 80% giá bán, giữ cọc; người bán đồng ý -> thanh toán theo giá trả; không đồng ý -> hoàn cọc', async () => {
+  const c = client();
+  const reg = await c.post('/api/auth/register', { name: 'Khách TG', email: 'tg@example.com', password: 'secret123', phone: '0912345671', acceptTerms: true });
+  await admin.post(`/api/admin/users/${reg.data.user.id}/wallet`, { amountVnd: 500000 });
+  // Giá bán 4.500 ¥ -> tối thiểu 3.600 ¥, dưới 4.500 ¥
+  assert.equal((await c.post('/api/bids', { auctionId: 'fm-z749112072', maxBidJpy: 3599, offer: true })).status, 400);
+  assert.equal((await c.post('/api/bids', { auctionId: 'fm-z749112072', maxBidJpy: 4500, offer: true })).status, 400);
+  assert.equal((await c.post('/api/bids', { auctionId: 'u1253589055', maxBidJpy: 20000, offer: true })).status, 400, 'chỉ hàng フリマ');
+  let r = await c.post('/api/bids', { auctionId: 'fm-z749112072', maxBidJpy: 3600, offer: true });
+  assert.equal(r.status, 201, JSON.stringify(r.data));
+  const bid = r.data.bid;
+  assert.equal(bid.offer, true);
+  assert.equal(bid.buyNow, false);
+  assert.equal(bid.depositVnd, 200000, 'chỉ giữ cọc');
+  assert.equal(r.data.balanceVnd, 300000);
+  assert.equal(bid.flow.customerAction, null, 'không có "bị vượt giá" dù giá bán cao hơn');
+  assert.equal((await c.patch(`/api/bids/${bid.id}`, { maxBidJpy: 3800 })).status, 400);
+  // Người bán đồng ý: giá thắng mặc định = giá khách trả
+  await admin.post(`/api/admin/bids/${bid.id}/status`, { status: 'placed' });
+  r = await admin.post(`/api/admin/bids/${bid.id}/status`, { status: 'won', shipFeeJpy: 0 });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.equal(r.data.bid.finalPriceJpy, 3600);
+  assert.equal(r.data.bid.status, 'won', 'chờ khách thanh toán phần còn lại');
+  assert.ok(r.data.bid.invoice.dueVnd > 0);
+  const n = (await c.get('/api/notifications')).data.notifications.find((x) => x.bidId === bid.id && /đồng ý/.test(x.title));
+  assert.ok(n, 'báo người bán đồng ý');
+  // Lần 2: người bán không đồng ý -> hoàn cọc
+  await dbQuery("UPDATE bid_requests SET auction_id = CONCAT('done', id) WHERE status IN ('won','completed')");
+  const before = (await c.get('/api/bids/wallet')).data.balanceVnd;
+  r = await c.post('/api/bids', { auctionId: 'fm-z749112072', maxBidJpy: 4000, offer: true });
+  assert.equal(r.status, 201, JSON.stringify(r.data));
+  await admin.post(`/api/admin/bids/${r.data.bid.id}/status`, { status: 'placed' });
+  r = await admin.post(`/api/admin/bids/${r.data.bid.id}/status`, { status: 'lost' });
+  assert.equal(r.data.bid.depositStatus, 'refunded');
+  assert.equal((await c.get('/api/bids/wallet')).data.balanceVnd, before);
+});
