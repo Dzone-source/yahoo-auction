@@ -1901,3 +1901,14 @@ body.market-fm .catnav a.active { color: #ff0033; }
 .offer-input { width: 100%; font-size: 18px; font-weight: 700; }
 .offer-chips { margin: 8px 0; flex-wrap: wrap; }
 .offer-chips .qchip.on { background: #ff0033; color: #fff; border-color: #ff0033; }
+
+/* Hộp thoại: nút không tràn ra ngoài (nhãn dài trên điện thoại) */
+.dialog { box-sizing: border-box; max-width: calc(100vw - 16px); max-height: calc(100dvh - 24px); overflow: auto; }
+.dialog-actions { flex-wrap: wrap; }
+.dialog-actions .btn { min-width: 0; max-width: 100%; white-space: normal; height: auto; min-height: 40px; }
+@media (max-width: 760px) {
+  .dialog { padding: 16px; }
+  .dialog-actions { flex-direction: column-reverse; align-items: stretch; }
+  .dialog-actions .btn { width: 100%; }
+  .terms-dialog .dialog-actions { flex-direction: column-reverse; }
+}
