@@ -198,3 +198,44 @@ export async function getFleamaItem(id) {
   if (!fid) throw new YahooError('Mã sản phẩm không hợp lệ.', 400);
   return parseFleamaItemHtml(await fetchHtml(fleamaUrl(fid)));
 }
+
+/**
+ * Chẩn đoán (chỉ admin): máy chủ nhận gì khi tìm trên Yahoo!フリマ – mã HTTP, kích thước, có dữ liệu kết quả không.
+ * Dùng để biết vì sao tìm kiếm trên máy chủ thật không ra sản phẩm (bị chặn, trang khác, không có kết quả thật…).
+ */
+export async function diagnoseFleama(q = 'iphone') {
+  const url = buildFleamaSearchUrl({ q });
+  const t0 = Date.now();
+  const out = { url, ms: null, status: null, bytes: null, hasNextData: false, isZeroMatch: null, hasResult: false, total: null, items: null, title: null, error: null };
+  try {
+    const res = await fetch(url, {
+      headers: { 'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36', 'accept-language': 'ja,en;q=0.8', accept: 'text/html,application/xhtml+xml' },
+      redirect: 'follow',
+      signal: AbortSignal.timeout(15000),
+    });
+    const html = await res.text();
+    out.status = res.status;
+    out.finalUrl = res.url;
+    out.bytes = html.length;
+    out.title = (html.match(/<title[^>]*>([^<]*)<\/title>/i) || [])[1]?.slice(0, 200) || null;
+    let state = null;
+    try {
+      state = stateOf(html);
+      out.hasNextData = true;
+    } catch (err) {
+      out.error = err.message;
+    }
+    const search = state?.searchState?.search;
+    if (search) {
+      out.isZeroMatch = !!search.isZeroMatch;
+      out.hasResult = !!search.result;
+      out.total = search.result?.totalResultsAvailable ?? null;
+      out.items = search.result?.items?.length ?? null;
+      out.searchParams = search.searchParams || null;
+    }
+  } catch (err) {
+    out.error = `${err.cause?.code || ''} ${err.message}`.trim();
+  }
+  out.ms = Date.now() - t0;
+  return out;
+}

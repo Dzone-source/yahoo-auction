@@ -1,6 +1,7 @@
 // API quản trị: /api/admin/*  (chỉ tài khoản role = 'admin').
 import { tierConfig, tierFor, spentByUser, saveTierConfig, isTierKey } from './tiers.js';
 import express from 'express';
+import { diagnoseFleama } from './fleama.js';
 import { estimate } from './bids.js';
 import { purgeExpiredOrders, countExpiredOrders } from './retention.js';
 import { applyRate } from './fxrate.js';
@@ -39,6 +40,13 @@ export function adminRouter() {
   r.use(requireAdmin);
 
   // ---- Tổng quan ------------------------------------------------------------------
+  // Chẩn đoán tìm kiếm Yahoo!フリマ từ máy chủ: /api/admin/fleama-check?q=iphone
+  r.get('/fleama-check', wrap(async (req, res) => {
+    const q = String(req.query.q || 'iphone').slice(0, 100);
+    res.set('Cache-Control', 'no-store');
+    res.json(await diagnoseFleama(q));
+  }));
+
   r.get('/stats', wrap(async (_req, res) => {
     const row = await one(`
       SELECT COUNT(*) AS total,
