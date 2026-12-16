@@ -1148,18 +1148,25 @@ async function renderItem(id) {
     countdowns.push(el);
     return el;
   };
-  // Dòng thời gian kiểu Yahoo: lượt đấu giá · thời gian còn lại, dưới là giờ kết thúc (giờ máy và giờ Nhật).
-  const endFmt = (tz) => new Date(item.endTime).toLocaleString('vi-VN', { ...(tz ? { timeZone: tz } : {}), weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
-  const endLocal = item.endTime ? endFmt() : '—';
-  const endJp = item.endTime ? endFmt('Asia/Tokyo') : '—';
+  // Dòng thời gian kiểu Yahoo: "🔨 N lượt  🕐 1 ngày  18/12 (T6) 16:11 kết thúc" (giờ Việt Nam; giờ Nhật khi rê chuột).
+  const WD = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
+  const endShort = (tz) => {
+    const d = new Date(item.endTime);
+    const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { ...(tz ? { timeZone: tz } : {}), day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', weekday: 'short' })
+      .formatToParts(d).map((x) => [x.type, x.value]));
+    const wd = WD[['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(p.weekday)] || '';
+    return `${p.day}/${p.month} (${wd}) ${p.hour}:${p.minute}`;
+  };
+  const endLocal = item.endTime ? endShort() : '—';
+  const endJp = item.endTime ? endShort('Asia/Tokyo') : '—';
   const timeBox = h('div', { class: 'time-line', role: 'timer', 'aria-live': 'off' },
     h('div', { class: 'tl-main' },
       isBuyNowOnly
-        ? h('span', { class: 'tl-item' }, 'Số lượng ', h('b', {}, item.quantity))
-        : h('span', { class: 'tl-item' }, h('i', { class: 'ic ic-bid', 'aria-hidden': 'true' }), h('b', { 'data-live': 'bids' }, item.bids), '\u00a0lượt', h('small', {}, `\u00a0(${item.bidders} người)`)),
-      h('span', { class: 'tl-item' }, h('i', { class: 'ic ic-time', 'aria-hidden': 'true' }), h('b', {}, makeCountdown())),
-      h('span', { class: 'tl-item tl-watch' }, h('i', { class: 'ic ic-eye', 'aria-hidden': 'true' }), fmtCount(item.watchCount || 0), ' theo dõi')),
-    h('div', { class: 'tl-end' }, 'Kết thúc ', h('b', {}, endLocal), endJp !== endLocal ? h('span', {}, ` · giờ Nhật ${endJp}`) : null));
+        ? h('span', { class: 'tl-item' }, 'Số lượng\u00a0', h('b', {}, item.quantity))
+        : h('span', { class: 'tl-item tl-bids', title: `${item.bidders} người đấu giá` }, h('i', { class: 'ic ic-bid', 'aria-hidden': 'true' }), h('span', { 'data-live': 'bids' }, item.bids), '\u00a0lượt'),
+      h('span', { class: 'tl-item tl-left' }, h('i', { class: 'ic ic-time', 'aria-hidden': 'true' }), h('b', {}, makeCountdown()),
+        h('span', { class: 'tl-endtime', title: `Giờ Nhật: ${endJp}` }, `${endLocal} kết thúc`)),
+      h('span', { class: 'tl-item tl-watch' }, h('i', { class: 'ic ic-eye', 'aria-hidden': 'true' }), fmtCount(item.watchCount || 0), '\u00a0theo dõi')));
   const paintClock = () => {
     const l = timeLeft(item.endTime);
     const ended = closed || !l || l.ended;
@@ -1346,22 +1353,33 @@ function gallery(images, allImages) {
   }
   let index = 0;
 
-  // PC: ảnh lớn + ảnh nhỏ
+  // PC kiểu Yahoo: ảnh lớn ở giữa, hai bên hé ảnh trước/sau (bấm để chuyển), nút tròn ‹ ›, nút phóng to góc dưới.
   const main = img(images[0].url, { alt: 'Ảnh sản phẩm' });
+  const many = images.length > 1;
+  const peekPrev = many ? h('button', { type: 'button', class: 'peek prev', 'aria-label': 'Ảnh trước', onclick: () => show(index - 1) }, img(images[images.length - 1].thumb)) : null;
+  const peekNext = many ? h('button', { type: 'button', class: 'peek next', 'aria-label': 'Ảnh sau', onclick: () => show(index + 1) }, img(images[1 % images.length].thumb)) : null;
   const count = h('span', { class: 'gallery-count' });
   const thumbs = images.map((im, i) => h('button', { type: 'button', 'aria-label': `Ảnh ${i + 1}`, onclick: () => show(i) }, img(im.thumb)));
   function show(i) {
     index = (i + images.length) % images.length;
     main.src = images[index].url;
+    if (many) {
+      peekPrev.querySelector('img').src = images[(index - 1 + images.length) % images.length].thumb;
+      peekNext.querySelector('img').src = images[(index + 1) % images.length].thumb;
+    }
     thumbs.forEach((t, k) => t.classList.toggle('active', k === index));
     count.textContent = `${index + 1} / ${images.length}`;
   }
-  const mainBox = h('div', { class: 'gallery-main', onclick: (e) => {
-    if (e.target.closest('.nav')) return;
-    openLightbox(allImages, index);
-  } }, main, count,
-    images.length > 1 ? h('button', { class: 'nav prev', type: 'button', 'aria-label': 'Ảnh trước', onclick: () => show(index - 1) }, '‹') : null,
-    images.length > 1 ? h('button', { class: 'nav next', type: 'button', 'aria-label': 'Ảnh sau', onclick: () => show(index + 1) }, '›') : null);
+  const mainBox = h('div', { class: `gallery-stage${many ? '' : ' single'}` },
+    peekPrev,
+    h('div', { class: 'gallery-main', onclick: (e) => {
+      if (e.target.closest('.nav, .zoom')) return;
+      openLightbox(allImages, index);
+    } }, main, count,
+      many ? h('button', { class: 'nav prev', type: 'button', 'aria-label': 'Ảnh trước', onclick: () => show(index - 1) }, h('i', { class: 'chev', 'aria-hidden': 'true' })) : null,
+      many ? h('button', { class: 'nav next', type: 'button', 'aria-label': 'Ảnh sau', onclick: () => show(index + 1) }, h('i', { class: 'chev', 'aria-hidden': 'true' })) : null,
+      h('button', { class: 'zoom', type: 'button', title: `Xem ảnh lớn (${allImages.length})`, 'aria-label': 'Xem ảnh lớn', onclick: () => openLightbox(allImages, index) }, h('i', { class: 'ic ic-zoom', 'aria-hidden': 'true' }))),
+    peekNext);
   show(0);
 
   // Điện thoại: vuốt ngang
@@ -1379,10 +1397,9 @@ function gallery(images, allImages) {
   return h('div', { class: 'gallery' },
     h('div', { class: 'gallery-desktop' },
       mainBox,
-      images.length > 1 ? h('div', { class: 'thumbs' }, thumbs) : null,
+      many ? h('div', { class: 'thumbs' }, thumbs) : null,
       h('div', { class: 'gallery-actions' },
-        h('button', { class: 'btn btn-sm', type: 'button', onclick: () => openLightbox(allImages, index) }, `🔍 Xem ảnh lớn (${allImages.length})`),
-        h('a', { class: 'btn btn-sm', href: proxied(images[0].url), target: '_blank', rel: 'noopener', onclick: (e) => { e.currentTarget.href = proxied(images[index].url); } }, 'Mở ảnh gốc ↗'))),
+        h('a', { href: proxied(images[0].url), target: '_blank', rel: 'noopener', onclick: (e) => { e.currentTarget.href = proxied(images[index].url); } }, 'Mở ảnh gốc ↗'))),
     h('div', { class: 'swipe' }, h('div', { style: 'position:relative' }, track, swipeCount), images.length > 1 ? h('div', { class: 'swipe-dots' }, dots) : null));
 }
 
@@ -2142,13 +2159,6 @@ let ordersFilter = 'all';
 let ordersSub = 'all';
 const openRows = new Set();
 const CUSTOMER_TODO = { raise: '⚠️ Bị vượt giá – đổi giá', pay_goods: '💳 Thanh toán tiền hàng', pay_intl: '✈️ Trả phí ship Nhật–Việt', choose_delivery: '🚚 Chọn cách nhận hàng', pickup: '🏬 Tới kho lấy hàng', received: '📦 Đã nhận được hàng?' };
-// Thanh 4 chặng: Đấu giá → Thanh toán → Vận chuyển → Nhận hàng (đơn thua / hủy không hiện).
-const FLOW_STEPS = ['Đấu giá', 'Thanh toán', 'Vận chuyển', 'Nhận hàng'];
-function flowBar(fl) {
-  if (!fl || fl.progress === undefined || fl.progress < 1) return null;
-  return h('ol', { class: 'flow-bar' }, FLOW_STEPS.map((label, i) =>
-    h('li', { class: i < fl.progress ? 'done' : i === fl.progress ? 'cur' : '' }, label)));
-}
 async function renderOrders() {
   document.title = 'Đơn đấu giá – Omise';
   if (!currentUser) return navigate('/login?next=%2Forders', { replace: true });
@@ -2268,26 +2278,30 @@ async function renderOrders() {
       if (el.classList.contains('open')) ctl.close(); else ctl.open();
       moreBtn.setAttribute('aria-expanded', String(el.classList.contains('open')));
     } }, 'Chi tiết ▾');
-    const priceCol = open
-      ? h('div', { class: 'orow-price' },
-          h('div', {}, h('span', {}, 'Giá hiện tại'), h('b', { class: outbid ? 'price' : '' }, live ? yen(live.priceTaxIn || live.price) : '—'), live ? h('small', {}, ` · ${live.bids} lượt`) : null),
-          h('div', {}, h('span', {}, 'Giá của bạn'), h('b', {}, yen(withTax(b.maxBidJpy, b.taxPercent)))))
-      : h('div', { class: 'orow-price' },
-          b.finalPriceJpy
-            ? h('div', {}, h('span', {}, 'Giá thắng'), h('b', { class: 'price' }, yen(b.finalTotalJpy ?? b.finalPriceJpy)))
-            : h('div', {}, h('span', {}, 'Giá của bạn'), h('b', {}, yen(withTax(b.maxBidJpy, b.taxPercent)))),
-          b.invoice && !b.invoice.paid && b.status === 'won' ? h('div', {}, h('span', {}, 'Cần trả'), h('b', {}, fmtVnd(b.invoice.dueVnd))) : null);
+    // Cột giá / thời gian kiểu "My Auction" của Yahoo.
+    const col = (label, value, cls = '') => h('div', { class: `orow-col ${cls}` }, h('span', { class: 'orow-lbl' }, label), value);
+    const endAt = live?.endTime || b.endTime;
+    const shortDt = (d) => new Date(d).toLocaleString('vi-VN', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+    const cur = open
+      ? col('Giá hiện tại', h('span', {}, h('b', { class: 'price' }, live ? yen(live.priceTaxIn || live.price) : '—'), live ? h('small', {}, ` ${live.bids} lượt`) : null), 'c-cur')
+      : col(b.finalPriceJpy ? 'Giá thắng' : 'Giá cuối', h('b', { class: b.finalPriceJpy ? 'price' : '' }, b.finalPriceJpy ? yen(b.finalTotalJpy ?? b.finalPriceJpy) : '—'), 'c-cur');
+    const mine = b.invoice && !b.invoice.paid && b.status === 'won'
+      ? col('Cần trả', h('b', {}, fmtVnd(b.invoice.dueVnd)), 'c-mine')
+      : col('Giá của bạn', h('b', {}, yen(withTax(b.maxBidJpy, b.taxPercent))), 'c-mine');
+    const time = open
+      ? col('Còn lại', h('span', { class: `orow-left${left?.soon ? ' soon' : ''}` }, h('i', { class: 'ic ic-time', 'aria-hidden': 'true' }), left ? (left.ended ? 'Đã kết thúc' : left.text) : '—',
+          endAt ? h('small', {}, `${shortDt(endAt)} kết thúc`) : null), 'c-time')
+      : b.status === 'won' && b.payDueAt
+        ? col('Hạn thanh toán', h('span', { class: `orow-left${b.payOverdue ? ' soon' : ''}` }, h('i', { class: 'ic ic-time', 'aria-hidden': 'true' }), shortDt(b.payDueAt)), 'c-time')
+        : col('Kết thúc', h('span', { class: 'orow-left' }, endAt ? shortDt(endAt) : '—'), 'c-time');
     el.append(
       h('a', { class: 'orow-img', href: `/item/${b.auctionId}`, 'data-link': true }, b.image ? img(b.image) : null),
       h('div', { class: 'orow-main' },
         h('a', { class: 'orow-title', href: `/item/${b.auctionId}`, 'data-link': true, title: b.title }, b.titleVi || b.title),
         h('div', { class: 'orow-meta' },
           h('span', { class: `badge flow-badge flow-${fl.stage || ''}${outbid ? ' flow-outbid' : ''}` }, open && !outbid && b.status === 'placed' ? '👑 Đang dẫn đầu' : fl.label || BID_STATUS[b.status]?.[0]),
-          h('span', { class: 'small muted' }, ` ${b.code || `#${b.id}`}`),
-          left ? h('span', { class: `small orow-left${left.soon ? ' soon' : ''}` }, ` · ⏱ ${left.text}`) : null,
-          b.status === 'won' && b.payDueAt ? h('span', { class: `small${b.payOverdue ? ' price' : ''}` }, ` · hạn TT ${new Date(b.payDueAt).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' })}`) : null),
-        flowBar(fl)),
-      priceCol,
+          h('span', { class: 'small muted' }, ` ${b.code || `#${b.id}`}`))),
+      cur, mine, time,
       h('div', { class: 'orow-act' }, customerCta(b, ctl), moreBtn),
       detail);
     if (openRows.has(b.id)) ctl.open();
@@ -2434,8 +2448,10 @@ async function renderOrders() {
       h('h1', {}, 'Đơn đấu giá của tôi'),
       h('div', { class: 'balance-chip' }, 'Số dư: ', h('b', {}, fmtBal(data.balanceVnd)), ' · ', h('a', { href: '/account#wallet', 'data-link': true }, 'Nạp tiền / lịch sử'))),
     todoBox,
-    h('div', { class: 'seg', role: 'group', 'aria-label': 'Lọc đơn' }, tabs),
-    list,
+    h('div', { class: 'otabs', role: 'group', 'aria-label': 'Lọc đơn' }, tabs),
+    h('div', { class: 'orow-panel' },
+      h('div', { class: 'orow-head', 'aria-hidden': 'true' }, h('span', {}, 'Sản phẩm'), h('span', {}, 'Giá hiện tại'), h('span', {}, 'Giá của bạn'), h('span', {}, 'Thời gian'), h('span', {})),
+      list),
     serverConfig.orderRetentionDays > 0
       ? h('p', { class: 'muted small retention-note' }, `🗑️ Đơn đã kết thúc (không thắng, đã hủy, hoặc đã nhận hàng) được lưu ${serverConfig.orderRetentionDays} ngày, sau đó tự xóa. Lịch sử ví vẫn được giữ.`)
       : null));
