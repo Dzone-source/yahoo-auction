@@ -39,13 +39,17 @@ export async function notifyOrderStatus(bid, status, { note = null } = {}) {
   const name = (bid.title_vi || bid.title || '').slice(0, 80);
   const ref = `Đơn #${bid.id}`;
   const why = note ? `\nGhi chú: ${note}` : '';
+  const prepaid = Number(bid.buy_now) === 1;
+  const held = prepaid ? `Số tiền trả trước ${fmtVnd(bid.deposit_vnd)}` : `Tiền cọc ${fmtVnd(bid.deposit_vnd)}`;
   const m = {
     placed: [`${ref}: đã đặt giá trên Yahoo`, `Chúng tôi đã đặt giá cho "${name}" với giá tối đa ${fmtJpy(withTax(bid.max_bid_jpy, bid.tax_percent))}${Number(bid.tax_percent) ? ' (gồm thuế)' : ''}. Bạn sẽ được báo khi phiên kết thúc.`],
-    won: [`🎉 ${ref}: bạn đã thắng đấu giá`, `Chúc mừng! Bạn đã thắng "${name}" với giá ${fmtJpy(goodsOf(bid))}. ${payDueAt(bid)
+    won: prepaid
+      ? [`🎉 ${ref}: Omise đã mua được sản phẩm`, `Omise đã mua ngay "${name}" với giá ${fmtJpy(goodsOf(bid))}. Bạn đã thanh toán trước khi đặt đơn; nếu có phát sinh (phí ship nội địa Nhật báo sau…) Omise sẽ báo số tiền cần trả thêm, phần trả dư được hoàn về ví.`]
+      : [`🎉 ${ref}: bạn đã thắng đấu giá`, `Chúc mừng! Bạn đã thắng "${name}" với giá ${fmtJpy(goodsOf(bid))}. ${payDueAt(bid)
       ? `Vui lòng thanh toán ở mục Đơn đấu giá trước ${fmtDue(payDueAt(bid))} (hạn ${cachedSettings()?.paymentDeadlineDays ?? 3} ngày); quá hạn sẽ mất tiền cọc.`
       : 'Số tiền cần thanh toán (giá thắng, phí ship nội địa Nhật) sẽ được Omise kiểm tra và xác nhận; bạn sẽ được báo ngay khi hóa đơn sẵn sàng thanh toán.'}`],
-    lost: [`${ref}: không thắng đấu giá`, `Rất tiếc, "${name}" đã có người trả giá cao hơn. Tiền cọc ${fmtVnd(bid.deposit_vnd)} đã được hoàn về ví của bạn.`],
-    rejected: [`${ref}: đơn không được thực hiện`, `Đơn đặt giá "${name}" không được thực hiện. Tiền cọc ${fmtVnd(bid.deposit_vnd)} đã được hoàn về ví của bạn.`],
+    lost: [`${ref}: ${prepaid ? 'không mua được' : 'không thắng đấu giá'}`, `Rất tiếc, "${name}" ${prepaid ? 'không mua được (đã có người mua trước)' : 'đã có người trả giá cao hơn'}. ${held} đã được hoàn về ví của bạn.`],
+    rejected: [`${ref}: đơn không được thực hiện`, `Đơn "${name}" không được thực hiện. ${held} đã được hoàn về ví của bạn.`],
     completed: [`${ref}: đã nhận thanh toán`, `Chúng tôi đã nhận thanh toán cho "${name}". Hàng sẽ được chuyển về kho Nhật rồi về Việt Nam; bạn có thể theo dõi ở tab Hành trình đơn hàng.`],
     forfeited: [`${ref}: quá hạn thanh toán`, `Đơn "${name}" không được thanh toán đúng hạn nên tiền cọc ${fmtVnd(bid.deposit_vnd)} không được hoàn lại theo điều khoản.`],
   }[status];
@@ -128,6 +132,21 @@ export async function payFromWallet(bidId, opts) {
     message: `${u?.name || ''} (${u?.email || ''}) thanh toán ${fmtVnd(inv?.dueVnd ?? 0)} cho "${String(bid.title_vi || bid.title || '').slice(0, 80)}" – giá thắng ${Number(bid.final_price_jpy || 0).toLocaleString('ja-JP')} ¥. Có thể mua hàng / theo dõi vận chuyển.`,
   }).catch(() => {});
   return bid;
+}
+
+/**
+ * Đơn "Mua ngay" (trả trước): khi đơn đã thắng và hóa đơn đã xác nhận mà số tiền trả trước đủ (còn phải trả 0 ₫)
+ * -> tự ghi nhận đã thanh toán (hoàn phần dư về ví). Còn thiếu (vd phí ship báo sau) thì khách trả phần còn lại như thường.
+ */
+export async function settlePrepaid(bidId) {
+  const b = await one('SELECT * FROM bid_requests WHERE id = ?', [bidId]);
+  if (!b || Number(b.buy_now) !== 1 || b.status !== 'won' || !b.ship_confirmed_at || b.deposit_status !== 'held') return null;
+  const inv = invoiceOf(b);
+  if (!inv || inv.dueVnd > 0) return null;
+  return payFromWallet(bidId, { by: null }).catch((err) => {
+    console.error('settle-prepaid:', err.message);
+    return null;
+  });
 }
 
 async function payFromWalletTx(bidId, { userId = null, by, expectedDueVnd = null }) {
@@ -219,6 +238,7 @@ export function publicBid(r, live = null) {
     payDueAt: r.status === 'won' && payDueAt(r) ? payDueAt(r).toISOString() : null,
     payOverdue: r.status === 'won' && payDueAt(r) ? payDueAt(r).getTime() < Date.now() : false,
     depositVnd: Number(r.deposit_vnd),
+    buyNow: Number(r.buy_now) === 1,
     depositStatus: r.deposit_status,
     status: r.status,
     finishedAt: r.finished_at ? new Date(r.finished_at).toISOString() : null,
@@ -379,16 +399,34 @@ export function bidsRouter() {
     if (!auctionId) throw new HttpError(400, 'Mã sản phẩm không hợp lệ.');
     const maxBid = parseJpy(req.body?.maxBidJpy);
     const note = String(req.body?.note ?? '').trim().slice(0, 500) || null;
+    // "Mua ngay": khách trả trước toàn bộ (tiền hàng + phí + ship nội địa nếu đã biết) thay vì chỉ giữ cọc.
+    const buyNow = req.body?.buyNow === true;
 
     // Kiểm tra nhanh số dư trước khi gọi Yahoo (kiểm tra lại trong giao dịch bên dưới).
-    const need = Math.max(s.bidMinBalanceVnd, s.bidDepositVnd);
-    if (Number(req.user.balance_vnd) < need) {
+    let need = Math.max(s.bidMinBalanceVnd, s.bidDepositVnd);
+    if (!buyNow && Number(req.user.balance_vnd) < need) {
       throw Object.assign(new HttpError(402, `Số dư cần tối thiểu ${need.toLocaleString('vi-VN')} ₫ để đặt giá. Vui lòng nạp thêm tiền.`), { code: 'insufficient_balance' });
     }
 
     const tier = await userTier(req.user, s);
     const item = await checkAuction(auctionId, maxBid);
     const ship = await getShippingCached(item, s.shipDestPref).catch(() => null);
+    let hold = s.bidDepositVnd;
+    if (buyNow) {
+      const bn = Number(item.buyNowPrice) || 0;
+      if (!bn) throw new HttpError(400, 'Sản phẩm này không có giá mua ngay.');
+      if (maxBid !== bn) throw Object.assign(new HttpError(409, `Giá mua ngay trên Yahoo vừa đổi thành ${bn.toLocaleString('ja-JP')} ¥. Vui lòng tải lại trang.`), { code: 'amount_changed' });
+      const shipJpy = ship && ['fixed', 'free'].includes(ship.status) ? Number(ship.feeJpy) || 0 : 0;
+      hold = estimate(bn, s.jpyToVnd, tier.feePercent, tier.feeFixedVnd, shipJpy, s.paymentFeeJpy, Number(item.taxPercent) || 0).totalVnd;
+      const expected = req.body?.expectedHoldVnd;
+      if (expected !== undefined && expected !== null && Number(expected) !== hold) {
+        throw Object.assign(new HttpError(409, `Số tiền cần thanh toán vừa thay đổi thành ${hold.toLocaleString('vi-VN')} ₫ (giá, phí ship hoặc tỷ giá được cập nhật). Vui lòng xem lại và xác nhận lại.`), { code: 'amount_changed' });
+      }
+      need = hold;
+      if (Number(req.user.balance_vnd) < need) {
+        throw Object.assign(new HttpError(402, `Mua ngay cần thanh toán đủ ${need.toLocaleString('vi-VN')} ₫. Số dư hiện tại chưa đủ, vui lòng nạp thêm.`), { code: 'insufficient_balance' });
+      }
+    }
     let titleVi = null;
     try {
       titleVi = (await translateMany([item.title])).texts[0];
@@ -399,7 +437,9 @@ export function bidsRouter() {
     const bidId = await withTransaction(async (c) => {
       const u = await c.one('SELECT balance_vnd FROM users WHERE id = ? FOR UPDATE', [req.user.id]);
       if (Number(u.balance_vnd) < need) {
-        throw new HttpError(402, `Số dư cần tối thiểu ${need.toLocaleString('vi-VN')} ₫ để đặt giá. Vui lòng nạp thêm tiền.`);
+        throw new HttpError(402, buyNow
+          ? `Mua ngay cần thanh toán đủ ${need.toLocaleString('vi-VN')} ₫. Số dư hiện tại chưa đủ, vui lòng nạp thêm.`
+          : `Số dư cần tối thiểu ${need.toLocaleString('vi-VN')} ₫ để đặt giá. Vui lòng nạp thêm tiền.`);
       }
       const dup = await c.one(
         "SELECT id FROM bid_requests WHERE user_id = ? AND auction_id = ? AND status IN ('pending','placed') LIMIT 1",
@@ -413,17 +453,17 @@ export function bidsRouter() {
       if (wonDup) throw new HttpError(409, `Bạn đã thắng sản phẩm này (đơn #${wonDup.id}). Vui lòng xem ở mục Đơn đấu giá.`);
       const ins = await c.q(
         `INSERT INTO bid_requests (user_id, auction_id, title, title_vi, image_url, end_time, price_at_request_jpy, max_bid_jpy,
-           rate_vnd, fee_percent, fee_fixed_vnd, deposit_vnd, ship_fee_jpy, ship_status, status, customer_note, created_at, updated_at, updated_by, payment_fee_jpy, tax_percent)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, UTC_TIMESTAMP(), UTC_TIMESTAMP(), ?, ?, ?)`,
+           rate_vnd, fee_percent, fee_fixed_vnd, deposit_vnd, ship_fee_jpy, ship_status, status, customer_note, created_at, updated_at, updated_by, payment_fee_jpy, tax_percent, buy_now)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, UTC_TIMESTAMP(), UTC_TIMESTAMP(), ?, ?, ?, ?)`,
         [
           req.user.id, auctionId, item.title.slice(0, 500), titleVi ? titleVi.slice(0, 500) : null,
           item.images[0]?.thumb?.slice(0, 1000) || null, toMysqlDate(item.endTime), item.price, maxBid,
-          s.jpyToVnd, tier.feePercent, tier.feeFixedVnd, s.bidDepositVnd, ship?.feeJpy ?? null, ship?.status ?? 'unknown', note, req.user.id,
-          s.paymentFeeJpy, Number(item.taxPercent) || 0,
+          s.jpyToVnd, tier.feePercent, tier.feeFixedVnd, hold, ship?.feeJpy ?? null, ship?.status ?? 'unknown', note, req.user.id,
+          s.paymentFeeJpy, Number(item.taxPercent) || 0, buyNow ? 1 : 0,
         ],
       );
-      await changeBalance(c, req.user.id, -s.bidDepositVnd, 'deposit_hold', {
-        bidId: ins.insertId, note: `Cọc đơn #${ins.insertId}`, by: req.user.id,
+      await changeBalance(c, req.user.id, -hold, 'deposit_hold', {
+        bidId: ins.insertId, note: buyNow ? `Thanh toán trước (mua ngay) đơn #${ins.insertId}` : `Cọc đơn #${ins.insertId}`, by: req.user.id,
       });
       return ins.insertId;
     });
@@ -434,8 +474,8 @@ export function bidsRouter() {
     await addCartItem(req.user.id, auctionId).catch(() => false);
     await notifyAdmins({
       type: 'admin_order', bidId, link: '/admin#bids',
-      title: `🆕 Đơn đặt giá mới ${orderCode(bidId)}`,
-      message: `${req.user.name} (${req.user.email}${req.user.phone ? ` · ${req.user.phone}` : ''}) đặt giá tối đa ${Number(bid.max_bid_jpy).toLocaleString('ja-JP')} ¥ cho "${String(bid.title_vi || bid.title || '').slice(0, 80)}" (${bid.auction_id}).${bid.end_time ? ` Kết thúc: ${new Date(bid.end_time).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}.` : ''}${bid.customer_note ? ` Ghi chú: ${bid.customer_note}` : ''}`,
+      title: buyNow ? `🛒 Đơn MUA NGAY mới ${orderCode(bidId)} (đã trả trước)` : `🆕 Đơn đặt giá mới ${orderCode(bidId)}`,
+      message: `${req.user.name} (${req.user.email}${req.user.phone ? ` · ${req.user.phone}` : ''}) ${buyNow ? `mua ngay ${Number(bid.max_bid_jpy).toLocaleString('ja-JP')} ¥, đã trả trước ${hold.toLocaleString('vi-VN')} ₫,` : `đặt giá tối đa ${Number(bid.max_bid_jpy).toLocaleString('ja-JP')} ¥`} cho "${String(bid.title_vi || bid.title || '').slice(0, 80)}" (${bid.auction_id}).${bid.end_time ? ` Kết thúc: ${new Date(bid.end_time).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}.` : ''}${bid.customer_note ? ` Ghi chú: ${bid.customer_note}` : ''}`,
     }).catch(() => {});
     res.status(201).json({ bid: publicBid(bid), balanceVnd: Number(u.balance_vnd), cartCount: await cartCount(req.user.id) });
   }));
@@ -461,6 +501,7 @@ export function bidsRouter() {
     const bid = await one('SELECT * FROM bid_requests WHERE id = ? AND user_id = ?', [id, req.user.id]);
     if (!bid) throw new HttpError(404, 'Không tìm thấy đơn.');
     if (!OPEN_STATUSES.includes(bid.status)) throw new HttpError(400, 'Đơn này không còn sửa được.');
+    if (Number(bid.buy_now) === 1) throw new HttpError(400, 'Đơn mua ngay không đổi giá được.');
     if (maxBid === Number(bid.max_bid_jpy)) throw new HttpError(400, 'Giá mới giống giá tối đa hiện tại.');
     // Sửa giá (lên hoặc xuống, kể cả đơn đã đặt trên Yahoo) miễn giá mới >= giá hiện tại trên Yahoo + một bước giá
     // (kiểm tra ở checkAuction, theo giá mới nhất từ Yahoo).
@@ -801,6 +842,9 @@ export function adminBidsRouter() {
     const inv = invoiceOf(after);
     const due = payDueAt(after);
     await addEvent(id, 'ship', 'Xác nhận phí ship nội địa', fee ? fmtJpy(fee) : 'Người bán trả').catch(() => {});
+    // Đơn mua ngay đã trả đủ -> tự ghi nhận thanh toán, không cần báo "hóa đơn sẵn sàng".
+    const settled = await settlePrepaid(id);
+    if (settled) return res.json({ bid: publicBid(await one('SELECT b.*, u.email AS user_email, u.name AS user_name, u.phone AS user_phone FROM bid_requests b JOIN users u ON u.id = b.user_id WHERE b.id = ?', [id])) });
     await createNotification(after.user_id, {
       type: 'order', bidId: id, link: '/orders',
       title: `💳 ${orderCode(id)}: hóa đơn sẵn sàng thanh toán`,
@@ -864,7 +908,8 @@ export function adminBidsRouter() {
       title: `${orderCode(id)}: cập nhật hóa đơn`,
       message: `Hóa đơn đơn ${orderCode(id)} được điều chỉnh: ${lines.join('; ')}. Tổng cần thanh toán: ${fmtVnd(before.dueVnd)} → ${fmtVnd(inv.dueVnd)}. Lý do: ${reason}`,
     }).catch(() => {});
-    res.json({ bid: publicBid(after), changes: lines });
+    const settled = await settlePrepaid(id);
+    res.json({ bid: publicBid(settled ? await one('SELECT b.*, u.email AS user_email, u.name AS user_name, u.phone AS user_phone FROM bid_requests b JOIN users u ON u.id = b.user_id WHERE b.id = ?', [id]) : after), changes: lines });
   }));
 
   r.post('/bids/:id/status', wrap(async (req, res) => {
@@ -960,7 +1005,8 @@ export function adminBidsRouter() {
     if (next === 'won') await addEvent(id, 'won', 'Thắng đấu giá', `Giá thắng ${goodsOf(result).toLocaleString('ja-JP')} ¥`);
     if (next === 'completed') await addEvent(id, 'paid', 'Đã thanh toán');
     await notifyOrderStatus(result, next, { note: ['rejected', 'forfeited'].includes(next) ? adminNote || null : null });
-    res.json({ bid: publicBid(result) });
+    const settled = next === 'won' ? await settlePrepaid(id) : null;
+    res.json({ bid: publicBid(settled ? await one('SELECT b.*, u.email AS user_email, u.name AS user_name, u.phone AS user_phone FROM bid_requests b JOIN users u ON u.id = b.user_id WHERE b.id = ?', [id]) : result) });
   }));
 
   // Ví của một người dùng.

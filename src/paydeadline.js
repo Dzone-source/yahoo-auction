@@ -38,7 +38,8 @@ export async function checkPaymentDeadlines(now = Date.now()) {
       continue;
     }
     // Quá hạn
-    if (s.paymentAutoForfeit) {
+    // Đơn mua ngay đã trả trước gần hết: không tự chuyển "mất cọc" (chỉ nhắc / báo quá hạn), admin tự quyết.
+    if (s.paymentAutoForfeit && !Number(b.buy_now)) {
       const done = await withTransaction(async (c) => {
         const cur = await c.one("SELECT * FROM bid_requests WHERE id = ? AND status = 'won' FOR UPDATE", [b.id]);
         if (!cur) return null;

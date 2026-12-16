@@ -335,6 +335,8 @@ async function migrate(p) {
     auto_started_at: 'DATETIME NULL',
     auto_finished_at: 'DATETIME NULL',
     auto_screenshot: 'VARCHAR(255) NULL',
+    // Đơn "Mua ngay": khách trả trước toàn bộ chi phí (giữ trong deposit_vnd), tự quyết toán khi hóa đơn xác nhận.
+    buy_now: 'TINYINT(1) NOT NULL DEFAULT 0',
   };
   if (!(await column('bid_requests', 'intl_fee_vnd'))) {
     await p.query(`ALTER TABLE bid_requests

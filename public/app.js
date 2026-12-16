@@ -1657,7 +1657,7 @@ async function renderBidBox(box, item, opts = {}) {
   const mbBid = document.querySelector('.mobile-bar button.btn-bid');
   if (mbBid) {
     mbBid.classList.remove('mb-placed');
-    mbBid.textContent = open ? 'Đổi giá' : 'Đặt giá';
+    mbBid.textContent = open ? (open.buyNow ? 'Xem đơn' : 'Đổi giá') : 'Đặt giá';
   }
 
   if (open) {
@@ -1705,14 +1705,16 @@ async function renderBidBox(box, item, opts = {}) {
             ? 'Bạn vừa đổi giá: Omise sẽ cập nhật giá mới trên Yahoo. Đơn đã đặt trên Yahoo nên không hủy được.'
             : '🔒 Đã đặt giá trên Yahoo: không hủy được. Bạn vẫn đổi được giá tối đa (từ giá hiện tại trên Yahoo + một bước giá).'),
         h('div', { class: 'placed-max' }, 'Giá tối đa của bạn: ', h('b', {}, yen(withTax(open.maxBidJpy, itemTax(item) || open.taxPercent))), h('span', { class: 'vnd' }, ` · tổng ước tính ${fmtVnd(open.estimate.totalVnd)}`)),
-        h('div', { class: 'small muted' }, `Cọc ${fmtVnd(open.depositVnd)}: ${DEPOSIT_STATUS[open.depositStatus]}`),
+        open.buyNow
+          ? h('div', { class: 'small muted' }, `🛒 Mua ngay – đã thanh toán trước ${fmtVnd(open.depositVnd)}. Không mua được sẽ hoàn lại toàn bộ.`)
+          : h('div', { class: 'small muted' }, `Cọc ${fmtVnd(open.depositVnd)}: ${DEPOSIT_STATUS[open.depositStatus]}`),
         item.price > open.maxBidJpy || (open.outbidPriceJpy !== null && open.outbidPriceJpy !== undefined)
           ? h('div', { class: 'warn-text outbid-warn' }, '⚠️ Bạn đã bị trả giá cao hơn trên Yahoo. Đổi giá bên dưới nếu muốn tiếp tục đấu.') : null),
-      tooLate ? lateNotice : [h('div', { class: 'raise-label' }, 'Muốn đổi giá tối đa? (từ giá hiện tại trên Yahoo + một bước giá)'), err, raiseForm],
+      tooLate ? lateNotice : open.buyNow ? null : [h('div', { class: 'raise-label' }, 'Muốn đổi giá tối đa? (từ giá hiện tại trên Yahoo + một bước giá)'), err, raiseForm],
       h('div', { class: 'bid-links' },
         open.status === 'pending' && !open.placedOnYahoo
           ? h('button', { class: 'link-btn', type: 'button', onclick: async () => {
-              if (!confirm(`Hủy đơn #${open.id}? Tiền cọc ${fmtVnd(open.depositVnd)} sẽ được hoàn về tài khoản.`)) return;
+              if (!confirm(`Hủy đơn #${open.id}? ${open.buyNow ? 'Số tiền đã trả trước' : 'Tiền cọc'} ${fmtVnd(open.depositVnd)} sẽ được hoàn về tài khoản.`)) return;
               try {
                 const r = await api(`/api/bids/${open.id}/cancel`, { method: 'POST', json: {} });
                 setBalance(r.balanceVnd);
@@ -1747,14 +1749,17 @@ async function renderBidBox(box, item, opts = {}) {
   const err = h('div', { class: 'form-error', hidden: true });
   const isBuyNowOnly = item.buyNowPrice && item.buyNowPrice === item.price && item.bids === 0 && item.initPrice === item.price;
   const canBuyNow = !!item.buyNowPrice && !isBuyNowOnly && item.buyNowPrice >= minBid;
-  const submit = h('button', { class: 'btn btn-bid btn-lg btn-block', type: 'submit', disabled: !enough }, isBuyNowOnly ? 'Mua ngay' : 'Đặt giá');
+  const submit = h('button', { class: 'btn btn-bid btn-lg btn-block', type: 'submit', disabled: !enough && !isBuyNowOnly }, isBuyNowOnly ? 'Mua ngay' : 'Đặt giá');
+  // Mua ngay = trả trước toàn bộ: tiền hàng + phí đặt hộ (+ phí thanh toán) + ship nội địa nếu đã biết.
+  const prepayVnd = item.buyNowPrice ? estimateLocal(item.buyNowPrice, st, shipKnown(item.shipping) ? item.shipping.feeJpy : 0, itemTax(item)).totalVnd : 0;
   const buyNowBtn = canBuyNow
-    ? h('button', { class: 'btn btn-buy btn-lg btn-block', type: 'button', disabled: !enough, onclick: () => {
+    ? [h('button', { class: 'btn btn-buy btn-lg btn-block', type: 'button', onclick: () => {
         err.hidden = true;
         stepper.input.value = taxedPrice(item, item.buyNowPrice).toLocaleString('vi-VN');
         update();
         confirmStep(item.buyNowPrice, true);
-      } }, `Mua ngay ${yen(taxedPrice(item, item.buyNowPrice))}`)
+      } }, `Mua ngay ${yen(taxedPrice(item, item.buyNowPrice))}`),
+      h('div', { class: 'small muted center buy-note' }, `Mua ngay: thanh toán toàn bộ ${fmtVnd(prepayVnd)} ngay khi đặt`)]
     : null;
   // Màn xác nhận trước khi gửi (giống bước 確認 của Yahoo): giá tối đa, tổng ước tính bằng VND, tiền cọc.
   const confirmStep = (v, buyNow = false) => {
@@ -1764,7 +1769,7 @@ async function renderBidBox(box, item, opts = {}) {
     const go = h('button', { class: `btn ${buyNow ? 'btn-buy' : 'btn-bid'} btn-lg btn-block`, type: 'button', onclick: async () => {
       go.disabled = true;
       back.disabled = true;
-      const ok = await place(v, buyNow, cErr);
+      const ok = await place(v, buyNow, cErr, buyNow ? prepayVnd : null);
       if (!ok) {
         go.disabled = false;
         back.disabled = false;
@@ -1778,16 +1783,29 @@ async function renderBidBox(box, item, opts = {}) {
         itemTax(item) ? h('div', { class: 'small muted' }, `Đã gồm thuế ${itemTax(item)}% · giá đặt trên Yahoo (chưa thuế) ${yen(v)}`) : null,
         h('div', { class: 'bc-row' }, h('span', {}, 'Giá hiện tại'), h('span', {}, yen(taxedPrice(item)), ` · ${item.bids} lượt`)),
         est2.el,
-        h('div', { class: 'bc-deposit' }, `Giữ cọc ${fmtVnd(st.depositVnd)} từ số dư (${fmtBal(data.balanceVnd)}).`, h('br'),
-          '• Không thắng: hoàn lại cọc. • Thắng nhưng không thanh toán: mất cọc.'),
+        buyNow
+          ? h('div', { class: 'bc-deposit bc-prepay' },
+              h('div', { class: 'bc-row' }, h('span', {}, 'Thanh toán ngay (trừ từ số dư)'), h('b', { class: 'price' }, fmtVnd(prepayVnd))),
+              `Số dư hiện tại: ${fmtBal(data.balanceVnd)}.`, h('br'),
+              '• Omise không mua được (đã có người mua trước): hoàn lại toàn bộ.', h('br'),
+              shipKnown(item.shipping) ? '• Giá cuối thấp hơn: phần dư hoàn về ví.' : '• Phí ship nội địa Nhật chưa rõ: Omise báo sau, bạn trả thêm phần này.')
+          : h('div', { class: 'bc-deposit' }, `Giữ cọc ${fmtVnd(st.depositVnd)} từ số dư (${fmtBal(data.balanceVnd)}).`, h('br'),
+              '• Không thắng: hoàn lại cọc. • Thắng nhưng không thanh toán: mất cọc.'),
+        buyNow && data.balanceVnd < prepayVnd
+          ? h('div', { class: 'warn-text' }, `Số dư còn thiếu ${fmtVnd(prepayVnd - data.balanceVnd)}. `,
+              h('button', { class: 'link-btn', type: 'button', onclick: () => openTopupDialog(() => again(), {
+                amount: prepayVnd - data.balanceVnd,
+                reason: `Nạp thêm để mua ngay (cần ${fmtVnd(prepayVnd)}, số dư ${fmtVnd(data.balanceVnd)}).`,
+              }) }, 'Nạp tiền'))
+          : null,
         buyNow ? h('div', { class: 'small muted' }, 'Omise sẽ mua ngay trên Yahoo cho bạn với giá trên (nếu sản phẩm còn).') : h('div', { class: 'small muted' }, 'Omise đặt giá trên Yahoo theo giá tối đa: chỉ trả giá vừa đủ để dẫn đầu, không phải trả hết giá tối đa.'),
         cErr, go, back));
   };
-  const place = async (v, buyNow, errEl) => {
+  const place = async (v, buyNow, errEl, expectedHoldVnd = null) => {
     errEl.hidden = true;
     try {
       const note = [buyNow ? '[Mua ngay]' : '', noteIn.value].filter(Boolean).join(' ');
-      const send = () => api('/api/bids', { method: 'POST', json: { auctionId: item.id, maxBidJpy: v, note } });
+      const send = () => api('/api/bids', { method: 'POST', json: { auctionId: item.id, maxBidJpy: v, note, ...(buyNow ? { buyNow: true, expectedHoldVnd } : {}) } });
       let r;
       try {
         r = await send();
@@ -1822,7 +1840,7 @@ async function renderBidBox(box, item, opts = {}) {
       err.hidden = false;
       return;
     }
-    confirmStep(v, isBuyNowOnly);
+    confirmStep(isBuyNowOnly ? item.buyNowPrice : v, isBuyNowOnly);
   } },
   h('div', { class: 'field' }, h('span', { class: 'bid-amount-label' }, 'Giá đặt (giá tối đa bạn chấp nhận)', itemTax(item) ? h('small', {}, ` · đã gồm thuế ${itemTax(item)}%`) : null), stepper.el),
   h('label', { class: 'field' }, noteIn),
@@ -1836,6 +1854,7 @@ async function renderBidBox(box, item, opts = {}) {
       }) }, 'Nạp tiền')]),
   err,
   submit,
+  isBuyNowOnly ? h('div', { class: 'small muted center buy-note' }, `Mua ngay: thanh toán toàn bộ ${fmtVnd(prepayVnd)} ngay khi đặt`) : null,
   buyNowBtn);
   setChildren(box, head, wonNotice, form);
 }
@@ -2344,7 +2363,7 @@ async function renderOrders() {
           live ? h('div', {}, h('span', {}, live.taxPercent ? 'Giá hiện tại (gồm thuế)' : 'Giá hiện tại'), h('b', { class: outbid ? 'price' : '' }, yen(live.priceTaxIn || live.price)), h('small', {}, ` · ${live.bids} lượt`)) : null,
           left ? h('div', {}, h('span', {}, 'Còn lại'), h('b', { class: left.soon ? 'price' : '' }, left.text)) : null,
           h('div', {}, h('span', {}, `${b.finalPriceJpy ? 'Tổng' : 'Tổng tối đa'} ${b.shipFeeJpy !== null ? '(gồm ship)' : '(chưa ship)'}`), h('b', {}, fmtVnd(b.estimate.totalVnd))),
-          h('div', {}, h('span', {}, 'Tiền cọc'), h('b', {}, fmtVnd(b.depositVnd)), h('small', {}, ` · ${DEPOSIT_STATUS[b.depositStatus]}`)),
+          h('div', {}, h('span', {}, b.buyNow ? 'Đã trả trước (mua ngay)' : 'Tiền cọc'), h('b', {}, fmtVnd(b.depositVnd)), h('small', {}, ` · ${DEPOSIT_STATUS[b.depositStatus]}`)),
           null),
         outbid ? h('div', { class: 'warn-text' }, 'Đang bị vượt giá. Đổi giá nếu muốn tiếp tục đấu.') : null,
         ['won', 'completed'].includes(b.status) ? codeStrip(b) : null,

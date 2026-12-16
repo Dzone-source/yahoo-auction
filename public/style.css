@@ -1861,3 +1861,8 @@ img.img-fade.no-fade { transition: none; }
   .result-panel .grid:not(.list) .vnd, .result-panel .grid:not(.list) .card-sub, .result-panel .grid:not(.list) .card-meta { padding: 0 6px; }
   .result-panel .grid:not(.list) .card-title { margin-top: 6px; min-height: 0; }
 }
+
+/* Mua ngay – thanh toán trước toàn bộ */
+.buy-note { margin-top: 6px; }
+.bc-prepay { border: 1px solid #f5c26b; background: #fff8e8; border-radius: var(--radius, 4px); padding: 10px 12px; }
+.bc-prepay b { color: var(--bid, #e9173d); }

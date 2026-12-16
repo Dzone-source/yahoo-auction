@@ -1552,7 +1552,7 @@ async function renderBids(opts = {}) {
         h('b', {}, b.shipFeeJpy !== null ? yen(b.shipFeeJpy) : '—')),
       h('div', {}, h('span', {}, `${b.finalPriceJpy ? 'Khách cần trả' : 'Tổng tối đa'} ${b.shipFeeJpy !== null ? '(gồm ship)' : '(chưa ship)'}`), h('b', {}, fmtVnd(b.estimate.totalVnd)),
         h('div', { class: 'small muted' }, `hàng ${fmtVnd(b.estimate.goodsVnd)} + phí ${fmtVnd(b.estimate.feeVnd)}${b.estimate.payFeeVnd ? ` + phí TT ${fmtVnd(b.estimate.payFeeVnd)}` : ''}`)),
-      h('div', {}, h('span', {}, 'Tiền cọc'), h('b', {}, fmtVnd(b.depositVnd)), h('div', { class: 'small muted' }, DEPOSIT_STATUS[b.depositStatus])),
+      h('div', {}, h('span', {}, b.buyNow ? 'Khách trả trước (mua ngay)' : 'Tiền cọc'), h('b', {}, fmtVnd(b.depositVnd)), h('div', { class: 'small muted' }, DEPOSIT_STATUS[b.depositStatus])),
       b.invoice
         ? h('div', {}, h('span', {}, b.invoice.paid ? 'Đã thu' : 'Còn phải thu'), h('b', { class: 'price' }, fmtVnd(b.invoice.dueVnd)),
             h('div', { class: 'small muted' }, `tổng ${fmtVnd(b.invoice.totalVnd)}${b.invoice.extraFeeVnd ? ` (gồm phụ phí ${fmtVnd(b.invoice.extraFeeVnd)})` : ''} − cọc ${fmtVnd(b.invoice.depositAppliedVnd)}`))
@@ -1599,7 +1599,8 @@ async function renderBids(opts = {}) {
             fl.stuck ? h('span', { class: 'badge badge-lost', title: 'Đơn ở bước này lâu hơn bình thường' }, '⏰ Lâu') : null,
             b.payOverdue ? h('span', { class: 'badge badge-lost' }, '⌛ Quá hạn TT') : null,
             b.status === 'pending' && b.placedOnYahoo ? h('span', { class: 'badge badge-buy', title: 'Đơn đã đặt trên Yahoo, khách vừa đổi giá tối đa: cập nhật giá mới trên Yahoo' }, '↕ Khách đổi giá') : null,
-            over ? h('span', { class: 'badge badge-lost', title: 'Giá Yahoo đã vượt giá tối đa của khách' }, 'Bị vượt') : null),
+            over && !b.buyNow ? h('span', { class: 'badge badge-lost', title: 'Giá Yahoo đã vượt giá tối đa của khách' }, 'Bị vượt') : null,
+            b.buyNow ? h('span', { class: 'badge badge-buy', title: `Khách mua ngay, đã trả trước ${fmtVnd(b.depositVnd)}` }, '🛒 Mua ngay · đã trả trước') : null),
           h('div', { class: 'arow-title', title: b.title }, b.titleVi || b.title),
           h('div', { class: 'arow-sub small muted' }, h('b', { class: 'order-code' }, b.code), ' · ', b.user?.name || b.user?.email || '',
             fl.customerAction && !primary ? h('span', { class: 'wait-customer' }, ` · ⏳ Chờ khách: ${CUSTOMER_ACTION[fl.customerAction] || fl.customerAction}`) : null)),

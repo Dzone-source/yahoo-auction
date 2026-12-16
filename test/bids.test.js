@@ -13,11 +13,13 @@ let endIso = new Date(Date.now() + 3 * 86400e3).toISOString();
 // Mặc định coi như người bán cá nhân (không thuế); test thuế bật useTax để dùng giá gồm thuế 10% của shop.
 let useTax = false;
 let itemStatus = 'open';
+let buyNowJpy = 0; // > 0: sản phẩm có giá mua ngay
 let yahooFail = 0; // > 0: Yahoo trả HTTP này cho trang sản phẩm
 const itemHtml = () => {
   const html = fs.readFileSync(path.join(dir, 'item.html'), 'utf8')
     .replace(/"endTime":"[^"]+"/, `"endTime":"${endIso}"`)
-    .replace(/"status":"[a-z]+"/, `"status":"${itemStatus}"`);
+    .replace(/"status":"[a-z]+"/, `"status":"${itemStatus}"`)
+    .replace('"price":16000', buyNowJpy ? `"bidorbuy":${buyNowJpy},"price":16000` : '"price":16000');
   return useTax ? html : html.replace(/"taxinPrice":\d+/, '"taxinPrice":0');
 };
 
@@ -860,4 +862,64 @@ test('luồng rút gọn: hàng đợi admin, bước gộp về kho VN & báo p
   assert.equal(st.status, 200);
   assert.equal(st.data.bid.flow.queue, 'result');
   assert.ok((await cust.get('/api/notifications')).data.notifications.some((x) => x.bidId === id && /cập nhật/.test(x.title)));
+});
+
+test('mua ngay: trả trước toàn bộ, tự ghi nhận thanh toán khi xác nhận hóa đơn, hoàn tiền dư / hoàn hết nếu không mua được', async () => {
+  buyNowJpy = 20000;
+  endIso = new Date(Date.now() + 3 * 86400e3).toISOString();
+  itemStatus = 'open';
+  try {
+    const c = client();
+    const reg = await c.post('/api/auth/register', { name: 'Khách MN', email: 'mn@example.com', password: 'secret123', phone: '0912345679', acceptTerms: true });
+    const uid = reg.data.user.id;
+    // Không đủ tiền trả trước -> 402
+    await admin.post(`/api/admin/users/${uid}/wallet`, { amountVnd: 500000 });
+    let r = await c.post('/api/bids', { auctionId: 'u1253589055', maxBidJpy: 20000, buyNow: true });
+    assert.equal(r.status, 402, JSON.stringify(r.data));
+    await admin.post(`/api/admin/users/${uid}/wallet`, { amountVnd: 9500000 }); // 10.000.000
+    // Giá không khớp giá mua ngay -> 409
+    assert.equal((await c.post('/api/bids', { auctionId: 'u1253589055', maxBidJpy: 19000, buyNow: true })).status, 409);
+    r = await c.post('/api/bids', { auctionId: 'u1253589055', maxBidJpy: 20000, buyNow: true, expectedHoldVnd: 1 });
+    assert.equal(r.status, 409, 'số tiền hiển thị lệch -> báo đổi giá');
+    r = await c.post('/api/bids', { auctionId: 'u1253589055', maxBidJpy: 20000, buyNow: true });
+    assert.equal(r.status, 201, JSON.stringify(r.data));
+    const bid = r.data.bid;
+    assert.equal(bid.buyNow, true);
+    assert.equal(bid.depositVnd, bid.estimate.totalVnd, 'giữ toàn bộ chi phí ước tính');
+    assert.equal(r.data.balanceVnd, 10000000 - bid.depositVnd);
+    assert.equal(bid.flow.customerAction, null);
+    // Không đổi giá được
+    assert.equal((await c.patch(`/api/bids/${bid.id}`, { maxBidJpy: 25000 })).status, 400);
+
+    // Admin mua được với giá thấp hơn, ship 0 -> tự hoàn tất, hoàn phần dư
+    await admin.post(`/api/admin/bids/${bid.id}/status`, { status: 'placed' });
+    r = await admin.post(`/api/admin/bids/${bid.id}/status`, { status: 'won', finalPriceJpy: 19000 });
+    assert.equal(r.status, 200, JSON.stringify(r.data));
+    r = await admin.post(`/api/admin/bids/${bid.id}/ship-confirm`, { shipFeeJpy: 0 });
+    assert.equal(r.status, 200, JSON.stringify(r.data));
+    assert.equal(r.data.bid.status, 'completed');
+    assert.equal(r.data.bid.depositStatus, 'captured');
+    const w = await c.get('/api/bids/wallet');
+    assert.equal(w.data.balanceVnd, 10000000 - r.data.bid.estimate.totalVnd, 'chỉ trả đúng hóa đơn thật');
+
+    // Lần 2: không mua được -> hoàn toàn bộ
+    await dbQuery("UPDATE bid_requests SET auction_id = CONCAT('done', id) WHERE status IN ('won','completed')");
+    const before = (await c.get('/api/bids/wallet')).data.balanceVnd;
+    r = await c.post('/api/bids', { auctionId: 'u1253589055', maxBidJpy: 20000, buyNow: true });
+    assert.equal(r.status, 201, JSON.stringify(r.data));
+    r = await admin.post(`/api/admin/bids/${r.data.bid.id}/status`, { status: 'rejected', adminNote: 'Người bán đã bán cho người khác' });
+    assert.equal(r.data.bid.depositStatus, 'refunded');
+    assert.equal((await c.get('/api/bids/wallet')).data.balanceVnd, before);
+
+    // Ship phát sinh sau: tiền trả trước không đủ -> khách trả thêm như hóa đơn thường
+    r = await c.post('/api/bids', { auctionId: 'u1253589055', maxBidJpy: 20000, buyNow: true });
+    const id3 = r.data.bid.id;
+    await admin.post(`/api/admin/bids/${id3}/status`, { status: 'placed' });
+    await admin.post(`/api/admin/bids/${id3}/status`, { status: 'won', finalPriceJpy: 20000 });
+    r = await admin.post(`/api/admin/bids/${id3}/ship-confirm`, { shipFeeJpy: 1200 });
+    assert.equal(r.data.bid.status, 'won', 'còn thiếu tiền ship -> chờ khách trả thêm');
+    assert.ok(r.data.bid.invoice.dueVnd > 0);
+  } finally {
+    buyNowJpy = 0;
+  }
 });
