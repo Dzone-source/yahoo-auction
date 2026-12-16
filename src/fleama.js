@@ -78,9 +78,11 @@ const stateOf = (html) => {
 
 export function parseFleamaSearchHtml(html) {
   const search = stateOf(html)?.searchState?.search;
-  // Không có kết quả: Yahoo!フリマ trả HTTP 404 kèm trang tìm kiếm rỗng (không có result) -> danh sách trống.
-  if (search && !search.result) return { total: 0, pageSize: PAGE_SIZE, items: [], categories: [], currentCategory: null };
+  // Không có kết quả thật: Yahoo!フリマ trả HTTP 404 nhưng trang có isZeroMatch = true -> danh sách trống.
+  if (search?.isZeroMatch) return { total: 0, pageSize: PAGE_SIZE, items: [], categories: [], currentCategory: null };
   const result = search?.result;
+  // Trang không có dữ liệu kết quả (Yahoo!フリマ không trả kết quả cho máy chủ) -> báo lỗi, không giả là "không có sản phẩm".
+  if (search && !result) throw new YahooError('Yahoo!フリマ không trả kết quả tìm kiếm cho máy chủ lúc này (HTTP 404). Vui lòng thử lại sau ít phút.', 503);
   if (!result || !Array.isArray(result.items)) throw new YahooError('Không tìm thấy danh sách sản phẩm trong trang Yahoo!フリマ.', 502);
   const items = result.items
     .filter((it) => it && it.id && num(it.price) > 0 && (!it.itemStatus || it.itemStatus === 'OPEN'))
@@ -182,7 +184,13 @@ export function parseFleamaItemHtml(html) {
 export async function searchFleama(params) {
   if (!(params.q || '').replace(/[/\\.\s]/g, '') && !params.category) throw new YahooError('Hãy nhập từ khóa tìm kiếm.', 400);
   const url = buildFleamaSearchUrl(params);
-  return { ...parseFleamaSearchHtml(await fetchHtml(url, { allow404: true })), sourceUrl: url, market: 'fm' };
+  const html = await fetchHtml(url, { allow404: true });
+  try {
+    return { ...parseFleamaSearchHtml(html), sourceUrl: url, market: 'fm' };
+  } catch (err) {
+    console.warn(`fleama: tìm kiếm lỗi (${err.message}) – ${url} – ${html.length} byte`);
+    throw err;
+  }
 }
 
 export async function getFleamaItem(id) {

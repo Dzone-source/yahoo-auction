@@ -68,10 +68,11 @@ test('đọc chi tiết sản phẩm: mua ngay = giá, gồm ship Nhật, mô t�
   assert.equal(sold.status, 'closed');
 });
 
-test('không có kết quả (Yahoo!フリマ trả 404 kèm trang rỗng) -> danh sách trống, không báo lỗi', () => {
-  const html = '<script id="__NEXT_DATA__" type="application/json">{"props":{"initialState":{"searchState":{"search":{"isZeroMatch":false,"searchParams":{"query":"x"}}}}}}</script>';
-  const r = parseFleamaSearchHtml(html);
+test('không có kết quả thật (404 + isZeroMatch) -> trống; 404 không có dữ liệu -> báo lỗi, không giả là trống', () => {
+  const page = (search) => `<script id="__NEXT_DATA__" type="application/json">${JSON.stringify({ props: { initialState: { searchState: { search } } } })}</script>`;
+  const r = parseFleamaSearchHtml(page({ isZeroMatch: true, result: { totalResultsAvailable: 0, items: [] } }));
   assert.equal(r.total, 0);
   assert.deepEqual(r.items, []);
+  assert.throws(() => parseFleamaSearchHtml(page({ isZeroMatch: false, searchParams: { query: 'x' } })), (e) => e.status === 503);
   assert.equal(new URL(buildFleamaSearchUrl({ q: 'a/b' })).pathname, '/search/a%20b');
 });
