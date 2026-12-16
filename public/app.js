@@ -1023,7 +1023,7 @@ function cardBadges(it) {
 // Phí ship trên thẻ sản phẩm (từ trang tìm kiếm): đồng giá thì chính xác; theo tỉnh thì ước tính (~).
 function cardShip(it) {
   if (it.shipFeeType === 'FREE' || it.shipFeeJpy === 0) return null;
-  if (it.shipFeeJpy) return h('div', { class: 'card-ship' }, `+ ship ${it.shipFeeType === 'PREFECTURE' ? '~' : ''}${yen(it.shipFeeJpy)}`);
+  if (it.shipFeeJpy) return h('div', { class: 'card-ship' }, `+ ship ${it.shipFeeType === 'PREFECTURE' ? '≈ ' : ''}${yen(it.shipFeeJpy)}`);
   if (it.shipFeeType === 'LATER') return h('div', { class: 'card-ship' }, '+ ship báo sau');
   if (it.shipFeeType === 'ARRIVAL') return h('div', { class: 'card-ship' }, '+ ship trả khi nhận');
   return null;
@@ -1037,12 +1037,12 @@ function productCard(it) {
       cartToggle({ id: it.id, title: it.title, images: it.image ? [{ thumb: it.image }] : [], price: it.price, endTime: it.endTime }, { icon: true })),
     h('div', { class: 'card-body' },
       h('div', { class: 'card-title' }, title),
+      // Mỗi dòng luôn có mặt (dòng trống khi không có) để cả hàng sản phẩm thẳng hàng với nhau.
       h('div', { class: 'card-price' },
-        h('span', { class: 'lbl' }, it.isFixedPrice ? 'Mua ngay' : 'Hiện tại'),
-        h('span', { class: 'price' }, yen(it.price)),
-        cardShip(it),
+        h('div', { class: 'card-pline' }, h('span', { class: 'lbl' }, it.isFixedPrice ? 'Mua ngay' : 'Hiện tại'), h('span', { class: 'price' }, yen(it.price))),
+        cardShip(it) || h('div', { class: 'card-ship empty' }),
         h('div', { class: 'vnd' }, vnd(it.price + (it.shipFeeJpy || 0)), it.shipFeeJpy ? ' gồm ship' : ''),
-        !it.isFixedPrice && it.buyNowPrice ? h('div', { class: 'card-sub' }, h('span', { class: 'lbl' }, 'Mua ngay'), h('b', {}, yen(it.buyNowPrice))) : null),
+        !it.isFixedPrice && it.buyNowPrice ? h('div', { class: 'card-sub' }, h('span', { class: 'lbl' }, 'Mua ngay'), h('b', {}, yen(it.buyNowPrice))) : h('div', { class: 'card-sub empty' })),
       h('div', { class: 'card-badges-inline badges' }, cardBadges(it)),
       h('div', { class: 'card-meta' },
         h('span', {}, h('i', { class: 'ic ic-bid', 'aria-hidden': 'true' }), it.isFixedPrice ? '–' : it.bids),

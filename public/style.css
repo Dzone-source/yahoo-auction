@@ -1844,3 +1844,20 @@ img.img-fade.no-fade { transition: none; }
   .orow-act:not(:has(.btn:not(.orow-more))) .orow-more { flex: 0 0 auto; min-height: 24px; padding: 0 4px; }
 }
 @media (max-width: 900px) { .orow-left small { display: none; } .c-time { padding-right: 80px; } }
+
+/* Thẻ sản phẩm thẳng hàng theo từng hàng: tên / giá / ship / VND / mua ngay / lượt-thời gian
+   (subgrid: mỗi dòng của mọi thẻ trong cùng hàng có chung chiều cao) */
+.result-panel .grid:not(.list) .card { display: grid; grid-template-rows: subgrid; grid-row: span 7; row-gap: 0; align-content: start; }
+.result-panel .grid:not(.list) .card-body, .result-panel .grid:not(.list) .card-price { display: contents; }
+.result-panel .grid:not(.list) .card-title { margin: 8px 0 0; min-height: 2.9em; align-self: start; }
+.result-panel .grid:not(.list) .card-pline { margin-top: 6px; align-self: end; }
+.result-panel .grid:not(.list) .card-meta { margin-top: 6px; align-self: start; }
+.result-panel .grid:not(.list) .card-badges-inline { display: none; }
+.card-ship.empty, .card-sub.empty { min-height: 0; }
+.grid.list .card-ship.empty, .grid.list .card-sub.empty { display: none; }
+@media (max-width: 760px) {
+  .result-panel .grid:not(.list) .card { padding: 0 0 8px; }
+  .result-panel .grid:not(.list) .card-title, .result-panel .grid:not(.list) .card-pline, .result-panel .grid:not(.list) .card-ship,
+  .result-panel .grid:not(.list) .vnd, .result-panel .grid:not(.list) .card-sub, .result-panel .grid:not(.list) .card-meta { padding: 0 6px; }
+  .result-panel .grid:not(.list) .card-title { margin-top: 6px; min-height: 0; }
+}
