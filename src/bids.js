@@ -347,13 +347,19 @@ function bidSettings(s, tier) {
 }
 
 /** Kiểm tra phiên đấu giá còn nhận giá và giá tối đa hợp lệ; trả về sản phẩm (đã tải mới). */
-async function checkAuction(auctionId, maxBid) {
+async function checkAuction(auctionId, maxBid, { buyNow = false } = {}) {
   const item = await getItemCached(auctionId, { fresh: true });
+  // Yahoo!フリマ (nhánh 2): giá cố định, không có giờ kết thúc – chỉ cần còn đang bán.
+  if (item.market === 'fm') {
+    if (item.status !== 'open') throw new HttpError(400, 'Sản phẩm này đã được bán hoặc ngừng bán trên Yahoo!フリマ.');
+    return item;
+  }
   if (item.status && item.status !== 'open') throw new HttpError(400, 'Phiên đấu giá này đã kết thúc.');
   const endMs = new Date(item.endTime).getTime();
   if (!Number.isFinite(endMs) || endMs - Date.now() < MIN_MINUTES_BEFORE_END * 60 * 1000) {
     throw new HttpError(400, `Phiên đấu giá còn dưới ${MIN_MINUTES_BEFORE_END} phút, không kịp đặt giá hộ.`);
   }
+  if (buyNow) return item; // mua ngay: giá = giá mua ngay, kiểm tra ở nơi gọi
   // Giá khách đặt (đã gồm thuế) phải LỚN HƠN giá hiện tại đã gồm thuế trên Yahoo, và hợp lệ theo bước giá Yahoo.
   const minBid = minCustomerBid(item);
   if (maxBid < minBid) {
@@ -401,6 +407,7 @@ export function bidsRouter() {
     const note = String(req.body?.note ?? '').trim().slice(0, 500) || null;
     // "Mua ngay": khách trả trước toàn bộ (tiền hàng + phí + ship nội địa nếu đã biết) thay vì chỉ giữ cọc.
     const buyNow = req.body?.buyNow === true;
+    if (auctionId.startsWith('fm-') && !buyNow) throw new HttpError(400, 'Hàng Yahoo!フリマ chỉ mua theo giá cố định (Mua ngay).');
 
     // Kiểm tra nhanh số dư trước khi gọi Yahoo (kiểm tra lại trong giao dịch bên dưới).
     let need = Math.max(s.bidMinBalanceVnd, s.bidDepositVnd);
@@ -409,7 +416,7 @@ export function bidsRouter() {
     }
 
     const tier = await userTier(req.user, s);
-    const item = await checkAuction(auctionId, maxBid);
+    const item = await checkAuction(auctionId, maxBid, { buyNow });
     const ship = await getShippingCached(item, s.shipDestPref).catch(() => null);
     let hold = s.bidDepositVnd;
     if (buyNow) {

@@ -2,6 +2,7 @@
 // Trang Yahoo hiện dùng Next.js: toàn bộ dữ liệu nằm trong thẻ
 // <script id="__NEXT_DATA__">, nên ta đọc JSON đó thay vì bóc tách HTML.
 import sanitizeHtml from 'sanitize-html';
+import { parseFleamaId, isFleamaId, getFleamaItem, searchFleama } from './fleama.js';
 
 export const YAHOO_BASE = 'https://auctions.yahoo.co.jp';
 const USER_AGENT =
@@ -56,6 +57,8 @@ export function conditionVi(codeOrName) {
 // Chấp nhận mã đấu giá ("x1254170976", "1253859155") hoặc URL Yahoo bất kỳ chứa mã.
 export function parseAuctionId(input) {
   if (!input) return null;
+  const fm = parseFleamaId(input); // nhánh Yahoo!フリマ: mã nội bộ "fm-z…"
+  if (fm) return fm;
   const s = String(input).trim();
   const m = s.match(/(?:auction\/|aID=)([a-z]?\d{8,12})\b/i) || s.match(/^([a-z]?\d{8,12})$/i);
   return m ? m[1].toLowerCase() : null;
@@ -447,12 +450,14 @@ export async function getShipping(item, prefCode = '27') {
 }
 
 export async function search(params) {
+  if (params?.market === 'fm') return searchFleama(params);
   const url = buildSearchUrl(params);
   const html = await fetchHtml(url);
   return { ...parseSearchHtml(html), sourceUrl: url };
 }
 
 export async function getItem(id) {
+  if (isFleamaId(id)) return getFleamaItem(id);
   const auctionId = parseAuctionId(id);
   if (!auctionId) throw new YahooError('Mã sản phẩm không hợp lệ.', 400);
   const html = await fetchHtml(`${YAHOO_BASE}/jp/auction/${auctionId}`);

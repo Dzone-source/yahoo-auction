@@ -539,8 +539,9 @@ form.addEventListener('submit', async (e) => {
   const q = qInput.value.trim();
   if (!q) return qInput.focus();
   const params = new URLSearchParams({ q });
+  if (marketMode === 'fm') params.set('market', 'fm');
   if (catSelect.value) params.set('category', catSelect.value);
-  const directId = /auction\/|aID=/i.test(q) || /^[a-z]?\d{9,11}$/i.test(q);
+  const directId = /auction\/|aID=|paypayfleamarket|^fm-/i.test(q) || /^[a-z]?\d{9,11}$/i.test(q);
   if (!directId) rememberSearch(q);
   if (qviInput?.checked && !directId && !HAS_JA.test(q)) {
     const btn = form.querySelector('.search-btn');
@@ -631,6 +632,7 @@ function renderRoute(opts) {
   const m = pathname.match(/^\/item\/([^/]+)/);
   if (!opts.soft && !opts.restore) window.scrollTo(0, 0);
   renderUserMenu();
+  applyMarket();
   renderCatnav(null);
   if (pathname === '/login') return renderLogin(new URLSearchParams(search));
   if (pathname === '/forgot-password') return renderForgot(new URLSearchParams(search));
@@ -653,6 +655,7 @@ function renderRoute(opts) {
   }
   if (m) return renderItem(decodeURIComponent(m[1]));
   if (pathname === '/search') return renderSearch(new URLSearchParams(search));
+  if (pathname === '/fm') return renderFmHome();
   return renderHome();
 }
 
@@ -664,11 +667,53 @@ const CATEGORIES = [
   [24698, 'Thể thao, dã ngoại', '⛳'], [42177, 'Làm đẹp, sức khỏe', '💄'], [26318, 'Ô tô, xe máy', '🚗'],
 ];
 
+// Nhánh 2: Yahoo!フリマ (chợ đồ cũ giá cố định) – mã danh mục riêng, khác Yahoo! Auctions.
+const FM_CATEGORIES = [
+  [13457, 'Thời trang', '👗'], [2511, 'Game, đồ chơi', '🎮'], [2502, 'Điện thoại, máy tính', '📱'], [2504, 'TV, âm thanh, máy ảnh', '📷'],
+  [2505, 'Điện gia dụng', '🔌'], [2510, 'Nhạc cụ, sưu tầm', '🎸'], [2501, 'Mỹ phẩm, làm đẹp', '💄'], [10002, 'Sách, truyện tranh', '📚'],
+  [2516, 'CD, đĩa nhạc, vé', '💿'], [2517, 'DVD, phim', '📀'], [2512, 'Thể thao', '⚽'], [2513, 'Dã ngoại, câu cá', '🎣'],
+  [2497, 'Mẹ và bé', '🍼'], [2506, 'Nội thất', '🛋️'], [2508, 'Bếp, đồ dùng', '🍳'], [2503, 'DIY, dụng cụ', '🔧'],
+  [2514, 'Ô tô, xe máy, xe đạp', '🚲'], [2509, 'Thú cưng', '🐾'],
+];
 const catSelect = document.getElementById('search-cat');
-catSelect.append(...CATEGORIES.map(([id, name]) => h('option', { value: id }, name)));
 const catnav = document.getElementById('catnav');
+const marketSwitch = document.getElementById('market-switch');
+const isFmId = (id) => String(id || '').startsWith('fm-');
+const routeIsFm = () => {
+  const { pathname, search } = location;
+  return pathname === '/fm' || /^\/item\/fm-/.test(pathname) || (pathname === '/search' && new URLSearchParams(search).get('market') === 'fm');
+};
+let marketMode = null;
+const marketCats = () => (marketMode === 'fm' ? FM_CATEGORIES : CATEGORIES);
+const searchHref = (params) => `/search?${new URLSearchParams(marketMode === 'fm' ? { market: 'fm', ...params } : params)}`;
+// Đổi nhánh theo trang đang xem: danh mục, ô tìm kiếm, nút chuyển nhánh (đối diện logo).
+function applyMarket() {
+  // Trang không thuộc nhánh nào (Đơn, Ví, Giỏ…) giữ nguyên nhánh khách đang dùng.
+  const neutral = !['/', '/fm', '/search'].includes(location.pathname) && !location.pathname.startsWith('/item/');
+  const next = neutral && marketMode ? marketMode : routeIsFm() ? 'fm' : 'auction';
+  if (next === marketMode) return;
+  marketMode = next;
+  const fm = next === 'fm';
+  document.body.classList.toggle('market-fm', fm);
+  setChildren(catSelect, h('option', { value: '' }, 'Tất cả danh mục'), marketCats().map(([id, name]) => h('option', { value: id }, name)));
+  qInput.placeholder = fm ? 'Tìm trên Yahoo!フリマ: từ khóa hoặc link…' : 'Từ khóa, mã sản phẩm hoặc link Yahoo…';
+  marketSwitch.href = fm ? '/' : '/fm';
+  marketSwitch.setAttribute('aria-label', fm ? 'Chuyển sang Đấu giá Yahoo' : 'Chuyển sang Yahoo!フリマ');
+  marketSwitch.title = fm ? 'Đang ở Yahoo!フリマ (giá cố định) – bấm để về Đấu giá Yahoo' : 'Đang ở Đấu giá Yahoo – bấm để sang Yahoo!フリマ (đồ cũ giá cố định)';
+  setChildren(marketSwitch,
+    h('span', { class: `ms-ico ${fm ? 'ms-auc' : 'ms-fm'}`, 'aria-hidden': 'true' }, fm ? '🔨' : 'フリマ'),
+    h('span', { class: 'ms-text' }, h('small', {}, 'Chuyển sang'), h('b', {}, fm ? 'Đấu giá' : 'フリマ')));
+}
 
 function renderCatnav(activeId) {
+  if (marketMode === 'fm') {
+    return setChildren(catnav,
+      h('a', { href: '/fm', 'data-link': true, class: location.pathname === '/fm' ? 'active' : null }, 'フリマ'),
+      FM_CATEGORIES.slice(0, 12).map(([id, name]) =>
+        h('a', { href: searchHref({ category: id }), 'data-link': true, class: String(activeId) === String(id) ? 'active' : null }, name)),
+      h('a', { href: '/process', 'data-link': true, class: 'catnav-ship' }, '📋 Quy trình'),
+      h('a', { href: '/shipping', 'data-link': true, class: 'catnav-ship' }, '🚚 Bảng giá ship Nhật–Việt'));
+  }
   setChildren(catnav,
     h('a', { href: '/', 'data-link': true, class: location.pathname === '/' ? 'active' : null }, 'Trang chủ'),
     CATEGORIES.map(([id, name]) =>
@@ -734,6 +779,35 @@ function renderHome() {
         h('span', { class: 'svc-ico', 'aria-hidden': 'true' }, ico), h('b', {}, t), h('span', {}, d)))))));
 }
 
+// ---- Nhánh 2: trang chủ Yahoo!フリマ ------------------------------------------------
+function renderFmHome() {
+  document.title = 'Mua hộ Yahoo!フリマ (PayPayフリマ) – đồ Nhật cũ giá cố định | Omise';
+  qInput.value = '';
+  catSelect.value = '';
+  renderCatnav(null);
+  const recent = store.get('recent', []).filter((it) => isFmId(it.id));
+  const fmCat = ([id, name, icon]) => h('a', { href: searchHref({ category: id }), 'data-link': true },
+    h('span', { class: 'cat-icon', 'aria-hidden': 'true' }, icon), h('span', {}, name));
+  setChildren(app, h('div', { class: 'home home-fm' },
+    h('section', { class: 'home-hero' },
+      h('h1', {}, 'Mua hộ Yahoo!フリマ – đồ Nhật cũ giá cố định'),
+      h('p', {}, 'Chợ đồ cũ của người bán cá nhân Nhật: giá cố định, đã gồm ship trong Nhật. Bạn thanh toán trọn gói bằng VND, Omise mua ngay và gửi về kho.'),
+      h('ul', { class: 'fm-points' },
+        h('li', {}, '✅ Không đấu giá – mua ngay theo giá niêm yết'),
+        h('li', {}, '💳 Thanh toán toàn bộ khi đặt, mua không được hoàn 100%'),
+        h('li', {}, '🔁 Dán link paypayfleamarket.yahoo.co.jp vào ô tìm kiếm để mở thẳng sản phẩm'))),
+    h('section', {},
+      h('div', { class: 'section-head' }, h('h2', {}, 'Danh mục Yahoo!フリマ')),
+      h('div', { class: 'cat-grid' }, FM_CATEGORIES.map(fmCat))),
+    recent.length
+      ? h('section', { class: 'section' },
+          h('div', { class: 'section-head' }, h('h2', {}, 'Đã xem gần đây')),
+          h('div', { class: 'hscroll' }, recent.map(miniCard)))
+      : null,
+    h('section', { class: 'section' },
+      h('a', { class: 'btn', href: '/', 'data-link': true }, '🔨 Sang Đấu giá Yahoo'))));
+}
+
 // ---- Trang giới thiệu dịch vụ (SEO) -------------------------------------------------------------
 const LANDING_SLUGS = ['dau-gia-ho-yahoo', 'xach-tay-hang-nhat', 'mua-do-nhat-cu'];
 async function renderLanding(slug) {
@@ -756,6 +830,7 @@ const SORT_OPTIONS = [
   ['recommended', 'Đề xuất'], ['ending', 'Sắp kết thúc'], ['newest', 'Mới đăng'], ['price_asc', 'Giá thấp nhất'],
   ['price_desc', 'Giá cao nhất'], ['bids_desc', 'Nhiều lượt đấu giá'], ['buynow_asc', 'Giá mua ngay thấp'],
 ];
+const FM_SORT_OPTIONS = [['recommended', 'Đề xuất'], ['newest', 'Mới đăng'], ['price_asc', 'Giá thấp nhất'], ['price_desc', 'Giá cao nhất'], ['likes', 'Nhiều lượt thích']];
 const isMobile = () => matchMedia('(max-width: 760px)').matches;
 const viewMode = () => store.get('view', 'grid');
 
@@ -764,14 +839,16 @@ async function renderSearch(params) {
   const seq = ++searchSeq;
   const q = params.get('q') || '';
   const category = params.get('category') || '';
+  const fm = params.get('market') === 'fm'; // nhánh 2: Yahoo!フリマ
+  const CATS = fm ? FM_CATEGORIES : CATEGORIES;
   qInput.value = q;
-  catSelect.value = CATEGORIES.some(([id]) => String(id) === category) ? category : '';
+  catSelect.value = CATS.some(([id]) => String(id) === category) ? category : '';
   if (params.get('qvi') === '1' && qviInput) qviInput.checked = true;
   renderCatnav(category);
   // Cùng công thức tiêu đề với máy chủ (src/seo.js) để Google thấy đúng một tiêu đề cho mỗi trang.
-  const catName = CATEGORIES.find(([id]) => String(id) === category)?.[1];
+  const catName = CATS.find(([id]) => String(id) === category)?.[1];
   const clip = (s, n) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
-  document.title = q ? `${clip(q.trim(), 36)} – Đấu giá hộ Yahoo Nhật | Omise`
+  document.title = fm ? `${clip(q.trim() || catName || 'Sản phẩm', 36)} – Mua hộ Yahoo!フリマ | Omise` : q ? `${clip(q.trim(), 36)} – Đấu giá hộ Yahoo Nhật | Omise`
     : catName ? `${clip(catName, 26)} Nhật cũ & mới – Đấu giá hộ Yahoo | Omise` : 'Sản phẩm – Đấu giá hộ Yahoo Nhật | Omise';
 
   setChildren(app, h('div', { class: 'results' },
@@ -794,7 +871,7 @@ async function renderSearch(params) {
   if (data.redirect) return navigate(data.redirect, { replace: true });
 
   const page = data.page || 1;
-  const totalPages = Math.max(1, Math.min(100, Math.ceil(data.total / data.pageSize)));
+  const totalPages = Math.max(1, Math.min(fm ? 50 : 100, Math.ceil(data.total / data.pageSize)));
   const setParam = (key, value) => {
     const p = new URLSearchParams(params);
     if (value === '' || value === null || value === undefined) p.delete(key);
@@ -812,7 +889,7 @@ async function renderSearch(params) {
   // --- Cột bộ lọc ---
   const optionList = (key, options) => h('ul', { class: 'filter-list' }, options.map(([value, label]) =>
     h('li', {}, h('a', { href: setParam(key, value), 'data-link': true, class: (params.get(key) || '') === value ? 'active' : null }, label))));
-  const curCatName = data.currentCategory?.name;
+  const curCatName = data.currentCategory?.name || (fm ? catName : null);
   // Khoảng giá: khách nhập bằng VND (mặc định) hoặc Yên; URL luôn lưu bằng Yên (Yahoo lọc theo Yên).
   let priceUnit = store.get('priceUnit', 'vnd');
   const toVndR = (y) => Math.round((Number(y) * rate()) / 1000) * 1000;
@@ -853,12 +930,13 @@ async function renderSearch(params) {
       h('ul', { class: 'filter-list' },
         category ? h('li', {}, h('a', { class: 'back', href: setParam('category', ''), 'data-link': true }, '‹ Tất cả danh mục')) : null,
         category && curCatName ? h('li', {}, h('a', { class: 'active', href: `/search?${params}`, 'data-link': true }, curCatName)) : null,
+        fm && !category ? CATS.map(([id, name]) => h('li', {}, h('a', { href: setParam('category', id), 'data-link': true }, name))) : null,
         data.categories.map((c) => h('li', {},
           h('a', { href: setParam('category', c.id), 'data-link': true, title: c.name },
             h('span', {}, c.name), c.count ? h('span', { class: 'count' }, fmtCount(c.count)) : null))))),
     h('div', { class: 'filter' }, h('h3', {}, 'Tình trạng'),
       optionList('condition', [['', 'Tất cả'], ['new', 'Hàng mới / chưa dùng'], ['used', 'Đã qua sử dụng']])),
-    h('div', { class: 'filter' }, h('h3', {}, 'Hình thức bán'),
+    fm ? null : h('div', { class: 'filter' }, h('h3', {}, 'Hình thức bán'),
       optionList('type', [['', 'Tất cả'], ['auction', 'Đấu giá'], ['buynow', 'Mua ngay (giá cố định)']])),
     h('div', { class: 'filter' }, h('h3', {}, 'Khoảng giá'),
       h('div', { class: 'unit-toggle', role: 'group', 'aria-label': 'Đơn vị giá' }, unitBtns),
@@ -892,11 +970,14 @@ async function renderSearch(params) {
   const sort = params.get('sort') || 'recommended';
   // Tab hình thức bán kiểu Yahoo (Tất cả / Đấu giá / Mua ngay), sắp xếp bằng ô chọn.
   const curType = params.get('type') || '';
-  const typeTabs = h('nav', { class: 'type-tabs', 'aria-label': 'Hình thức bán' }, [['', 'Tất cả'], ['auction', 'Đấu giá'], ['buynow', 'Mua ngay']].map(([v, label]) =>
+  const typeTabs = fm ? h('nav', { class: 'type-tabs', 'aria-label': 'Chợ' },
+    h('a', { class: 'active', 'aria-current': 'page', href: `/search?${params}`, 'data-link': true }, h('span', {}, 'Yahoo!フリマ'), h('small', {}, `${fmtCount(data.total)} sản phẩm`)),
+    h('a', { href: (() => { const p = new URLSearchParams(params); ['market', 'page', 'sort', 'category'].forEach((k) => p.delete(k)); return `/search?${p}`; })(), 'data-link': true }, h('span', {}, 'Đấu giá Yahoo')))
+    : h('nav', { class: 'type-tabs', 'aria-label': 'Hình thức bán' }, [['', 'Tất cả'], ['auction', 'Đấu giá'], ['buynow', 'Mua ngay']].map(([v, label]) =>
     h('a', { href: setParam('type', v), 'data-link': true, class: curType === v ? 'active' : null, 'aria-current': curType === v ? 'page' : null },
       h('span', {}, label), curType === v ? h('small', {}, `${fmtCount(data.total)} sản phẩm`) : null)));
   const sortSelect = h('select', { class: 'sort-select', 'aria-label': 'Sắp xếp', onchange: (e) => navigate(setParam('sort', e.target.value === 'recommended' ? '' : e.target.value)) },
-    SORT_OPTIONS.map(([v, label]) => h('option', { value: v, selected: sort === v }, label)));
+    (fm ? FM_SORT_OPTIONS : SORT_OPTIONS).map(([v, label]) => h('option', { value: v, selected: sort === v }, label)));
   const activeCount = ['condition', 'type', 'min', 'max', 'category'].filter((k) => params.get(k)).length;
   const filterBtn = h('button', { class: 'btn btn-sm filter-btn', type: 'button', onclick: openDrawer, 'aria-controls': 'filters' },
     '⚙ Bộ lọc', activeCount ? ` (${activeCount})` : '');
@@ -921,7 +1002,7 @@ async function renderSearch(params) {
 
   // Lọc nhanh (hiện ngay trên thanh công cụ, tiện trên điện thoại).
   const quick = [
-    ['condition', 'new', 'Hàng mới'], ['condition', 'used', 'Đã qua sử dụng'], ['sort', 'ending', 'Sắp kết thúc'], ['sort', 'price_asc', 'Giá thấp nhất'],
+    ['condition', 'new', 'Hàng mới'], ['condition', 'used', 'Đã qua sử dụng'], fm ? ['sort', 'newest', 'Mới đăng'] : ['sort', 'ending', 'Sắp kết thúc'], ['sort', 'price_asc', 'Giá thấp nhất'],
   ];
   const quickChips = h('div', { class: 'quick-chips', role: 'group', 'aria-label': 'Lọc nhanh' }, quick.map(([k, v, l]) => {
     const on = (params.get(k) || '') === v;
@@ -967,8 +1048,8 @@ async function renderSearch(params) {
     }
     if (params.get('qja')) tips.push(h('li', {}, 'Sửa từ khóa tiếng Nhật ở ô phía trên, hoặc ', h('a', { href: without('qja', 'qvi', 'qjaBy'), 'data-link': true }, 'tìm bằng từ khóa gốc'), '.'));
     if (q && q.split(/\s+/).length > 2) tips.push(h('li', {}, 'Bớt từ: chỉ giữ tên hãng + loại hàng (vd “Seiko đồng hồ”).'));
-    tips.push(h('li', {}, 'Tìm theo danh mục: ', CATEGORIES.slice(0, 6).map(([id, name], i) => [i ? ' · ' : '', h('a', { href: `/search?category=${id}`, 'data-link': true }, name)])));
-    tips.push(h('li', {}, 'Dán link sản phẩm Yahoo! Auctions vào ô tìm kiếm để mở thẳng sản phẩm.'));
+    tips.push(h('li', {}, 'Tìm theo danh mục: ', CATS.slice(0, 6).map(([id, name], i) => [i ? ' · ' : '', h('a', { href: searchHref({ category: id }), 'data-link': true }, name)])));
+    tips.push(h('li', {}, fm ? 'Dán link sản phẩm Yahoo!フリマ vào ô tìm kiếm để mở thẳng sản phẩm.' : 'Dán link sản phẩm Yahoo! Auctions vào ô tìm kiếm để mở thẳng sản phẩm.'));
     return h('div', { class: 'error-box empty-help' }, h('h2', {}, 'Không có sản phẩm nào'), h('ul', {}, tips));
   };
 
@@ -1039,12 +1120,14 @@ function productCard(it) {
       h('div', { class: 'card-title' }, title),
       // Mỗi dòng luôn có mặt (dòng trống khi không có) để cả hàng sản phẩm thẳng hàng với nhau.
       h('div', { class: 'card-price' },
-        h('div', { class: 'card-pline' }, h('span', { class: 'lbl' }, it.isFixedPrice ? 'Mua ngay' : 'Hiện tại'), h('span', { class: 'price' }, yen(it.price))),
+        h('div', { class: 'card-pline' }, h('span', { class: 'lbl' }, isFmId(it.id) ? 'Giá' : it.isFixedPrice ? 'Mua ngay' : 'Hiện tại'), h('span', { class: 'price' }, yen(it.price))),
         cardShip(it) || h('div', { class: 'card-ship empty' }),
         h('div', { class: 'vnd' }, vnd(it.price + (it.shipFeeJpy || 0)), it.shipFeeJpy ? ' gồm ship' : ''),
         !it.isFixedPrice && it.buyNowPrice ? h('div', { class: 'card-sub' }, h('span', { class: 'lbl' }, 'Mua ngay'), h('b', {}, yen(it.buyNowPrice))) : h('div', { class: 'card-sub empty' })),
       h('div', { class: 'card-badges-inline badges' }, cardBadges(it)),
-      h('div', { class: 'card-meta' },
+      isFmId(it.id)
+        ? h('div', { class: 'card-meta' }, h('span', { class: 'fm-tag' }, 'フリマ'), h('span', {}, '♡ ', fmtCount(it.likeCount || 0)), h('span', {}, 'gồm ship Nhật'))
+        : h('div', { class: 'card-meta' },
         h('span', {}, h('i', { class: 'ic ic-bid', 'aria-hidden': 'true' }), it.isFixedPrice ? '–' : it.bids),
         left ? h('span', { class: left.soon ? 'soon' : null }, h('i', { class: 'ic ic-time', 'aria-hidden': 'true' }), left.ended ? 'Đã kết thúc' : left.text) : null)));
 }
@@ -1131,9 +1214,10 @@ async function renderItem(id) {
 
   rememberItem(item);
   const vi = item.vi || {};
-  document.title = `${vi.title || item.title} – Đấu giá Nhật | Omise`;
+  const fm = item.market === 'fm' || isFmId(item.id); // nhánh 2: Yahoo!フリマ (giá cố định, không có giờ kết thúc)
+  document.title = `${vi.title || item.title} – ${fm ? 'Mua hộ Yahoo!フリマ' : 'Đấu giá Nhật'} | Omise`;
   const topCat = item.categoryPath[0]?.id;
-  renderCatnav(CATEGORIES.some(([cid]) => String(cid) === String(topCat)) ? topCat : null);
+  renderCatnav(marketCats().some(([cid]) => String(cid) === String(topCat)) ? topCat : null);
   const allImages = [...item.images.map((x) => x.url), ...item.descriptionImages.filter((u) => !item.images.some((x) => x.url === u))];
 
   const closed = item.status && item.status !== 'open';
@@ -1144,7 +1228,7 @@ async function renderItem(id) {
   const countdowns = [];
   const makeCountdown = () => {
     const l = timeLeft(item.endTime);
-    const el = h('span', { class: `countdown${l?.soon ? ' soon' : ''}` }, closed ? 'Đã kết thúc' : l ? l.text : '—');
+    const el = h('span', { class: `countdown${l?.soon ? ' soon' : ''}` }, fm ? (closed ? 'Đã bán' : 'Giá cố định') : closed ? 'Đã kết thúc' : l ? l.text : '—');
     countdowns.push(el);
     return el;
   };
@@ -1159,7 +1243,13 @@ async function renderItem(id) {
   };
   const endLocal = item.endTime ? endShort() : '—';
   const endJp = item.endTime ? endShort('Asia/Tokyo') : '—';
-  const timeBox = h('div', { class: 'time-line', role: 'timer', 'aria-live': 'off' },
+  const timeBox = fm ? h('div', { class: `time-line fm-line${closed ? ' ended' : ''}` },
+    h('div', { class: 'tl-main' },
+      h('span', { class: 'tl-item' }, h('span', { class: 'fm-tag' }, 'フリマ'), '\u00a0Giá cố định'),
+      h('span', { class: 'tl-item' }, '♡\u00a0', h('b', {}, fmtCount(item.likeCount ?? item.watchCount ?? 0)), '\u00a0thích'),
+      item.shipSchedule ? h('span', { class: 'tl-item', title: item.shipSchedule }, '📦\u00a0', vi.shipSchedule || item.shipSchedule) : null,
+      item.startTime ? h('span', { class: 'tl-item tl-endtime' }, `Đăng ${formatDate(item.startTime)}`) : null))
+    : h('div', { class: 'time-line', role: 'timer', 'aria-live': 'off' },
     h('div', { class: 'tl-main' },
       isBuyNowOnly
         ? h('span', { class: 'tl-item' }, 'Số lượng\u00a0', h('b', {}, item.quantity))
@@ -1174,8 +1264,8 @@ async function renderItem(id) {
     timeBox.classList.toggle('soon', !ended && l.soon);
     return !ended;
   };
-  paintClock();
-  if (!closed) {
+  if (!fm) paintClock();
+  if (!closed && !fm) {
     ticker = setInterval(() => {
       const l = timeLeft(item.endTime);
       if (!l) return;
@@ -1201,21 +1291,22 @@ async function renderItem(id) {
     fact('Giá khởi điểm', isBuyNowOnly ? null : yen(item.initPrice)),
     fact('Lượt đấu giá', isBuyNowOnly ? null : `${item.bids} (${item.bidders} người)`),
     fact('Bắt đầu', formatDate(item.startTime)),
-    fact('Kết thúc', formatDate(item.endTime)),
-    fact('Tự động gia hạn', item.isAutomaticExtension ? 'Có' : 'Không'),
-    fact('Kết thúc sớm', item.isEarlyClosing ? 'Có thể' : 'Không'),
+    fm ? fact('Chợ', 'Yahoo!フリマ (giá cố định, đã gồm ship trong Nhật)') : null,
+    fm ? null : fact('Kết thúc', formatDate(item.endTime)),
+    fm ? null : fact('Tự động gia hạn', item.isAutomaticExtension ? 'Có' : 'Không'),
+    fm ? null : fact('Kết thúc sớm', item.isEarlyClosing ? 'Có thể' : 'Không'),
     fact('Phí vận chuyển', shippingPayer),
     fact('Cách gửi hàng', item.shippingMethods.length ? item.shippingMethods.map((m, i) => vi.shippingMethods?.[i] || m).join(', ') : null, item.shippingMethods.join('、')),
     fact('Thời gian gửi', vi.shipSchedule || item.shipSchedule, item.shipSchedule),
     fact('Gửi từ', vi.location || item.seller.location, item.seller.location),
     fact('Gửi quốc tế', item.isWorldwideDelivery ? 'Có' : 'Không (cần dịch vụ mua hộ)'),
-    fact('Lượt theo dõi', item.watchCount),
+    fact(fm ? 'Lượt thích' : 'Lượt theo dõi', item.watchCount),
     fact('Mã sản phẩm', item.id),
   ));
 
   const crumbs = h('nav', { class: 'crumbs', 'aria-label': 'Danh mục' },
-    h('a', { href: '/', 'data-link': true }, 'Trang chủ'),
-    item.categoryPath.map((c, i) => [' › ', h('a', { href: `/search?category=${c.id}`, 'data-link': true, title: c.name }, vi.categoryPath?.[i] || c.name)]));
+    h('a', { href: fm ? '/fm' : '/', 'data-link': true }, fm ? 'Yahoo!フリマ' : 'Trang chủ'),
+    item.categoryPath.map((c, i) => [' › ', h('a', { href: fm ? searchHref({ category: c.id }) : `/search?category=${c.id}`, 'data-link': true, title: c.name }, vi.categoryPath?.[i] || c.name)]));
 
   // --- Mô tả: bản dịch / song ngữ / bản gốc ---
   const descTranslated = vi.description;
@@ -1280,10 +1371,11 @@ async function renderItem(id) {
       vi.title && vi.title !== item.title ? h('p', { class: 'item-orig', lang: 'ja' }, item.title) : null),
     h('div', { class: 'panel' },
       h('div', { class: 'bb-badges badges' },
-        closed ? h('span', { class: 'badge badge-closed' }, 'Đã kết thúc') : null,
+        fm ? h('span', { class: 'badge badge-fm' }, 'Yahoo!フリマ') : null,
+        closed ? h('span', { class: 'badge badge-closed' }, fm ? 'Đã bán / ngừng bán' : 'Đã kết thúc') : null,
         vi.condition || item.condition ? h('span', { class: 'badge' }, vi.condition || item.condition) : null,
         item.seller.isStore ? h('span', { class: 'badge badge-store' }, 'Cửa hàng') : null,
-        item.chargeForShipping === 'seller' ? h('span', { class: 'badge badge-ship' }, 'Free ship nội địa') : null,
+        item.chargeForShipping === 'seller' ? h('span', { class: 'badge badge-ship' }, fm ? 'Đã gồm ship nội địa' : 'Free ship nội địa') : null,
         item.isAutomaticExtension ? h('span', { class: 'badge' }, 'Tự động gia hạn') : null,
         item.isAdult ? h('span', { class: 'badge' }, '18+') : null),
       h('div', { class: 'bb-price' },
@@ -1334,8 +1426,8 @@ async function renderItem(id) {
     !currentUser
       ? h('a', { class: 'btn btn-bid', href: `/register?next=${encodeURIComponent(location.pathname)}`, 'data-link': true }, 'Đăng ký')
       : serverConfig.bidsEnabled !== false && !closed
-        ? h('button', { class: 'btn btn-bid', type: 'button', onclick: () => bidBox.scrollIntoView({ behavior: 'smooth', block: 'center' }) }, 'Đặt giá')
-        : h('button', { class: 'btn', type: 'button', disabled: true }, closed ? 'Đã kết thúc' : 'Tạm ngừng đặt giá'));
+        ? h('button', { class: 'btn btn-bid', type: 'button', onclick: () => bidBox.scrollIntoView({ behavior: 'smooth', block: 'center' }) }, isBuyNowOnly ? 'Mua ngay' : 'Đặt giá')
+        : h('button', { class: 'btn', type: 'button', disabled: true }, closed ? (fm ? 'Đã bán' : 'Đã kết thúc') : 'Tạm ngừng đặt giá'));
   document.body.classList.add('has-mobile-bar');
 
   if (!closed) startLiveSync(item, bidBox);
@@ -1612,14 +1704,15 @@ async function renderBidBox(box, item, opts = {}) {
           : null));
     return;
   }
-  const tooLate = closed || new Date(item.endTime).getTime() - Date.now() < 5 * 60 * 1000;
-  const head = h('div', { class: 'bid-head' }, h('strong', {}, 'Đặt giá qua Omise'));
+  const fmItem = isFmId(item.id); // Yahoo!フリマ: giá cố định, không có giờ kết thúc
+  const tooLate = closed || (!fmItem && new Date(item.endTime).getTime() - Date.now() < 5 * 60 * 1000);
+  const head = h('div', { class: 'bid-head' }, h('strong', {}, fmItem ? 'Mua hộ qua Omise' : 'Đặt giá qua Omise'));
   const need = Math.max(serverConfig.bidMinBalanceVnd, serverConfig.bidDepositVnd);
-  const lateNotice = h('div', { class: 'notice' }, closed ? 'Phiên đấu giá đã kết thúc.' : 'Phiên còn dưới 5 phút, không kịp đặt giá hộ.');
+  const lateNotice = h('div', { class: 'notice' }, fmItem ? 'Sản phẩm đã được bán hoặc ngừng bán trên Yahoo!フリマ.' : closed ? 'Phiên đấu giá đã kết thúc.' : 'Phiên còn dưới 5 phút, không kịp đặt giá hộ.');
 
   if (!currentUser) {
     setChildren(box, head,
-      h('p', { class: 'bid-hint' }, `Cần số dư tối thiểu ${fmtVnd(need)}. Mỗi đơn giữ cọc ${fmtVnd(serverConfig.bidDepositVnd)}, hoàn lại nếu không thắng.`),
+      h('p', { class: 'bid-hint' }, fmItem ? 'Thanh toán toàn bộ (giá + phí dịch vụ) khi đặt mua; không mua được hoàn lại 100%.' : `Cần số dư tối thiểu ${fmtVnd(need)}. Mỗi đơn giữ cọc ${fmtVnd(serverConfig.bidDepositVnd)}, hoàn lại nếu không thắng.`),
       tooLate ? lateNotice : null,
       registerBtn(), loginLine());
     return;
@@ -1642,13 +1735,13 @@ async function renderBidBox(box, item, opts = {}) {
   if (won && !(opts.bidId && open)) {
     // Đã thắng phiên này: không cho đặt giá tiếp, chỉ dẫn tới đơn hàng (đồng bộ với giỏ hàng và Đơn đấu giá).
     setChildren(box, head, h('div', { class: 'won-box' },
-      h('div', { class: 'won-title' }, '🎉 Bạn đã thắng phiên đấu giá này'),
+      h('div', { class: 'won-title' }, fmItem ? '🎉 Omise đã mua được sản phẩm này cho bạn' : '🎉 Bạn đã thắng phiên đấu giá này'),
       h('div', {}, `Đơn ${won.code || `#${won.id}`} · giá thắng `, h('b', {}, yen(won.finalTotalJpy ?? won.finalPriceJpy))),
       h('a', { class: `btn btn-block ${won.status === 'won' ? 'btn-bid' : 'btn-primary'}`, href: '/orders', 'data-link': true },
         won.status === 'won' ? '💳 Thanh toán đơn hàng' : '📦 Xem đơn hàng')));
     const mb = document.querySelector('.mobile-bar button.btn-bid');
     if (mb) {
-      mb.textContent = '🎉 Đã thắng';
+      mb.textContent = fmItem ? '🎉 Đã mua' : '🎉 Đã thắng';
       mb.onclick = () => navigate('/orders');
     }
     return;
@@ -1657,7 +1750,7 @@ async function renderBidBox(box, item, opts = {}) {
   const mbBid = document.querySelector('.mobile-bar button.btn-bid');
   if (mbBid) {
     mbBid.classList.remove('mb-placed');
-    mbBid.textContent = open ? (open.buyNow ? 'Xem đơn' : 'Đổi giá') : 'Đặt giá';
+    mbBid.textContent = open ? (open.buyNow ? 'Xem đơn' : 'Đổi giá') : fmItem ? 'Mua ngay' : 'Đặt giá';
   }
 
   if (open) {
@@ -1744,10 +1837,11 @@ async function renderBidBox(box, item, opts = {}) {
   const noteIn = h('input', { type: 'text', maxlength: 500, placeholder: 'Ghi chú cho chúng tôi (không bắt buộc)', 'aria-label': 'Ghi chú' });
   const estBox = bidEstimate(st, item.shipping, itemTax(item));
   const est = estBox.el;
-  const update = () => estBox.update(stepper.value() ?? minBid);
+  const isBuyNowOnly = item.buyNowPrice && item.buyNowPrice === item.price && item.bids === 0 && item.initPrice === item.price;
+  // Giá cố định (Yahoo!フリマ / chỉ mua ngay): không có ô nhập giá, ước tính theo đúng giá bán.
+  const update = () => estBox.update(isBuyNowOnly ? item.buyNowPrice : stepper.value() ?? minBid);
   update();
   const err = h('div', { class: 'form-error', hidden: true });
-  const isBuyNowOnly = item.buyNowPrice && item.buyNowPrice === item.price && item.bids === 0 && item.initPrice === item.price;
   const canBuyNow = !!item.buyNowPrice && !isBuyNowOnly && item.buyNowPrice >= minBid;
   const submit = h('button', { class: 'btn btn-bid btn-lg btn-block', type: 'submit', disabled: !enough && !isBuyNowOnly }, isBuyNowOnly ? 'Mua ngay' : 'Đặt giá');
   // Mua ngay = trả trước toàn bộ: tiền hàng + phí đặt hộ (+ phí thanh toán) + ship nội địa nếu đã biết.
@@ -1765,7 +1859,7 @@ async function renderBidBox(box, item, opts = {}) {
   const confirmStep = (v, buyNow = false) => {
     const est2 = bidEstimate(st, item.shipping, itemTax(item));
     est2.update(v);
-    const back = h('button', { class: 'btn btn-block', type: 'button', onclick: () => setChildren(box, head, wonNotice, form) }, '‹ Quay lại sửa giá');
+    const back = h('button', { class: 'btn btn-block', type: 'button', onclick: () => setChildren(box, head, wonNotice, form) }, isBuyNowOnly ? '‹ Quay lại' : '‹ Quay lại sửa giá');
     const go = h('button', { class: `btn ${buyNow ? 'btn-buy' : 'btn-bid'} btn-lg btn-block`, type: 'button', onclick: async () => {
       go.disabled = true;
       back.disabled = true;
@@ -1781,7 +1875,7 @@ async function renderBidBox(box, item, opts = {}) {
         h('div', { class: 'bc-title' }, buyNow ? 'Xác nhận mua ngay' : 'Xác nhận đặt giá'),
         h('div', { class: 'bc-row' }, h('span', {}, buyNow ? 'Giá mua ngay' : 'Giá tối đa của bạn'), h('b', { class: 'price' }, yen(taxedPrice(item, v)))),
         itemTax(item) ? h('div', { class: 'small muted' }, `Đã gồm thuế ${itemTax(item)}% · giá đặt trên Yahoo (chưa thuế) ${yen(v)}`) : null,
-        h('div', { class: 'bc-row' }, h('span', {}, 'Giá hiện tại'), h('span', {}, yen(taxedPrice(item)), ` · ${item.bids} lượt`)),
+        isBuyNowOnly ? null : h('div', { class: 'bc-row' }, h('span', {}, 'Giá hiện tại'), h('span', {}, yen(taxedPrice(item)), ` · ${item.bids} lượt`)),
         est2.el,
         buyNow
           ? h('div', { class: 'bc-deposit bc-prepay' },
@@ -1798,7 +1892,7 @@ async function renderBidBox(box, item, opts = {}) {
                 reason: `Nạp thêm để mua ngay (cần ${fmtVnd(prepayVnd)}, số dư ${fmtVnd(data.balanceVnd)}).`,
               }) }, 'Nạp tiền'))
           : null,
-        buyNow ? h('div', { class: 'small muted' }, 'Omise sẽ mua ngay trên Yahoo cho bạn với giá trên (nếu sản phẩm còn).') : h('div', { class: 'small muted' }, 'Omise đặt giá trên Yahoo theo giá tối đa: chỉ trả giá vừa đủ để dẫn đầu, không phải trả hết giá tối đa.'),
+        buyNow ? h('div', { class: 'small muted' }, `Omise sẽ mua ngay trên ${fmItem ? 'Yahoo!フリマ' : 'Yahoo'} cho bạn với giá trên (nếu sản phẩm còn).`) : h('div', { class: 'small muted' }, 'Omise đặt giá trên Yahoo theo giá tối đa: chỉ trả giá vừa đủ để dẫn đầu, không phải trả hết giá tối đa.'),
         cErr, go, back));
   };
   const place = async (v, buyNow, errEl, expectedHoldVnd = null) => {
@@ -1834,6 +1928,7 @@ async function renderBidBox(box, item, opts = {}) {
   const form = h('form', { onsubmit: (e) => {
     e.preventDefault();
     err.hidden = true;
+    if (isBuyNowOnly) return confirmStep(item.buyNowPrice, true);
     const v = stepper.value();
     if (!v) {
       err.textContent = `Giá tối đa tối thiểu ${yen(taxedPrice(item, minBid))}.`;
@@ -1842,12 +1937,14 @@ async function renderBidBox(box, item, opts = {}) {
     }
     confirmStep(isBuyNowOnly ? item.buyNowPrice : v, isBuyNowOnly);
   } },
-  h('div', { class: 'field' }, h('span', { class: 'bid-amount-label' }, 'Giá đặt (giá tối đa bạn chấp nhận)', itemTax(item) ? h('small', {}, ` · đã gồm thuế ${itemTax(item)}%`) : null), stepper.el),
+  isBuyNowOnly
+    ? h('div', { class: 'bc-row fixed-price' }, h('span', {}, fmItem ? 'Giá bán (cố định)' : 'Giá mua ngay'), h('b', { class: 'price' }, yen(taxedPrice(item, item.buyNowPrice))))
+    : h('div', { class: 'field' }, h('span', { class: 'bid-amount-label' }, 'Giá đặt (giá tối đa bạn chấp nhận)', itemTax(item) ? h('small', {}, ` · đã gồm thuế ${itemTax(item)}%`) : null), stepper.el),
   h('label', { class: 'field' }, noteIn),
   est,
   h('div', { class: 'bid-balance' },
     'Số dư: ', h('b', {}, fmtBal(data.balanceVnd)),
-    enough ? null : [' · ', h('span', { class: 'warn-text' }, `cần tối thiểu ${fmtVnd(need)}`), ' · ',
+    enough || isBuyNowOnly ? null : [' · ', h('span', { class: 'warn-text' }, `cần tối thiểu ${fmtVnd(need)}`), ' · ',
       h('button', { class: 'link-btn', type: 'button', onclick: () => openTopupDialog(() => again(), {
         amount: need - data.balanceVnd,
         reason: `Nạp thêm để đủ số dư tối thiểu ${fmtVnd(need)} khi đặt giá (số dư ${fmtVnd(data.balanceVnd)}).`,

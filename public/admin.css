@@ -390,3 +390,4 @@ dialog form h3 { font-size: 14px; margin: 12px 0 6px; color: var(--muted); }
   .arow-acts .btn { min-height: 30px; padding: 0 8px; font-size: 12.5px; }
   .orow-chev { display: none; }
 }
+.badge.badge-fm { background: #ff0033; color: #fff; border-color: #ff0033; }

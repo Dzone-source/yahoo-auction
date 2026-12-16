@@ -247,7 +247,7 @@ export function autoBidAdminRouter() {
     const result = await query(
       `UPDATE bid_requests SET auto_status = 'queued', auto_account_id = ?, auto_requested_by = ?, auto_message = 'Đang chờ đến lượt…',
          auto_started_at = NULL, auto_finished_at = NULL
-       WHERE status = 'pending' AND auto_status NOT IN ('queued','running') AND id IN (${ids.map(() => '?').join(',')})`,
+       WHERE status = 'pending' AND auction_id NOT LIKE 'fm-%' AND auto_status NOT IN ('queued','running') AND id IN (${ids.map(() => '?').join(',')})`,
       [account.id, req.user.id, ...ids],
     );
     setImmediate(() => tick().catch((err) => console.error('auto-bid:', err)));

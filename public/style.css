@@ -1866,3 +1866,33 @@ img.img-fade.no-fade { transition: none; }
 .buy-note { margin-top: 6px; }
 .bc-prepay { border: 1px solid #f5c26b; background: #fff8e8; border-radius: var(--radius, 4px); padding: 10px 12px; }
 .bc-prepay b { color: var(--bid, #e9173d); }
+
+/* ---- Nhánh 2: Yahoo!フリマ – nút chuyển nhánh đối diện logo ---- */
+.market-switch {
+  display: inline-flex; align-items: center; gap: 7px; flex-shrink: 0; padding: 4px 10px 4px 4px;
+  border: 1px solid var(--border); border-radius: 999px; background: var(--surface, #fff); color: var(--text);
+  text-decoration: none !important; line-height: 1.1; transition: border-color .15s, box-shadow .15s;
+}
+.market-switch:hover { border-color: #ff0033; box-shadow: 0 1px 6px rgba(255, 0, 51, .15); }
+.market-switch:empty { display: none; }
+.ms-ico {
+  display: inline-grid; place-items: center; width: 34px; height: 34px; border-radius: 50%;
+  font-size: 10px; font-weight: 800; letter-spacing: -.5px; color: #fff; background: #ff0033;
+}
+.ms-ico.ms-auc { background: #1f2937; font-size: 16px; }
+.ms-text { display: flex; flex-direction: column; }
+.ms-text small { font-size: 10px; color: var(--muted); }
+.ms-text b { font-size: 13px; }
+@media (max-width: 760px) {
+  .market-switch { order: 2; padding: 3px 8px 3px 3px; gap: 5px; }
+  .ms-ico { width: 30px; height: 30px; }
+  .ms-text small { font-size: 9px; }
+  .ms-text b { font-size: 12px; }
+}
+body.market-fm .search-btn { background: #ff0033; border-color: #ff0033; }
+body.market-fm .catnav a.active { color: #ff0033; }
+.fm-tag { display: inline-block; padding: 0 5px; border-radius: 3px; background: #ff0033; color: #fff; font-size: 10px; font-weight: 700; line-height: 16px; }
+.badge.badge-fm { background: #ff0033; color: #fff; border-color: #ff0033; }
+.fm-points { margin: 10px 0 0; padding: 0; list-style: none; display: grid; gap: 4px; font-size: 14px; }
+.time-line.fm-line .tl-main { flex-wrap: wrap; }
+.bid-box .fixed-price { display: flex; justify-content: space-between; align-items: baseline; padding: 6px 0 10px; border-bottom: 1px dashed var(--border); margin-bottom: 8px; }

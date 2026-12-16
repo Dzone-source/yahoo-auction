@@ -79,6 +79,9 @@ export async function pageMeta(req) {
   } else if (p === '/terms') {
     m.title = `Điều khoản sử dụng & chính sách hoàn tiền | ${BRAND}`;
     m.description = 'Điều khoản dịch vụ đấu giá hộ Yahoo! Auctions Nhật Bản của Omise: tiền cọc, phí đặt hộ, thanh toán, vận chuyển và chính sách hoàn tiền.';
+  } else if (p === '/fm') {
+    m.title = `Mua hộ Yahoo!フリマ (PayPayフリマ) – đồ Nhật cũ giá cố định | ${BRAND}`;
+    m.description = 'Mua hộ hàng Yahoo!フリマ (PayPayフリマ) Nhật Bản: đồ cũ giá cố định đã gồm ship trong Nhật, thanh toán VND, ship về Việt Nam qua Omise.';
   } else if (p === '/search') {
     const q = clip(Array.isArray(req.query.q) ? req.query.q[0] : req.query.q, 80);
     const cat = CATEGORIES.find(([id]) => String(id) === String(req.query.category || ''));
@@ -119,10 +122,14 @@ export async function pageMeta(req) {
     }
     const open = item.status ? item.status === 'open' : true;
     const priceIn = Number(item.priceTaxIn) > Number(item.price) ? Number(item.priceTaxIn) : Number(item.price) || null;
-    m.title = `${clip(viTitle, 44)} – Đấu giá Nhật | ${BRAND}`;
-    const price = priceIn ? `Giá ${open ? 'hiện tại' : 'cuối'} ${priceIn.toLocaleString('ja-JP')} ¥. ` : '';
-    m.description = clip(`${price}${open ? 'Đặt giá hộ' : 'Phiên đã kết thúc:'} "${viTitle}" trên Yahoo! Auctions Nhật Bản qua Omise – mô tả tiếng Việt, thanh toán VND, ship về Việt Nam.`, 160);
-    if (item.images?.[0]) m.image = `${base}/img?url=${encodeURIComponent(item.images[0])}`;
+    const fm = item.market === 'fm';
+    m.title = `${clip(viTitle, 44)} – ${fm ? 'Mua hộ Yahoo!フリマ' : 'Đấu giá Nhật'} | ${BRAND}`;
+    const price = priceIn ? `Giá ${fm ? 'bán' : open ? 'hiện tại' : 'cuối'} ${priceIn.toLocaleString('ja-JP')} ¥. ` : '';
+    m.description = fm
+      ? clip(`${price}${open ? 'Mua hộ' : 'Đã bán:'} "${viTitle}" trên Yahoo!フリマ Nhật Bản qua Omise – giá cố định, thanh toán VND, ship về Việt Nam.`, 160)
+      : clip(`${price}${open ? 'Đặt giá hộ' : 'Phiên đã kết thúc:'} "${viTitle}" trên Yahoo! Auctions Nhật Bản qua Omise – mô tả tiếng Việt, thanh toán VND, ship về Việt Nam.`, 160);
+    const img0 = item.images?.[0]?.url || item.images?.[0];
+    if (typeof img0 === 'string') m.image = `${base}/img?url=${encodeURIComponent(img0)}`;
     // Phiên đã kết thúc: trang không còn giá trị tìm kiếm -> không lập chỉ mục (vẫn theo liên kết).
     if (!open || item.isAdult) m.robots = 'noindex, follow';
     const cat = (item.categoryPath || []).map((c) => CATEGORIES.find(([cid]) => String(cid) === String(c.id))).find(Boolean);

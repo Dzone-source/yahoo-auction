@@ -185,10 +185,11 @@ export function createApp() {
       const q = String(one(req.query.q) ?? '');
       const [page, sort, condition, type, min, max, category] = ['page', 'sort', 'condition', 'type', 'min', 'max', 'category']
         .map((k) => one(req.query[k]));
+      const market = one(req.query.market) === 'fm' ? 'fm' : undefined; // nhánh 2: Yahoo!フリマ
       const wantTranslate = req.query.translate === '1'; // mặc định không dịch: trình duyệt của khách tự dịch bằng Google
 
       // Người dùng dán link/mã sản phẩm vào ô tìm kiếm -> chuyển thẳng tới trang sản phẩm.
-      const directId = /auction\/|aID=/i.test(q) || /^[a-z]?\d{9,11}$/i.test(q.trim()) ? yahoo.parseAuctionId(q) : null;
+      const directId = /auction\/|aID=|paypayfleamarket|^fm-/i.test(q) || /^[a-z]?\d{9,11}$/i.test(q.trim()) ? yahoo.parseAuctionId(q) : null;
       if (directId) return res.json({ redirect: `/item/${directId}` });
 
       let query = q.trim();
@@ -211,7 +212,7 @@ export function createApp() {
 
       if (!query && !category) return res.status(400).json({ error: 'Hãy nhập từ khóa tìm kiếm.' });
 
-      const params = { q: query, page, sort, condition, type, min, max, category };
+      const params = market ? { market, q: query, page, sort, condition, min, max, category } : { q: query, page, sort, condition, type, min, max, category };
       const key = JSON.stringify(params);
       const data = await searchCache.wrap(key, () => yahoo.search(params));
       const result = {
@@ -394,7 +395,7 @@ export function createApp() {
     if (lp) html = html.replace(/<main id="app" class="wrap" tabindex="-1">[\s\S]*?<\/main>/, `<main id="app" class="wrap" tabindex="-1">${lp}</main>`);
     res.type('html').send(html);
   };
-  app.get(['/', '/search', '/item/:id', '/login', '/register', '/account', '/orders', '/terms', '/cart', '/shipping', '/process', '/forgot-password', '/reset-password', ...LANDING_SLUGS.map((s) => `/${s}`)], sendPage('index.html'));
+  app.get(['/', '/fm', '/search', '/item/:id', '/login', '/register', '/account', '/orders', '/terms', '/cart', '/shipping', '/process', '/forgot-password', '/reset-password', ...LANDING_SLUGS.map((s) => `/${s}`)], sendPage('index.html'));
   app.get(['/admin', '/admin/*'], sendPage('admin.html'));
 
   app.use('/api', (_req, res) => res.status(404).json({ error: 'Không tìm thấy API.' }));

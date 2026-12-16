@@ -1208,7 +1208,9 @@ async function queueAuto(ids) {
 const YAUCTION_ANDROID = 'jp.co.yahoo.android.yauction';
 const isAndroid = /Android/i.test(navigator.userAgent);
 const isIOS = /iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-const yahooWebUrl = (id) => `https://auctions.yahoo.co.jp/jp/auction/${encodeURIComponent(id)}`;
+const yahooWebUrl = (id) => (String(id).startsWith('fm-')
+  ? `https://paypayfleamarket.yahoo.co.jp/item/${encodeURIComponent(String(id).slice(3))}`
+  : `https://auctions.yahoo.co.jp/jp/auction/${encodeURIComponent(id)}`);
 function openYahooApp(auctionId) {
   const web = yahooWebUrl(auctionId);
   if (isAndroid) {
@@ -1220,7 +1222,8 @@ function openYahooApp(auctionId) {
 }
 function yahooItemLink(auctionId) {
   const web = yahooWebUrl(auctionId);
-  if (isAndroid || isIOS) {
+  // Hàng Yahoo!フリマ: mở trang web (Safari/Chrome tự hỏi mở app フリマ nếu đã cài).
+  if ((isAndroid || isIOS) && !String(auctionId).startsWith('fm-')) {
     return { href: web, onclick: (e) => { e.preventDefault(); openYahooApp(auctionId); } };
   }
   return { href: web, target: '_blank', rel: 'noopener' };
@@ -1233,8 +1236,10 @@ function taxInLine(jpy, pct) {
 }
 
 function bidActions(b) {
+  const fm = String(b.auctionId).startsWith('fm-');
   const yahoo = h('a', { class: `btn btn-sm${b.status === 'pending' ? ' btn-bid' : ''}`, ...yahooItemLink(b.auctionId) },
-    b.status === 'pending' ? (isAndroid || isIOS ? 'Mở app Yahoo để đặt giá ↗' : 'Mở Yahoo để đặt giá ↗') : 'Yahoo ↗');
+    fm ? (b.status === 'pending' ? 'Mở フリマ để mua ↗' : 'フリマ ↗')
+      : b.status === 'pending' ? (isAndroid || isIOS ? 'Mở app Yahoo để đặt giá ↗' : 'Mở Yahoo để đặt giá ↗') : 'Yahoo ↗');
   const btn = (label, onclick, cls = '', key = null) => h('button', { class: `btn btn-sm ${cls}`, type: 'button', 'data-act': key, onclick: async () => {
     try {
       await onclick();
@@ -1253,11 +1258,11 @@ function bidActions(b) {
   ], label, async (f) => setBidStatus(b, status, { adminNote: f.note.value, ...build(f) }));
 
   const list = [yahoo];
-  if (isIOS) list.push(h('a', { class: 'btn btn-sm btn-ghost', href: yahooWebUrl(b.auctionId), target: '_blank', rel: 'noopener', title: 'Mở bằng Safari (máy chưa cài ứng dụng Yahoo)' }, 'web ↗'));
+  if (isIOS && !fm) list.push(h('a', { class: 'btn btn-sm btn-ghost', href: yahooWebUrl(b.auctionId), target: '_blank', rel: 'noopener', title: 'Mở bằng Safari (máy chưa cài ứng dụng Yahoo)' }, 'web ↗'));
   const autoBusy = ['queued', 'running'].includes(b.auto?.status);
   if (autoBusy) return list;
   if (b.status === 'pending') {
-    if (autoInfo.autoBidEnabled) {
+    if (autoInfo.autoBidEnabled && !fm) {
       list.push(btn(autoInfo.autoBidDryRun ? '⚡ Tự đặt giá (chế độ thử)' : '⚡ Duyệt & tự đặt giá', () => {
         if (!autoInfo.autoBidDryRun && !confirm(`Tự đặt giá tối đa ${yen(b.maxBidJpy)} cho đơn #${b.id} trên Yahoo?`)) return;
         return queueAuto([b.id]);
@@ -1600,6 +1605,7 @@ async function renderBids(opts = {}) {
             b.payOverdue ? h('span', { class: 'badge badge-lost' }, '⌛ Quá hạn TT') : null,
             b.status === 'pending' && b.placedOnYahoo ? h('span', { class: 'badge badge-buy', title: 'Đơn đã đặt trên Yahoo, khách vừa đổi giá tối đa: cập nhật giá mới trên Yahoo' }, '↕ Khách đổi giá') : null,
             over && !b.buyNow ? h('span', { class: 'badge badge-lost', title: 'Giá Yahoo đã vượt giá tối đa của khách' }, 'Bị vượt') : null,
+            String(b.auctionId).startsWith('fm-') ? h('span', { class: 'badge badge-fm', title: 'Hàng Yahoo!フリマ (nhánh 2): mua giá cố định trên paypayfleamarket.yahoo.co.jp' }, 'フリマ') : null,
             b.buyNow ? h('span', { class: 'badge badge-buy', title: `Khách mua ngay, đã trả trước ${fmtVnd(b.depositVnd)}` }, '🛒 Mua ngay · đã trả trước') : null),
           h('div', { class: 'arow-title', title: b.title }, b.titleVi || b.title),
           h('div', { class: 'arow-sub small muted' }, h('b', { class: 'order-code' }, b.code), ' · ', b.user?.name || b.user?.email || '',

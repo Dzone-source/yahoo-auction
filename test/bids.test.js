@@ -13,7 +13,8 @@ let endIso = new Date(Date.now() + 3 * 86400e3).toISOString();
 // Mặc định coi như người bán cá nhân (không thuế); test thuế bật useTax để dùng giá gồm thuế 10% của shop.
 let useTax = false;
 let itemStatus = 'open';
-let buyNowJpy = 0; // > 0: sản phẩm có giá mua ngay
+let buyNowJpy = 0;
+let fmStatus = 'OPEN'; // trạng thái sản phẩm Yahoo!フリマ mẫu // > 0: sản phẩm có giá mua ngay
 let yahooFail = 0; // > 0: Yahoo trả HTTP này cho trang sản phẩm
 const itemHtml = () => {
   const html = fs.readFileSync(path.join(dir, 'item.html'), 'utf8')
@@ -29,6 +30,7 @@ globalThis.fetch = async (input, init = {}) => {
   const url = String(input);
   if (url.startsWith('http://127.0.0.1')) return realFetch(input, init);
   if (url.startsWith('https://auctions.yahoo.co.jp/jp/auction/u1253589055')) { yahooItemFetches++; return new Response(yahooFail ? 'err' : itemHtml(), { status: yahooFail || 200 }); }
+  if (url.startsWith('https://paypayfleamarket.yahoo.co.jp/item/z749112072')) return new Response(fs.readFileSync(path.join(dir, 'fleama-item.html'), 'utf8').replace(/"status": ?"OPEN"/, `"status":"${fmStatus}"`));
   if (url.startsWith('https://translate.googleapis.com/')) return Response.json([[['VI', 'x']]]);
   throw new Error(`unexpected fetch ${url}`);
 };
@@ -921,5 +923,38 @@ test('mua ngay: trả trước toàn bộ, tự ghi nhận thanh toán khi xác 
     assert.ok(r.data.bid.invoice.dueVnd > 0);
   } finally {
     buyNowJpy = 0;
+  }
+});
+
+test('Yahoo!フリマ (nhánh 2): chỉ mua giá cố định, trả trước toàn bộ, không có giờ kết thúc', async () => {
+  const c = client();
+  const reg = await c.post('/api/auth/register', { name: 'Khách FM', email: 'fm@example.com', password: 'secret123', phone: '0912345670', acceptTerms: true });
+  await admin.post(`/api/admin/users/${reg.data.user.id}/wallet`, { amountVnd: 2000000 });
+  const it = await c.get('/api/item/fm-z749112072');
+  assert.equal(it.status, 200, JSON.stringify(it.data));
+  assert.equal(it.data.market, 'fm');
+  assert.equal(it.data.shipping.status, 'free');
+  // Link Yahoo!フリマ dán vào ô tìm kiếm -> mở thẳng sản phẩm
+  assert.equal((await c.get(`/api/search?q=${encodeURIComponent('https://paypayfleamarket.yahoo.co.jp/item/z749112072')}`)).data.redirect, '/item/fm-z749112072');
+  // Không đặt giá kiểu đấu giá
+  assert.equal((await c.post('/api/bids', { auctionId: 'fm-z749112072', maxBidJpy: 5000 })).status, 400);
+  const r = await c.post('/api/bids', { auctionId: 'https://paypayfleamarket.yahoo.co.jp/item/z749112072', maxBidJpy: 4500, buyNow: true });
+  assert.equal(r.status, 201, JSON.stringify(r.data));
+  assert.equal(r.data.bid.auctionId, 'fm-z749112072');
+  assert.equal(r.data.bid.buyNow, true);
+  assert.equal(r.data.bid.depositVnd, r.data.bid.estimate.totalVnd);
+  assert.equal(r.data.bid.endTime, null);
+  // Tự đặt giá không áp dụng cho hàng フリマ
+  const q = await admin.post('/api/admin/bids/auto', { ids: [r.data.bid.id] });
+  assert.ok(q.status === 400 || q.data.queued === 0, JSON.stringify(q.data));
+  // Đã bán -> không đặt mua được
+  fmStatus = 'SOLD';
+  try {
+    await dbQuery("UPDATE bid_requests SET status = 'cancelled' WHERE auction_id = 'fm-z749112072'");
+    const sold = await c.post('/api/bids', { auctionId: 'fm-z749112072', maxBidJpy: 4500, buyNow: true });
+    assert.equal(sold.status, 400);
+    assert.match(sold.data.error, /đã được bán/);
+  } finally {
+    fmStatus = 'OPEN';
   }
 });
