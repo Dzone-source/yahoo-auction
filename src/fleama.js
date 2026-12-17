@@ -2,7 +2,7 @@
 // Trang cũng dùng Next.js: dữ liệu nằm trong <script id="__NEXT_DATA__"> (initialState của Redux).
 // Sản phẩm được trả về đúng dạng của yahoo.js (parseSearchHtml / parseItemHtml) để dùng chung trang sản phẩm,
 // giỏ hàng và đơn hàng. Mã trong hệ thống có tiền tố "fm-" (vd fm-z749112072) để phân biệt với phiên đấu giá.
-import { YahooError, extractNextData, fetchHtml, conditionVi } from './yahoo.js';
+import { YahooError, extractNextData, fetchHtml, conditionVi, buildSearchUrl, parseFleaFromAuctionsHtml } from './yahoo.js';
 
 export const FLEAMA_BASE = 'https://paypayfleamarket.yahoo.co.jp';
 export const FM_PREFIX = 'fm-';
@@ -181,18 +181,56 @@ export function parseFleamaItemHtml(html) {
   };
 }
 
+// Từ khóa tiếng Nhật thay cho danh mục Yahoo!フリマ khi phải tìm dự phòng qua Yahoo! Auctions.
+const FM_CAT_KEYWORD = {
+  13457: 'ファッション', 2511: 'ゲーム', 2502: 'スマホ', 2504: 'カメラ', 2505: '家電', 2510: '楽器', 2501: 'コスメ',
+  10002: '本', 2516: 'CD', 2517: 'DVD', 2512: 'スポーツ', 2513: 'アウトドア', 2497: 'ベビー', 2506: '家具',
+  2508: 'キッチン', 2503: '工具', 2514: '自転車', 2509: 'ペット', 2500: 'ヘルスケア', 2507: 'ガーデニング', 2498: '食品',
+};
+const AUC_SORT = { price_asc: 'buynow_asc', price_desc: 'price_desc', newest: 'newest' };
+
+// Trang tìm kiếm Yahoo!フリマ có khối kết quả nhưng trống mà không phải "không có kết quả" (isZeroMatch):
+// Yahoo!フリマ đang không trả kết quả cho máy chủ.
+function fleamaWithheld(html) {
+  try {
+    const search = stateOf(html)?.searchState?.search;
+    if (!search || search.isZeroMatch) return false;
+    return !search.result || (!(search.result.items || []).length && !num(search.result.totalResultsAvailable));
+  } catch {
+    return false;
+  }
+}
+
+// Nguồn dự phòng: hàng Yahoo!フリマ trong kết quả "Mua ngay" của Yahoo! Auctions (trang công khai, cùng mã hàng).
+export async function searchFleamaViaAuctions(params) {
+  const q = (params.q || '').trim() || FM_CAT_KEYWORD[params.category] || '';
+  if (!q) throw new YahooError('Hãy nhập từ khóa tìm kiếm.', 400);
+  const url = buildSearchUrl({ q, page: params.page, sort: AUC_SORT[params.sort], condition: params.condition, type: 'buynow', min: params.min, max: params.max });
+  const data = parseFleaFromAuctionsHtml(await fetchHtml(url));
+  if (params.sort === 'price_asc') data.items.sort((a, b) => a.price - b.price);
+  if (params.sort === 'price_desc') data.items.sort((a, b) => b.price - a.price);
+  return { ...data, sourceUrl: buildFleamaSearchUrl(params), market: 'fm', fallback: true };
+}
+
 export async function searchFleama(params) {
   if (!(params.q || '').replace(/[/\\.\s]/g, '') && !params.category) throw new YahooError('Hãy nhập từ khóa tìm kiếm.', 400);
   const url = buildFleamaSearchUrl(params);
   const html = await fetchHtml(url, { allow404: true });
+  if (fleamaWithheld(html)) {
+    console.warn(`fleama: Yahoo!フリマ không trả kết quả cho máy chủ – dùng kết quả "Mua ngay" của Yahoo! Auctions (${url})`);
+    return searchFleamaViaAuctions(params);
+  }
   try {
     return { ...parseFleamaSearchHtml(html), sourceUrl: url, market: 'fm' };
   } catch (err) {
-    console.warn(`fleama: tìm kiếm lỗi (${err.message}) – ${url} – ${html.length} byte`);
-    throw err;
+    console.warn(`fleama: tìm kiếm lỗi (${err.message}) – ${url} – ${html.length} byte – thử kết quả "Mua ngay" của Yahoo! Auctions`);
+    try {
+      return await searchFleamaViaAuctions(params);
+    } catch {
+      throw err;
+    }
   }
 }
-
 export async function getFleamaItem(id) {
   const fid = parseFleamaId(id);
   if (!fid) throw new YahooError('Mã sản phẩm không hợp lệ.', 400);
@@ -237,5 +275,21 @@ export async function diagnoseFleama(q = 'iphone') {
     out.error = `${err.cause?.code || ''} ${err.message}`.trim();
   }
   out.ms = Date.now() - t0;
+  // Nguồn dự phòng (Yahoo! Auctions) và thử mở trang một sản phẩm Yahoo!フリマ từ máy chủ.
+  out.fallback = { items: null, itemId: null, itemOk: null, itemTitle: null, error: null };
+  try {
+    const fb = await searchFleamaViaAuctions({ q });
+    out.fallback.items = fb.items.length;
+    const first = fb.items[0];
+    if (first) {
+      out.fallback.itemId = first.id;
+      const item = await getFleamaItem(first.id);
+      out.fallback.itemOk = true;
+      out.fallback.itemTitle = item.title?.slice(0, 80) || null;
+    }
+  } catch (err) {
+    out.fallback.itemOk = out.fallback.itemId ? false : null;
+    out.fallback.error = err.message;
+  }
   return out;
 }

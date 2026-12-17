@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseFleamaSearchHtml, parseFleamaItemHtml, buildFleamaSearchUrl, parseFleamaId, fleamaUrl } from '../src/fleama.js';
-import { parseAuctionId, getShipping } from '../src/yahoo.js';
+import { parseAuctionId, getShipping, parseFleaFromAuctionsHtml, parseSearchHtml } from '../src/yahoo.js';
 
 const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures');
 const read = (f) => fs.readFileSync(path.join(dir, f), 'utf8');
@@ -75,4 +75,19 @@ test('không có kết quả thật (404 + isZeroMatch) -> trống; 404 không c
   assert.deepEqual(r.items, []);
   assert.throws(() => parseFleamaSearchHtml(page({ isZeroMatch: false, searchParams: { query: 'x' } })), (e) => e.status === 503);
   assert.equal(new URL(buildFleamaSearchUrl({ q: 'a/b' })).pathname, '/search/a%20b');
+});
+
+test('dự phòng: hàng Yahoo!フリマ trong kết quả "Mua ngay" của Yahoo! Auctions -> mã fm-, giá mua ngay', () => {
+  const html = read('search.html').replace('"isFleamarketItem":false', '"isFleamarketItem":true');
+  const r = parseFleaFromAuctionsHtml(html);
+  assert.equal(r.items.length, 1);
+  const it = r.items[0];
+  assert.equal(it.id, 'fm-x1254170976');
+  assert.equal(it.market, 'fm');
+  assert.equal(it.price, 5800);
+  assert.equal(it.buyNowPrice, 5800);
+  assert.equal(it.endTime, null);
+  assert.equal(it.url, 'https://paypayfleamarket.yahoo.co.jp/item/x1254170976');
+  // Kết quả đấu giá thường vẫn bỏ hàng フリマ.
+  assert.ok(!parseSearchHtml(html).items.some((x) => x.id === 'x1254170976'));
 });

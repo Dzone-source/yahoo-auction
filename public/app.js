@@ -971,7 +971,7 @@ async function renderSearch(params) {
   // Tab hình thức bán kiểu Yahoo (Tất cả / Đấu giá / Mua ngay), sắp xếp bằng ô chọn.
   const curType = params.get('type') || '';
   const typeTabs = fm ? h('nav', { class: 'type-tabs', 'aria-label': 'Chợ' },
-    h('a', { class: 'active', 'aria-current': 'page', href: `/search?${params}`, 'data-link': true }, h('span', {}, 'Yahoo!フリマ'), h('small', {}, `${fmtCount(data.total)} sản phẩm`)),
+    h('a', { class: 'active', 'aria-current': 'page', href: `/search?${params}`, 'data-link': true }, h('span', {}, 'Yahoo!フリマ'), data.fallback ? null : h('small', {}, `${fmtCount(data.total)} sản phẩm`)),
     h('a', { href: (() => { const p = new URLSearchParams(params); ['market', 'page', 'sort', 'category'].forEach((k) => p.delete(k)); return `/search?${p}`; })(), 'data-link': true }, h('span', {}, 'Đấu giá Yahoo')))
     : h('nav', { class: 'type-tabs', 'aria-label': 'Hình thức bán' }, [['', 'Tất cả'], ['auction', 'Đấu giá'], ['buynow', 'Mua ngay']].map(([v, label]) =>
     h('a', { href: setParam('type', v), 'data-link': true, class: curType === v ? 'active' : null, 'aria-current': curType === v ? 'page' : null },
@@ -1059,13 +1059,17 @@ async function renderSearch(params) {
       jaBox, qviFailed,
       h('div', { class: 'results-head' },
         h('h1', {}, heading),
-        h('div', { class: 'sub' }, `${fmtCount(data.total)} sản phẩm · trang ${page}/${totalPages}`)),
+        h('div', { class: 'sub' }, data.fallback ? `Trang ${page}` : `${fmtCount(data.total)} sản phẩm · trang ${page}/${totalPages}`)),
       quickChips,
       h('div', { class: 'result-panel' },
         typeTabs,
         h('div', { class: 'toolbar' }, filterBtn, sortSelect, h('div', { class: 'view-toggle', role: 'group', 'aria-label': 'Kiểu hiển thị' }, viewBtns)),
       activeFilters.length ? h('div', { class: 'active-filters' }, activeFilters) : null,
       notice,
+      data.fallback ? h('div', { class: 'notice fm-fallback' },
+        'Yahoo!フリマ đang tạm không trả kết quả tìm kiếm cho Omise, nên đây là hàng Yahoo!フリマ tìm qua Yahoo! Auctions (có thể ít hơn trên Yahoo!フリマ). Bạn cũng có thể ',
+        h('a', { href: data.sourceUrl || 'https://paypayfleamarket.yahoo.co.jp/', target: '_blank', rel: 'noopener' }, 'tìm trực tiếp trên Yahoo!フリマ ↗'),
+        ' rồi dán link sản phẩm vào ô tìm kiếm.') : null,
       data.items.length
         ? grid
         : emptyHelp(),

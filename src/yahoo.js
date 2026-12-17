@@ -174,6 +174,43 @@ const isListing = (o) =>
 
 const isItemDetail = (o) => typeof o.auctionId === 'string' && 'title' in o && Array.isArray(o.img);
 
+// Hàng Yahoo!フリマ lẫn trong kết quả "Mua ngay" của Yahoo! Auctions (isFleamarketItem): dùng làm nguồn dự phòng
+// khi Yahoo!フリマ không trả kết quả tìm kiếm cho máy chủ. Mã hàng trùng mã trên Yahoo!フリマ -> "fm-" + auctionId.
+export function parseFleaFromAuctionsHtml(html) {
+  const data = extractNextData(html);
+  const state = data?.props?.pageProps?.initialState ?? data?.props?.initialState;
+  const listing = state?.search?.items?.listing ?? deepFind(data, isListing);
+  if (!listing) throw new YahooError('Không tìm thấy danh sách sản phẩm trong trang Yahoo.', 502);
+  const items = (listing.items || [])
+    .filter((it) => it && it.isFleamarketItem && /^[a-z]\d+$/i.test(it.auctionId || '') && numOrNull(it.buyNowPrice ?? it.price) > 0)
+    .map((it) => {
+      const price = numOrNull(it.buyNowPrice) || numOrNull(it.price);
+      return {
+        id: 'fm-' + it.auctionId,
+        market: 'fm',
+        title: it.title ?? '',
+        image: it.imageUrl || null,
+        price,
+        buyNowPrice: price,
+        bids: 0,
+        isFixedPrice: true,
+        endTime: null,
+        condition: it.itemCondition || null,
+        conditionVi: conditionVi(it.itemCondition),
+        freeShipping: false,
+        shipFeeJpy: 0,
+        shipFeeType: 'FREE',
+        isStore: false,
+        sellerRating: null,
+        watchCount: it.watchCount ?? 0,
+        likeCount: it.watchCount ?? 0,
+        isNew: false,
+        url: `https://paypayfleamarket.yahoo.co.jp/item/${it.auctionId}`,
+      };
+    });
+  return { total: numOrNull(listing.totalResultsAvailable) ?? items.length, pageSize: PAGE_SIZE, items, categories: [], currentCategory: null };
+}
+
 export function parseSearchHtml(html) {
   const data = extractNextData(html);
   const state = data?.props?.pageProps?.initialState ?? data?.props?.initialState;
