@@ -2,7 +2,8 @@
 // Trang cũng dùng Next.js: dữ liệu nằm trong <script id="__NEXT_DATA__"> (initialState của Redux).
 // Sản phẩm được trả về đúng dạng của yahoo.js (parseSearchHtml / parseItemHtml) để dùng chung trang sản phẩm,
 // giỏ hàng và đơn hàng. Mã trong hệ thống có tiền tố "fm-" (vd fm-z749112072) để phân biệt với phiên đấu giá.
-import { YahooError, extractNextData, fetchHtml, conditionVi, buildSearchUrl, parseFleaFromAuctionsHtml } from './yahoo.js';
+import { YahooError, extractNextData, fetchHtml, conditionVi, buildSearchUrl, parseFleaFromAuctionsHtml, PREFECTURES } from './yahoo.js';
+import { query } from './db.js';
 
 export const FLEAMA_BASE = 'https://paypayfleamarket.yahoo.co.jp';
 export const FM_PREFIX = 'fm-';
@@ -207,6 +208,8 @@ export async function searchFleamaViaAuctions(params) {
   if (!q) throw new YahooError('Hãy nhập từ khóa tìm kiếm.', 400);
   const url = buildSearchUrl({ q, page: params.page, sort: AUC_SORT[params.sort], condition: params.condition, type: 'buynow', min: params.min, max: params.max });
   const data = parseFleaFromAuctionsHtml(await fetchHtml(url));
+  rememberSnapshots(data.items);
+  data.items = data.items.map(({ snap, ...card }) => card); // eslint-disable-line no-unused-vars
   if (params.sort === 'price_asc') data.items.sort((a, b) => a.price - b.price);
   if (params.sort === 'price_desc') data.items.sort((a, b) => b.price - a.price);
   return { ...data, sourceUrl: buildFleamaSearchUrl(params), market: 'fm', fallback: true };
@@ -231,10 +234,113 @@ export async function searchFleama(params) {
     }
   }
 }
+// --- Trang chi tiết rút gọn ---
+// Khi Yahoo!フリマ không trả trang sản phẩm cho máy chủ, dựng trang từ dữ liệu của kết quả tìm kiếm
+// (ảnh, tiêu đề, giá, tình trạng, người bán). Lưu trong bộ nhớ và bảng fm_snapshots (giữ 30 ngày).
+const SNAP_MAX = 5000;
+const SNAP_OPEN_MS = 24 * 60 * 60 * 1000; // sau 24 giờ không thấy lại trong kết quả tìm kiếm: coi như không còn bán
+const snaps = new Map();
+let snapPurgedAt = 0;
+function rememberSnapshots(cards) {
+  const now = Date.now();
+  for (const c of cards) {
+    const { snap = {}, ...card } = c;
+    const v = { ...card, ...snap, seenAt: now };
+    snaps.delete(c.id);
+    snaps.set(c.id, v);
+    query('INSERT INTO fm_snapshots (id, data, seen_at) VALUES (?, ?, NOW()) ON DUPLICATE KEY UPDATE data = VALUES(data), seen_at = NOW()', [c.id, JSON.stringify(v)])
+      .catch(() => {});
+  }
+  while (snaps.size > SNAP_MAX) snaps.delete(snaps.keys().next().value);
+  if (now - snapPurgedAt > 60 * 60 * 1000) {
+    snapPurgedAt = now;
+    query('DELETE FROM fm_snapshots WHERE seen_at < NOW() - INTERVAL 30 DAY').catch(() => {});
+  }
+}
+async function loadSnapshot(id) {
+  if (snaps.has(id)) return snaps.get(id);
+  try {
+    const rows = await query('SELECT data, seen_at FROM fm_snapshots WHERE id = ?', [id]);
+    if (!rows[0]) return null;
+    const v = { ...JSON.parse(rows[0].data), seenAt: new Date(rows[0].seen_at).getTime() };
+    snaps.set(id, v);
+    return v;
+  } catch {
+    return null;
+  }
+}
+/** Dựng đối tượng sản phẩm (giống parseFleamaItemHtml) từ dữ liệu kết quả tìm kiếm. */
+export function itemFromSnapshot(v, now = Date.now()) {
+  const raw = v.id.slice(FM_PREFIX.length);
+  const open = now - (v.seenAt || 0) <= SNAP_OPEN_MS;
+  const img = v.fullImage || v.image;
+  return {
+    id: v.id,
+    market: 'fm',
+    url: `${FLEAMA_BASE}/item/${raw}`,
+    title: v.title || '',
+    productName: null,
+    status: open ? 'open' : 'closed',
+    sold: false,
+    limited: true, // trang rút gọn: chưa đọc được trang Yahoo!フリマ
+    snapshotAt: new Date(v.seenAt || now).toISOString(),
+    images: img ? [{ url: img, thumb: v.image || img, width: null, height: null }] : [],
+    descriptionHtml: '',
+    descriptionText: '',
+    descriptionImages: [],
+    price: v.price,
+    priceTaxIn: null,
+    taxRate: null,
+    taxPercent: 0,
+    initPrice: v.price,
+    buyNowPrice: v.price,
+    buyNowPriceTaxIn: null,
+    bids: 0,
+    bidders: 0,
+    quantity: 1,
+    watchCount: v.watchCount ?? 0,
+    likeCount: v.likeCount ?? 0,
+    startTime: v.startTime || null,
+    endTime: null,
+    isAutomaticExtension: false,
+    isEarlyClosing: false,
+    isFleaMarket: true,
+    isFixedPrice: true,
+    condition: v.condition || null,
+    conditionVi: v.conditionVi || conditionVi(v.condition),
+    chargeForShipping: 'seller',
+    shippingInput: 'NOW',
+    shipSchedule: null,
+    shippingMethods: [],
+    isWorldwideDelivery: false,
+    categoryPath: (v.categoryPath || []).filter((c) => c.id !== '0'),
+    brand: null,
+    isAdult: false,
+    seller: {
+      id: v.sellerId || null,
+      name: null,
+      isStore: false,
+      goodRating: v.sellerRating ?? null,
+      ratingCount: null,
+      location: PREFECTURES[v.prefCode] || null,
+      url: v.sellerId ? `${FLEAMA_BASE}/user/${v.sellerId}` : null,
+    },
+  };
+}
+
 export async function getFleamaItem(id) {
   const fid = parseFleamaId(id);
   if (!fid) throw new YahooError('Mã sản phẩm không hợp lệ.', 400);
-  return parseFleamaItemHtml(await fetchHtml(fleamaUrl(fid)));
+  try {
+    return parseFleamaItemHtml(await fetchHtml(fleamaUrl(fid)));
+  } catch (err) {
+    const v = await loadSnapshot(fid);
+    if (v) return itemFromSnapshot(v);
+    if (err instanceof YahooError && err.status === 404) {
+      throw new YahooError('Omise chưa đọc được sản phẩm này từ Yahoo!フリマ (có thể đã bị xóa, hoặc Yahoo!フリマ đang không trả trang cho máy chủ). Hãy tìm sản phẩm qua ô tìm kiếm chợ trời của Omise rồi mở lại.', 404);
+    }
+    throw err;
+  }
 }
 
 /**
@@ -286,6 +392,7 @@ export async function diagnoseFleama(q = 'iphone') {
       const item = await getFleamaItem(first.id);
       out.fallback.itemOk = true;
       out.fallback.itemTitle = item.title?.slice(0, 80) || null;
+      out.fallback.itemLimited = !!item.limited; // true: trang Yahoo!フリマ không đọc được, dùng dữ liệu kết quả tìm kiếm
     }
   } catch (err) {
     out.fallback.itemOk = out.fallback.itemId ? false : null;

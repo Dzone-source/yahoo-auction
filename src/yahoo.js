@@ -174,6 +174,12 @@ const isListing = (o) =>
 
 const isItemDetail = (o) => typeof o.auctionId === 'string' && 'title' in o && Array.isArray(o.img);
 
+// Ảnh thu nhỏ qua auc-pctr.c.yimg.jp/i/<host>/<đường dẫn>?w=300 -> ảnh gốc https://<host>/<đường dẫn>.
+export function fullImageUrl(u) {
+  const m = /^https:\/\/auc-pctr\.c\.yimg\.jp\/i\/(auctions\.c\.yimg\.jp\/[^?#]+)/.exec(u || '');
+  return m ? `https://${m[1]}` : u || null;
+}
+
 // Hàng Yahoo!フリマ lẫn trong kết quả "Mua ngay" của Yahoo! Auctions (isFleamarketItem): dùng làm nguồn dự phòng
 // khi Yahoo!フリマ không trả kết quả tìm kiếm cho máy chủ. Mã hàng trùng mã trên Yahoo!フリマ -> "fm-" + auctionId.
 export function parseFleaFromAuctionsHtml(html) {
@@ -206,6 +212,15 @@ export function parseFleaFromAuctionsHtml(html) {
         likeCount: it.watchCount ?? 0,
         isNew: false,
         url: `https://paypayfleamarket.yahoo.co.jp/item/${it.auctionId}`,
+        // Dữ liệu thêm để dựng trang chi tiết rút gọn khi không đọc được trang Yahoo!フリマ (không gửi cho khách).
+        snap: {
+          fullImage: fullImageUrl(it.imageUrl),
+          sellerId: it.seller?.userId || null,
+          sellerRating: it.seller?.goodRating ?? null,
+          prefCode: it.prefectureCode || null,
+          categoryPath: (it.categoryPath || []).filter((c) => c && c.id).map((c) => ({ id: String(c.id), name: c.name })),
+          startTime: it.startTime || null,
+        },
       };
     });
   return { total: numOrNull(listing.totalResultsAvailable) ?? items.length, pageSize: PAGE_SIZE, items, categories: [], currentCategory: null };

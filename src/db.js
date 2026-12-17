@@ -225,6 +225,13 @@ const SCHEMA = [
      forfeit_vnd   BIGINT NOT NULL DEFAULT 0,
      purged_at     DATETIME NOT NULL
    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+  // Thông tin sản phẩm Yahoo!フリマ đọc từ kết quả tìm kiếm (dùng khi trang chi tiết Yahoo!フリマ không đọc được).
+  `CREATE TABLE IF NOT EXISTS fm_snapshots (
+     id          VARCHAR(20) NOT NULL PRIMARY KEY,
+     data        TEXT NOT NULL,
+     seen_at     DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+     KEY idx_fm_seen (seen_at)
+   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
   `CREATE TABLE IF NOT EXISTS backups (
      id            INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
      started_at    DATETIME NOT NULL,

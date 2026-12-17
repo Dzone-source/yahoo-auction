@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parseFleamaSearchHtml, parseFleamaItemHtml, buildFleamaSearchUrl, parseFleamaId, fleamaUrl } from '../src/fleama.js';
+import { parseFleamaSearchHtml, parseFleamaItemHtml, buildFleamaSearchUrl, parseFleamaId, fleamaUrl, searchFleama, getFleamaItem } from '../src/fleama.js';
 import { parseAuctionId, getShipping, parseFleaFromAuctionsHtml, parseSearchHtml } from '../src/yahoo.js';
 
 const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures');
@@ -90,4 +90,33 @@ test('dự phòng: hàng Yahoo!フリマ trong kết quả "Mua ngay" của Yaho
   assert.equal(it.url, 'https://paypayfleamarket.yahoo.co.jp/item/x1254170976');
   // Kết quả đấu giá thường vẫn bỏ hàng フリマ.
   assert.ok(!parseSearchHtml(html).items.some((x) => x.id === 'x1254170976'));
+});
+
+test('Yahoo!フリマ chặn máy chủ (tìm kiếm trống + trang sản phẩm 404): tìm qua Yahoo! Auctions, trang chi tiết rút gọn', async () => {
+  const withheld = '<html><script id="__NEXT_DATA__" type="application/json">{"props":{"initialState":{"searchState":{"search":{"isZeroMatch":false,"result":{"items":[],"totalResultsAvailable":0}}}}}}</script></html>';
+  const auctions = read('search.html').replace('"isFleamarketItem":false', '"isFleamarketItem":true');
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u.startsWith('https://paypayfleamarket.yahoo.co.jp/search/')) return new Response(withheld, { status: 404 });
+    if (u.startsWith('https://paypayfleamarket.yahoo.co.jp/item/')) return new Response('<html>not found</html>', { status: 404 });
+    if (u.startsWith('https://auctions.yahoo.co.jp/search/search')) return new Response(auctions, { status: 200 });
+    throw new Error('unexpected ' + u);
+  };
+  try {
+    const r = await searchFleama({ q: 'switch-fallback-test' });
+    assert.equal(r.fallback, true);
+    assert.deepEqual(r.items.map((i) => i.id), ['fm-x1254170976']);
+    assert.equal(r.items[0].snap, undefined);
+    const item = await getFleamaItem('fm-x1254170976');
+    assert.equal(item.limited, true);
+    assert.equal(item.status, 'open');
+    assert.equal(item.price, 5800);
+    assert.equal(item.buyNowPrice, 5800);
+    assert.equal(item.seller.location, '大阪府');
+    assert.ok(item.images[0].url.startsWith('https://auctions.c.yimg.jp/images.auctions.yahoo.co.jp/'));
+    await assert.rejects(getFleamaItem('fm-z123456789'), (e) => e.status === 404);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
 });

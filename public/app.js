@@ -1324,7 +1324,7 @@ async function renderItem(id) {
       setChildren(descBody, h('div', { class: 'bilingual' },
         h('div', { class: 'col' }, descTranslated), h('div', { class: 'col', lang: 'ja' }, item.descriptionText)));
     } else {
-      const div = h('div', { class: 'desc-html', lang: 'ja', html: item.descriptionHtml || '<p>(Không có mô tả)</p>' });
+      const div = h('div', { class: 'desc-html', lang: 'ja', html: item.descriptionHtml || (item.limited ? '<p>(Mô tả xem trên Yahoo!フリマ – link ở trên)</p>' : '<p>(Không có mô tả)</p>') });
       div.querySelectorAll('img').forEach((el) => {
         attachImgFallback(el);
         el.style.cursor = 'zoom-in';
@@ -1372,7 +1372,11 @@ async function renderItem(id) {
       translateNotice,
       h('h1', { class: 'item-title' }, vi.title || item.title),
       item.stale ? h('div', { class: 'outbid-warn' }, '⚠️ Yahoo đang tạm không phản hồi, đây là thông tin lần cập nhật gần nhất (giá có thể đã thay đổi). Trang sẽ tự cập nhật khi Yahoo hoạt động lại.') : null,
-      vi.title && vi.title !== item.title ? h('p', { class: 'item-orig', lang: 'ja' }, item.title) : null),
+      vi.title && vi.title !== item.title ? h('p', { class: 'item-orig', lang: 'ja' }, item.title) : null,
+      item.limited ? h('div', { class: 'notice fm-fallback' },
+        `Yahoo!フリマ đang tạm không cho Omise đọc trang chi tiết, nên đây là thông tin rút gọn từ kết quả tìm kiếm (${new Date(item.snapshotAt).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' })}). Vui lòng `,
+        h('a', { href: item.url, target: '_blank', rel: 'noopener' }, 'xem mô tả và ảnh đầy đủ trên Yahoo!フリマ ↗'),
+        ' trước khi mua. Omise sẽ kiểm tra lại sản phẩm khi xử lý đơn.') : null),
     h('div', { class: 'panel' },
       h('div', { class: 'bb-badges badges' },
         fm ? h('span', { class: 'badge badge-fm' }, 'Yahoo!フリマ') : null,
