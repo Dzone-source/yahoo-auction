@@ -930,6 +930,12 @@ test('Yahoo!フリマ (nhánh 2): chỉ mua giá cố định, trả trước to
   const c = client();
   const reg = await c.post('/api/auth/register', { name: 'Khách FM', email: 'fm@example.com', password: 'secret123', phone: '0912345670', acceptTerms: true });
   await admin.post(`/api/admin/users/${reg.data.user.id}/wallet`, { amountVnd: 2000000 });
+  // Mặc định Yahoo!フリマ bị ẩn: không tìm kiếm, không nhận đơn.
+  assert.equal((await c.get('/api/config')).data.fleamaEnabled, false);
+  assert.equal((await c.get('/api/search?q=gtx&market=fm')).status, 404);
+  assert.equal((await c.post('/api/bids', { auctionId: 'fm-z749112072', maxBidJpy: 4500, buyNow: true })).status, 403);
+  assert.equal((await admin.put('/api/admin/settings', { fleamaEnabled: true })).status, 200);
+  assert.equal((await c.get('/api/config')).data.fleamaEnabled, true);
   const it = await c.get('/api/item/fm-z749112072');
   assert.equal(it.status, 200, JSON.stringify(it.data));
   assert.equal(it.data.market, 'fm');

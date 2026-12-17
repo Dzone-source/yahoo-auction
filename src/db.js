@@ -578,6 +578,8 @@ export async function getSettings() {
     // Khách chưa đăng nhập xem được trang chủ / danh mục / tìm kiếm, nhưng phải đăng ký mới xem chi tiết sản phẩm (mặc định bật).
     requireLoginItem: map.require_login_item !== '0',
     bidsEnabled: map.bids_enabled !== '0',
+    // Nhánh 2 Yahoo!フリマ: mặc định ẩn (Yahoo!フリマ có thể không trả dữ liệu cho máy chủ).
+    fleamaEnabled: map.fleama_enabled === '1',
     bidDepositVnd: Number(map.bid_deposit_vnd ?? DEFAULT_SETTINGS.bid_deposit_vnd),
     paymentDeadlineDays: Math.min(30, Math.max(1, Math.floor(Number(map.payment_deadline_days ?? DEFAULT_SETTINGS.payment_deadline_days)) || 3)),
     paymentAutoForfeit: map.payment_auto_forfeit === '1',

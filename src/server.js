@@ -139,6 +139,7 @@ export function createApp() {
         requireLogin: s.requireLogin,
         requireLoginItem: s.requireLoginItem,
         bidsEnabled: s.bidsEnabled,
+        fleamaEnabled: s.fleamaEnabled,
         emailVerifyRequired: s.emailVerifyRequired,
         bidDepositVnd: s.bidDepositVnd,
         bidMinBalanceVnd: s.bidMinBalanceVnd,
@@ -190,6 +191,9 @@ export function createApp() {
 
       // Người dùng dán link/mã sản phẩm vào ô tìm kiếm -> chuyển thẳng tới trang sản phẩm.
       const directId = /auction\/|aID=|paypayfleamarket|^fm-/i.test(q) || /^[a-z]?\d{9,11}$/i.test(q.trim()) ? yahoo.parseAuctionId(q) : null;
+      const fleamaOn = (await getSettings()).fleamaEnabled;
+      if (market === 'fm' && !fleamaOn) return res.status(404).json({ error: 'Yahoo!フリマ đang tạm ẩn.' });
+      if (directId?.startsWith('fm-') && !fleamaOn) return res.status(404).json({ error: 'Hiện chưa hỗ trợ sản phẩm Yahoo!フリマ.' });
       if (directId) return res.json({ redirect: `/item/${directId}` });
 
       let query = q.trim();

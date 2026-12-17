@@ -420,6 +420,7 @@ export function bidsRouter() {
     // Mặc cả (chỉ hàng Yahoo!フリマ): giữ tiền cọc như đặt giá; người bán đồng ý thì khách thanh toán theo giá đã trả.
     const offer = req.body?.offer === true;
     const buyNow = req.body?.buyNow === true && !offer;
+    if (auctionId.startsWith('fm-') && !s.fleamaEnabled) throw new HttpError(403, 'Hiện tạm ngừng nhận đơn Yahoo!フリマ.');
     if (offer && !auctionId.startsWith('fm-')) throw new HttpError(400, 'Chỉ hàng Yahoo!フリマ mới mặc cả được.');
     if (auctionId.startsWith('fm-') && !buyNow && !offer) throw new HttpError(400, 'Hàng Yahoo!フリマ chỉ mua theo giá cố định (Mua ngay) hoặc mặc cả.');
 

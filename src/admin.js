@@ -227,6 +227,9 @@ export function adminRouter() {
     if (body.requireLogin !== undefined) {
       await setSetting('require_login', body.requireLogin ? '1' : '0', req.user.id);
     }
+    if (body.fleamaEnabled !== undefined) {
+      await setSetting('fleama_enabled', body.fleamaEnabled ? '1' : '0', req.user.id);
+    }
     if (body.bidsEnabled !== undefined) {
       await setSetting('bids_enabled', body.bidsEnabled ? '1' : '0', req.user.id);
     }

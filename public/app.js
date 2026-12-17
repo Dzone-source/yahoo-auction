@@ -654,8 +654,12 @@ function renderRoute(opts) {
     return navigate(serverConfig.allowRegistration !== false ? `/register?next=${nextUrl}` : `/login?next=${nextUrl}`, { replace: true });
   }
   if (m) return renderItem(decodeURIComponent(m[1]));
-  if (pathname === '/search') return renderSearch(new URLSearchParams(search));
-  if (pathname === '/fm') return renderFmHome();
+  if (pathname === '/search') {
+    const sp = new URLSearchParams(search);
+    if (sp.get('market') === 'fm' && !serverConfig.fleamaEnabled) { sp.delete('market'); sp.delete('category'); return navigate(`/search?${sp}`, { replace: true }); }
+    return renderSearch(sp);
+  }
+  if (pathname === '/fm') return serverConfig.fleamaEnabled ? renderFmHome() : navigate('/', { replace: true });
   return renderHome();
 }
 
@@ -690,7 +694,8 @@ const searchHref = (params) => `/search?${new URLSearchParams(marketMode === 'fm
 function applyMarket() {
   // Trang không thuộc nhánh nào (Đơn, Ví, Giỏ…) giữ nguyên nhánh khách đang dùng.
   const neutral = !['/', '/fm', '/search'].includes(location.pathname) && !location.pathname.startsWith('/item/');
-  const next = neutral && marketMode ? marketMode : routeIsFm() ? 'fm' : 'auction';
+  const next = !serverConfig.fleamaEnabled ? 'auction' : neutral && marketMode ? marketMode : routeIsFm() ? 'fm' : 'auction';
+  marketSwitch.hidden = !serverConfig.fleamaEnabled; // Yahoo!フリマ tạm ẩn: không hiện nút chuyển nhánh
   if (next === marketMode) return;
   marketMode = next;
   const fm = next === 'fm';
