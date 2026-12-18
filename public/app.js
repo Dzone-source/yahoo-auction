@@ -4069,7 +4069,11 @@ const pageTr = (() => {
   const CACHE_KEY = 'trCache';
   const cache = new Map(Object.entries(store.get(CACHE_KEY, {})));
   const done = new Map(); // text node -> { orig, vi }
-  let on = store.get('pageTranslate', true);
+  // Mặc định luôn dịch Nhật -> Việt mỗi lần vào trang; khách bấm "Bản gốc" chỉ có hiệu lực trong tab đang mở.
+  const SESSION_KEY = 'dgn:pageTranslateOff';
+  try { localStorage.removeItem('dgn:pageTranslate'); } catch { /* bỏ qua */ }
+  let on = true;
+  try { on = sessionStorage.getItem(SESSION_KEY) !== '1'; } catch { /* bỏ qua */ }
   let busy = 0;
   let failed = false;
   let timer = null;
@@ -4330,7 +4334,7 @@ const pageTr = (() => {
       return;
     }
     on = !on;
-    store.set('pageTranslate', on);
+    try { if (on) sessionStorage.removeItem(SESSION_KEY); else sessionStorage.setItem(SESSION_KEY, '1'); } catch { /* bỏ qua */ }
     failed = false;
     if (on) pass();
     else restore();
