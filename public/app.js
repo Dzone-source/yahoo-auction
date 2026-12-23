@@ -1503,7 +1503,29 @@ async function renderItem(id) {
   const bidBox = h('div', { class: 'bid-box', id: 'bid-box' });
   renderBidBox(bidBox, item);
 
-  const buybox = h('div', { class: 'buybox' },
+  // Ba ô số liệu theo giao diện mới: giá (tiền Việt nổi bật), thời gian còn lại, số người đấu.
+  const stats = h('div', { class: 'item-stats' },
+    h('div', {}, h('span', { class: 'st-lbl' }, mainLabel),
+      h('strong', { class: 'st-vnd', 'data-live': 'price-vnd' }, vnd(taxedPrice(item))),
+      h('span', { class: 'st-sub' }, h('span', { 'data-live': 'price' }, yen(taxedPrice(item))), itemTax(item) ? ` · gồm thuế ${itemTax(item)}%` : '')),
+    fm ? h('div', {}, h('span', { class: 'st-lbl' }, 'Lượt thích'), h('strong', {}, fmtCount(item.likeCount ?? item.watchCount ?? 0)), h('span', { class: 'st-sub' }, item.shipSchedule ? (vi.shipSchedule || item.shipSchedule) : 'Giá cố định'))
+      : h('div', {}, h('span', { class: 'st-lbl' }, 'Còn lại'), h('strong', { class: 'st-left' }, makeCountdown()), h('span', { class: 'st-sub', title: `Giờ Nhật: ${endJp}` }, `Hết lúc ${endLocal}, giờ Việt Nam`)),
+    fm ? null : isBuyNowOnly
+      ? h('div', {}, h('span', { class: 'st-lbl' }, 'Số lượng'), h('strong', {}, item.quantity || 1), h('span', { class: 'st-sub' }, `${fmtCount(item.watchCount || 0)} người theo dõi`))
+      : h('div', {}, h('span', { class: 'st-lbl' }, 'Đang đấu'), h('strong', {}, `${item.bidders || 0} người`), h('span', { class: 'st-sub' }, h('span', { 'data-live': 'bids' }, item.bids), ` lượt, ${fmtCount(item.watchCount || 0)} người theo dõi`)));
+  const payDays = serverConfig.paymentDeadlineDays || 3;
+  const deposit = fmtVnd(serverConfig.bidDepositVnd || 0);
+  const notes = closed ? null : h('div', { class: 'item-notes' },
+    h('h2', {}, isBuyNowOnly || fm ? 'Cần biết trước khi mua' : 'Cần biết trước khi đặt giá'),
+    h('ul', {},
+      isBuyNowOnly || fm ? null : h('li', {}, 'Có người trả giá vào phút cuối thì phiên có thể tự kéo dài thêm.'),
+      h('li', {}, isBuyNowOnly || fm ? 'Khi Omise đã mua trên Yahoo, đơn không hủy được.' : 'Khi Omise đã đặt giá trên Yahoo, bạn không rút lại được.'),
+      isBuyNowOnly || fm ? null : h('li', {}, `Thắng thì trả tiền trong ${payDays} ngày. Quá hạn sẽ mất tiền cọc.`),
+      isBuyNowOnly || fm ? null : h('li', {}, `Không thắng, ${deposit} tiền cọc về ví ngay.`)),
+    h('p', {}, 'Chưa muốn đặt? ', h('a', { href: '/cart', 'data-link': true }, 'Xem giỏ hàng')),
+    serverConfig.zaloPhone ? h('p', {}, 'Chưa chắc món này ổn? ', h('a', { href: zaloUrl(serverConfig.zaloPhone), target: '_blank', rel: 'noopener' }, 'Nhờ Omise xem giúp qua Zalo')) : null);
+
+  const buybox = h('div', { class: 'buybox v2' },
     h('div', { class: 'item-head' },
       translateNotice,
       h('h1', { class: 'item-title' }, vi.title || item.title),
@@ -1522,13 +1544,8 @@ async function renderItem(id) {
         item.chargeForShipping === 'seller' ? h('span', { class: 'badge badge-ship' }, fm ? 'Đã gồm ship nội địa' : 'Free ship nội địa') : null,
         item.isAutomaticExtension ? h('span', { class: 'badge' }, 'Tự động gia hạn') : null,
         item.isAdult ? h('span', { class: 'badge' }, '18+') : null),
+      stats,
       h('div', { class: 'bb-price' },
-        h('div', { class: 'bb-row' },
-          h('span', { class: 'bb-label' }, mainLabel),
-          h('div', { class: 'bb-value' },
-            h('div', { class: 'price', 'data-live': 'price' }, yen(taxedPrice(item))),
-            h('div', { class: 'vnd', 'data-live': 'price-vnd' }, vnd(taxedPrice(item))),
-            itemTax(item) ? h('div', { class: 'tax' }, `Đã gồm thuế ${itemTax(item)}%`) : null)),
         hasBuyNow
           ? h('div', { class: 'bb-row' },
               h('span', { class: 'bb-label' }, 'Giá mua ngay'),
@@ -1551,6 +1568,7 @@ async function renderItem(id) {
       h('div', { class: 'bb-actions' },
         cartToggle(item),
         bidBox)),
+    notes,
     h('div', { class: 'panel seller-card' },
       h('h3', {}, 'Người bán'),
       h('div', { class: 'seller-name' },

@@ -2133,3 +2133,79 @@ a:hover { color: var(--accent); }
 .rrow-mprice { display: none; font-size: 18px; font-weight: 700; color: var(--price); }
 .rrow-mprice small { font-size: 12px; font-weight: 400; color: var(--muted); margin-left: 6px; }
 .result-panel .grid.rows { background: none !important; border: 0 !important; }
+
+/* Trang sản phẩm – giao diện mới */
+.item-layout { grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 32px; padding-top: 6px; }
+.buybox.v2 { position: static; }
+.buybox.v2 .item-title { font-size: 26px; line-height: 1.3; }
+.buybox.v2 .item-orig { font-size: 14px; color: var(--muted); }
+.buybox.v2 > .panel:not(.seller-card) { border: 0; border-radius: 0; overflow: visible; background: none; }
+.buybox.v2 .bb-badges { padding: 8px 0 0; }
+.item-stats { display: flex; flex-wrap: wrap; gap: 14px 36px; padding: 14px 0; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); margin-top: 10px; }
+.item-stats > div { display: flex; flex-direction: column; min-width: 0; }
+.st-lbl { font-size: 14px; color: var(--muted); }
+.item-stats strong { font-size: 30px; line-height: 1.2; font-weight: 700; font-variant-numeric: tabular-nums; }
+.item-stats .st-vnd { color: var(--price); }
+.st-sub { font-size: 14px; color: var(--muted); }
+.buybox.v2 .time-line:not(.fm-line) { display: none; }
+.buybox.v2 .bb-price { padding: 10px 0; border-bottom: 1px solid var(--line); }
+.buybox.v2 .bb-price:empty { display: none; }
+.buybox.v2 .bb-label { font-size: 14px; color: var(--text); }
+.buybox.v2 .bb-value .price.sm { font-size: 17px; }
+.buybox.v2 .bb-actions { padding: 14px 0 0; }
+.buybox.v2 .bid-box { border: 2px solid var(--accent); border-radius: 4px; padding: 18px 20px; background: var(--surface); }
+.buybox.v2 .bid-box:empty { display: none; }
+.buybox.v2 .bid-box .bid-est { background: var(--surface); color: var(--text); border: 0; border-top: 1px solid var(--border); border-radius: 0; padding: 10px 0 0; }
+.buybox.v2 .bid-box .bid-est .est-row > span:first-child { color: var(--text); }
+.buybox.v2 .bid-box .btn-bid, .buybox.v2 .bid-box .btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.item-notes { background: var(--surface-2); padding: 16px 20px; margin-top: 16px; font-size: 15px; }
+.item-notes h2 { margin: 0 0 6px; font-size: 16px; font-weight: 700; }
+.item-notes ul { margin: 0 0 8px; padding-left: 20px; }
+.item-notes li { padding: 2px 0; }
+.item-notes p { margin: 4px 0 0; }
+.item-notes a { font-weight: 600; }
+.buybox.v2 .seller-card { margin-top: 16px; border-radius: 4px; }
+.sec-tabs button { border-radius: 4px 4px 0 0; }
+.gallery-main { border-radius: 3px; background: #f0f1f3; }
+@media (max-width: 1024px) { .item-layout { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 760px) {
+  .buybox.v2 .item-title { font-size: 20px; }
+  .item-stats { gap: 10px 22px; }
+  .item-stats strong { font-size: 22px; }
+  .st-lbl, .st-sub { font-size: 13px; }
+  .buybox.v2 .bid-box { padding: 14px; }
+  .item-notes { padding: 14px; font-size: 14px; }
+}
+
+/* Đơn hàng, giỏ hàng, tài khoản, đăng nhập – giao diện mới */
+.item-stats { flex-wrap: nowrap; }
+.item-stats > div { flex: 1 1 0; }
+@media (max-width: 560px) { .item-stats { flex-wrap: wrap; } .item-stats > div { flex: 1 1 40%; } }
+.orders { max-width: none; padding-top: 18px; }
+.orders-head { align-items: center; margin-bottom: 14px; }
+.orders-head h1, .account h1, .account-title { font-size: 25px; line-height: 1.3; font-weight: 700; }
+.balance-chip { border-radius: 4px; background: none; border: 0; font-size: 15px; }
+.todo-box { background: var(--yellow-soft); border-color: var(--yellow-line); border-radius: 4px; padding: 14px 18px; }
+.todo-box h2 { font-size: 16px; }
+.otabs { border-bottom: 2px solid var(--accent); gap: 4px; background: none; }
+.otabs button { border: 1px solid var(--border); border-bottom: 0; border-radius: 4px 4px 0 0; background: var(--surface-2); color: var(--text); padding: 0 18px; min-height: 44px; font-size: 15px; font-weight: 600; margin: 0; }
+.otabs button[aria-pressed=true] { background: var(--accent); border-color: var(--accent); color: #fff; }
+.otabs button[aria-pressed=true] .seg-n { color: #fff; }
+.otabs button:hover { color: inherit; }
+.account { max-width: 860px; padding-top: 18px; }
+.account .panel, .orders .panel { border-radius: 4px; box-shadow: none; }
+.account h2 { font-size: 17px; font-weight: 700; padding-bottom: 8px; border-bottom: 2px solid var(--text); }
+.auth { padding: 32px 0 48px; }
+.auth-card { width: min(460px, 100%); padding: 28px; border-radius: 4px; box-shadow: none; }
+.auth-card h1 { font-size: 25px; }
+.btn { border-radius: 4px; }
+.btn-primary, .btn-bid { background: var(--accent); border-color: var(--accent); }
+.input, input.input, select.input, textarea.input { border-radius: 4px; }
+table.tbl th, .tx-table th { background: var(--surface-2); }
+@media (max-width: 760px) {
+  .orders, .account { padding-top: 12px; }
+  .orders-head h1, .account h1, .account-title { font-size: 21px; }
+  .otabs button { padding: 0 12px; font-size: 14px; white-space: nowrap; }
+  .auth { padding: 16px 0 28px; }
+  .auth-card { padding: 20px; border: 0; }
+}
