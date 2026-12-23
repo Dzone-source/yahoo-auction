@@ -3809,17 +3809,26 @@ function renderUserMenu() {
     setChildren(bar,
       h('a', { class: 'hlink hl-wallet', href: '/account#wallet', 'data-link': true, title: `Số dư ví: ${fmtBal(currentUser.balanceVnd)} – bấm để nạp tiền` }, 'Ví: ', h('b', {}, fmtVnd(currentUser.balanceVnd))),
       withOpen(h('a', { class: 'hlink hl-orders', href: '/orders', 'data-link': true, 'aria-current': location.pathname === '/orders' ? 'page' : null }, 'Đơn của tôi')),
-      withCount(h('a', { class: 'hlink hl-cart', href: '/cart', 'data-link': true, 'aria-current': location.pathname === '/cart' ? 'page' : null }, 'Giỏ hàng'), cartCountNow()),
+      cartLink(),
       currentUser.role === 'admin' ? h('a', { class: 'hlink hl-admin', href: '/admin' }, 'Quản trị') : null,
       h('a', { class: 'hlink hl-account', href: '/account', 'data-link': true, title: `${currentUser.name} (${currentUser.email})`, 'aria-current': location.pathname === '/account' ? 'page' : null }, 'Tài khoản'),
       h('button', { class: 'hlink hl-logout', type: 'button', onclick: logout, title: 'Đăng xuất' }, 'Thoát'));
   } else {
     setChildren(bar,
       h('a', { class: 'hlink hl-login', href: loginHref, 'data-link': true }, 'Đăng nhập'),
-      withCount(h('a', { class: 'hlink hl-cart', href: '/cart', 'data-link': true }, 'Giỏ hàng'), cartCountNow()),
+      cartLink(),
       serverConfig.allowRegistration ? h('a', { class: 'hl-register', href: registerHref, 'data-link': true }, 'Đăng ký', h('span', { class: 'hl-long' }, ' miễn phí')) : null);
   }
   renderTabbar();
+}
+// Liên kết giỏ hàng có biểu tượng xe đẩy nhỏ; số món nằm trên biểu tượng.
+const CART_SVG = '<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M3 6h3.2l3 13.2a2 2 0 0 0 2 1.6h11.6a2 2 0 0 0 2-1.5L27.5 11H8" fill="#fff4f5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="12" cy="26" r="2.3" fill="currentColor"/><circle cx="22" cy="26" r="2.3" fill="currentColor"/><path d="M14.2 14.6c.4.9 1.2 1.4 2.1 1.4s1.7-.5 2.1-1.4" fill="none" stroke="#c8102e" stroke-width="1.8" stroke-linecap="round"/><circle cx="13" cy="13" r=".9" fill="#c8102e"/><circle cx="19.6" cy="13" r=".9" fill="#c8102e"/></svg>';
+function cartLink() {
+  const n = cartCountNow();
+  const ico = h('span', { class: 'hl-cart-ico' });
+  ico.innerHTML = CART_SVG; // biểu tượng tĩnh
+  if (n > 0) ico.append(h('span', { class: 'hl-cart-n', 'aria-label': `${n} sản phẩm` }, n > 99 ? '99+' : n));
+  return h('a', { class: 'hlink hl-cart', href: '/cart', 'data-link': true, 'aria-current': location.pathname === '/cart' ? 'page' : null, title: 'Giỏ hàng – sản phẩm đã lưu' }, ico, h('span', {}, 'Giỏ hàng'));
 }
 // Số nhỏ cạnh liên kết header (giỏ hàng) / số đơn đang xử lý + chấm thông báo chưa đọc.
 function withCount(el, n) {

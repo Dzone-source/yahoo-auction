@@ -2246,3 +2246,13 @@ table.tbl th, .tx-table th { background: var(--surface-2); }
   .site-header.v2 .hdr-actions.logged .hlink { padding: 2px 0; }
   .site-header.v2 .hl-wallet, .site-header.v2 .hl-wallet b { color: var(--text); font-size: 14px; }
 }
+
+/* Biểu tượng giỏ hàng nhỏ, dễ thương */
+.hl-cart { gap: 6px; }
+.hl-cart-ico { position: relative; display: inline-flex; width: 24px; height: 24px; color: var(--accent); transition: transform .2s; }
+.hl-cart-ico svg { width: 100%; height: 100%; }
+.hl-cart:hover .hl-cart-ico { transform: rotate(-8deg) scale(1.08); }
+.hl-cart-n { position: absolute; top: -7px; right: -9px; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 9px; background: var(--accent); color: #fff; font-size: 10.5px; font-weight: 700; line-height: 17px; text-align: center; box-shadow: 0 0 0 2px var(--surface); }
+@media (max-width: 760px) { .site-header.v2 .hdr-actions .hl-cart { gap: 7px; padding-top: 6px; } .hl-cart-ico { width: 22px; height: 22px; } }
+@media (prefers-reduced-motion: reduce) { .hl-cart-ico { transition: none; } }
+.hl-cart { gap: 11px; } @media (max-width: 760px) { .site-header.v2 .hdr-actions .hl-cart { gap: 11px; } }
