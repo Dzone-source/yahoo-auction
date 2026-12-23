@@ -2274,3 +2274,12 @@ table.tbl th, .tx-table th { background: var(--surface-2); }
   .rrow-cart:active { transform: scale(.95); }
 }
 @media (prefers-color-scheme: dark) and (max-width: 760px) { .rrow-cart { background: #3a1f1f; border-color: #5a2a2a; } }
+
+/* Nút giỏ hàng ở hàng kết quả: "+" kèm biểu tượng giỏ; đã lưu thì "✓" */
+@media (max-width: 760px) {
+  .rrow-cart { gap: 2px; padding: 0 10px 0 9px; font-size: 18px; font-weight: 700; line-height: 1; }
+  .rrow-cart::after { content: none; }
+  .rrow-cart::before { content: "+"; }
+  .rrow-cart.in-cart::before { content: "✓"; font-size: 15px; }
+  .rrow-cart .cart-ico { width: 22px; height: 22px; }
+}

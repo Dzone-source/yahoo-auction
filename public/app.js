@@ -1254,6 +1254,7 @@ function rowCartBtn(it) {
   const btn = cartToggle({ id: it.id, title: it.title, images: it.image ? [{ thumb: it.image }] : [], price: it.price, endTime: it.endTime }, { compact: true });
   btn.className = `rrow-cart${btn.classList.contains('in-cart') ? ' in-cart' : ''}`;
   btn.querySelector('.cart-ico').innerHTML = CART_SVG; // biểu tượng tĩnh
+  btn.setAttribute('aria-label', 'Thêm vào giỏ hàng');
   return btn;
 }
 
