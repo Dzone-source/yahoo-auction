@@ -8,7 +8,7 @@
   <meta name="description" content="Omise đấu giá hộ Yahoo Auction, mua đồ Nhật cũ, xách tay hàng Nhật về Việt Nam: tìm bằng tiếng Việt, thanh toán VND, theo dõi đơn từng bước.">
   <!--/seo-->
   <meta name="referrer" content="no-referrer">
-  <meta name="theme-color" content="#b7282e">
+  <meta name="theme-color" content="#c8102e">
   <meta name="application-name" content="Omise">
   <meta name="apple-mobile-web-app-title" content="Omise">
   <link rel="icon" href="/favicon.ico" sizes="any">
@@ -22,7 +22,7 @@
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-  <header class="site-header">
+  <header class="site-header v2">
 
     <!-- Logo + tìm kiếm -->
     <div class="wrap header-main">
@@ -36,21 +36,20 @@
       <a id="market-switch" class="market-switch" href="/fm" hidden data-link aria-label="Chuyển sang Yahoo!フリマ"></a>
       <form id="search-form" class="searchbox" role="search" autocomplete="off">
         <div class="searchbox-row">
-          <select id="search-cat" class="search-cat" aria-label="Danh mục tìm kiếm">
+          <select id="search-cat" class="search-cat" aria-label="Danh mục tìm kiếm" hidden>
             <option value="">Tất cả danh mục</option>
           </select>
-          <input id="q" name="q" type="search" enterkeyhint="search" placeholder="Từ khóa, mã sản phẩm hoặc link Yahoo…" aria-label="Từ khóa tìm kiếm">
-          <button type="submit" class="search-btn" aria-label="Tìm kiếm"><span class="search-icon" aria-hidden="true"></span><span class="hide-sm">Tìm kiếm</span></button>
+          <input id="q" name="q" type="search" enterkeyhint="search" placeholder="Gõ tiếng Việt, ví dụ: máy ảnh cũ – hoặc dán link Yahoo" aria-label="Từ khóa tìm kiếm">
+          <button type="submit" class="search-btn" aria-label="Tìm kiếm">Tìm</button>
         </div>
-        <label class="qvi" title="Dịch từ khóa tiếng Việt/tiếng Anh sang tiếng Nhật bằng Google Dịch ngay trên máy bạn, rồi tìm trên Yahoo">
-          <input id="qvi" type="checkbox" checked> Dịch từ khóa sang tiếng Nhật
-        </label>
+        <p class="search-hint">Omise tự dịch từ khóa sang tiếng Nhật và quy đổi giá ra tiền Việt.</p>
+        <label class="qvi" hidden><input id="qvi" type="checkbox" checked> Dịch từ khóa sang tiếng Nhật</label>
       </form>
       <nav class="hdr-actions" id="hdr-actions" aria-label="Tài khoản"></nav>
     </div>
 
-    <!-- Thanh danh mục -->
-    <nav class="catnav" aria-label="Danh mục">
+    <!-- Menu chính -->
+    <nav class="catnav" aria-label="Menu chính">
       <div class="wrap catnav-inner" id="catnav"></div>
     </nav>
   </header>
@@ -59,9 +58,9 @@
 
   <footer class="site-footer">
     <div class="wrap footer-grid">
-      <div>
-        <strong>Omise – Đấu giá hộ Yahoo Nhật Bản</strong>
-        <p>Dịch vụ đấu giá hộ Yahoo! Auctions, mua đồ Nhật cũ và xách tay hàng Nhật về Việt Nam. Tìm hàng bằng tiếng Việt, thanh toán bằng VND, theo dõi đơn từng bước.</p>
+      <div class="footer-about">
+        <strong>Omise</strong>
+        <p>Đấu giá hộ Yahoo! Auctions, mua đồ Nhật cũ và xách tay hàng Nhật về Việt Nam.<br>© Omise · omise.vn</p>
       </div>
       <nav aria-label="Dịch vụ">
         <strong>Dịch vụ</strong>
@@ -74,14 +73,20 @@
       <nav aria-label="Hỗ trợ">
         <strong>Hỗ trợ</strong>
         <ul>
-          <li><a href="/process" data-link>Quy trình đấu giá</a></li>
-          <li><a href="/shipping" data-link>Bảng giá ship Nhật – Việt</a></li>
-          <li><a href="/terms" data-link>Điều khoản &amp; hoàn tiền</a></li>
+          <li><a href="/process" data-link>Cách mua hàng</a></li>
+          <li><a href="/shipping" data-link>Bảng giá ship</a></li>
+          <li><a href="/terms" data-link>Điều khoản, hoàn tiền</a></li>
         </ul>
       </nav>
+      <nav aria-label="Liên hệ" id="footer-contact">
+        <strong>Liên hệ</strong>
+        <ul></ul>
+      </nav>
     </div>
-    <div class="wrap footer-copy">© Omise · omise.vn</div>
   </footer>
+
+  <!-- Thanh tab dưới (điện thoại) -->
+  <nav class="tabbar" id="tabbar" aria-label="Điều hướng nhanh"></nav>
 
 
 

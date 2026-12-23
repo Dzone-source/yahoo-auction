@@ -701,7 +701,7 @@ function applyMarket() {
   const fm = next === 'fm';
   document.body.classList.toggle('market-fm', fm);
   setChildren(catSelect, h('option', { value: '' }, 'Tất cả danh mục'), marketCats().map(([id, name]) => h('option', { value: id }, name)));
-  qInput.placeholder = fm ? 'Tìm trên Yahoo!フリマ: từ khóa hoặc link…' : 'Từ khóa, mã sản phẩm hoặc link Yahoo…';
+  qInput.placeholder = fm ? 'Tìm trên Yahoo!フリマ: từ khóa hoặc link…' : (matchMedia('(max-width: 760px)').matches ? 'Gõ tiếng Việt hoặc dán link' : 'Gõ tiếng Việt, ví dụ: máy ảnh cũ – hoặc dán link Yahoo');
   marketSwitch.href = fm ? '/' : '/fm';
   marketSwitch.setAttribute('aria-label', fm ? 'Chuyển sang Đấu giá Yahoo' : 'Chuyển sang Yahoo!フリマ');
   marketSwitch.title = fm ? 'Đang ở Yahoo!フリマ (giá cố định) – bấm để về Đấu giá Yahoo' : 'Đang ở Đấu giá Yahoo – bấm để sang Yahoo!フリマ (đồ cũ giá cố định)';
@@ -719,12 +719,55 @@ function renderCatnav(activeId) {
       h('a', { href: '/process', 'data-link': true, class: 'catnav-ship' }, '📋 Quy trình'),
       h('a', { href: '/shipping', 'data-link': true, class: 'catnav-ship' }, '🚚 Bảng giá ship Nhật–Việt'));
   }
+  // Menu chính (theo thiết kế mới): Trang chủ · Đang đấu giá · Mua ngay · Cách mua hàng · Bảng giá ship.
+  // "Đang đấu giá" / "Mua ngay": giữ từ khóa / danh mục đang xem; chưa có thì mở danh mục mặc định.
+  const sp = new URLSearchParams(location.search);
+  const onSearch = location.pathname === '/search';
+  const typeHref = (type) => {
+    const p = new URLSearchParams();
+    if (onSearch && (sp.get('q') || sp.get('category'))) {
+      for (const k of ['q', 'qja', 'category', 'condition', 'min', 'max']) if (sp.get(k)) p.set(k, sp.get(k));
+    } else p.set('category', String(activeId || DEFAULT_CAT));
+    p.set('type', type);
+    if (type === 'auction' && !p.get('q')) p.set('sort', 'ending');
+    return `/search?${p}`;
+  };
+  const curType = onSearch ? sp.get('type') : null;
+  const item = (href, label, on) => h('a', { href, 'data-link': true, class: on ? 'active' : null, 'aria-current': on ? 'page' : null }, label);
   setChildren(catnav,
-    h('a', { href: '/', 'data-link': true, class: location.pathname === '/' ? 'active' : null }, 'Trang chủ'),
-    CATEGORIES.map(([id, name]) =>
-      h('a', { href: `/search?category=${id}`, 'data-link': true, class: String(activeId) === String(id) ? 'active' : null }, name)),
-    h('a', { href: '/process', 'data-link': true, class: `catnav-ship${location.pathname === '/process' ? ' active' : ''}` }, '📋 Quy trình đấu giá'),
-    h('a', { href: '/shipping', 'data-link': true, class: `catnav-ship${location.pathname === '/shipping' ? ' active' : ''}` }, '🚚 Bảng giá ship Nhật–Việt'));
+    item('/', 'Trang chủ', location.pathname === '/'),
+    item(typeHref('auction'), 'Đang đấu giá', curType === 'auction' || (location.pathname.startsWith('/item/') && !lastItemFixed)),
+    item(typeHref('buynow'), 'Mua ngay', curType === 'buynow' || (location.pathname.startsWith('/item/') && lastItemFixed)),
+    item('/process', 'Cách mua hàng', location.pathname === '/process'),
+    item('/shipping', 'Bảng giá ship', location.pathname === '/shipping'));
+  renderTabbar();
+}
+const DEFAULT_CAT = 23632; // Điện tử, AV, máy ảnh
+let lastItemFixed = false; // trang sản phẩm đang xem là hàng "Mua ngay" (để tô menu)
+
+// Thanh tab dưới cùng trên điện thoại: Trang chủ · Tìm hàng · Đơn · Ví.
+function renderTabbar() {
+  const bar = document.getElementById('tabbar');
+  if (!bar) return;
+  const path = location.pathname;
+  const ico = (d) => {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.innerHTML = d; // đường vẽ tĩnh
+    return svg;
+  };
+  const tab = (href, label, icon, on, extra) => h('a', { href, 'data-link': true, class: on ? 'active' : null, 'aria-current': on ? 'page' : null, onclick: extra }, ico(icon), h('span', {}, label));
+  const open = Number(currentUser?.openOrders) || 0;
+  const orders = tab('/orders', 'Đơn', '<path d="M12 3 3 7.5v9L12 21l9-4.5v-9z M3 7.5 12 12l9-4.5 M12 12v9" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>', path === '/orders');
+  if (open > 0) orders.append(h('i', { class: 'tab-badge' }, open > 99 ? '99+' : open));
+  setChildren(bar,
+    tab('/', 'Trang chủ', '<path d="M4 10.5 12 4l8 6.5V20h-5.5v-6h-5v6H4z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>', path === '/'),
+    tab(path === '/search' ? location.pathname + location.search : '/search', 'Tìm hàng', '<circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m15.5 15.5 5 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>', path === '/search' || path.startsWith('/item/'), (e) => {
+      if (path !== '/search') { e.preventDefault(); e.stopPropagation(); window.scrollTo({ top: 0, behavior: 'smooth' }); qInput.focus(); }
+    }),
+    orders,
+    tab('/account#wallet', 'Ví', '<rect x="3" y="6" width="18" height="13" rx="2" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M3 10h18M16 14.5h2" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>', path === '/account'));
 }
 
 function renderRateBadge() {
@@ -758,30 +801,90 @@ function renderHome() {
   catSelect.value = '';
   renderCatnav(null);
   const recent = store.get('recent', []);
-  setChildren(app, h('div', { class: 'home' },
-    h('section', { class: 'home-hero' },
-      h('h1', {}, 'Đấu giá hộ Yahoo Nhật Bản – mua đồ Nhật cũ, xách tay hàng Nhật'),
-      h('p', {}, 'Tìm hàng trên Yahoo! Auctions bằng tiếng Việt, đặt giá hộ, thanh toán VND và ship về Việt Nam.')),
-    h('section', {},
-      h('div', { class: 'section-head' }, h('h2', {}, 'Danh mục')),
-      h('div', { class: 'cat-grid' }, CATEGORIES.map(catLink))),
-    recent.length
-      ? h('section', { class: 'section' },
-          h('div', { class: 'section-head' },
-            h('h2', {}, 'Đã xem gần đây'),
-            h('button', { class: 'link-btn small', type: 'button', onclick: () => { store.set('recent', []); renderHome(); } }, 'Xóa lịch sử')),
-          h('div', { class: 'hscroll' }, recent.map(miniCard)))
-      : null,
-    // Dịch vụ chính (liên kết tới các trang giới thiệu – tốt cho người đọc lẫn Google).
-    h('section', { class: 'section home-services' },
-      h('div', { class: 'section-head' }, h('h2', {}, 'Dịch vụ của Omise')),
-      h('div', { class: 'svc-grid' }, [
-        ['/dau-gia-ho-yahoo', '🔨', 'Đấu giá hộ Yahoo', 'Đặt giá tối đa, chúng tôi đấu giá thay bạn trên Yahoo! Auctions Nhật Bản.'],
-        ['/xach-tay-hang-nhat', '✈️', 'Xách tay hàng Nhật', 'Mua hộ hàng Nhật (cả "Mua ngay"), gom kho Nhật và ship về Việt Nam.'],
-        ['/mua-do-nhat-cu', '♻️', 'Mua đồ Nhật cũ', 'Săn đồ second-hand Nhật chất lượng tốt, giá rẻ từ người bán Nhật.'],
-        ['/process', '📋', 'Quy trình đấu giá', 'Từng bước từ nạp tiền, đặt giá tới nhận hàng tại kho.'],
-      ].map(([href, ico, t, d]) => h('a', { class: 'svc-card', href, 'data-link': true },
-        h('span', { class: 'svc-ico', 'aria-hidden': 'true' }, ico), h('b', {}, t), h('span', {}, d)))))));
+  const deposit = fmtVnd(serverConfig.bidMinBalanceVnd || serverConfig.bidDepositVnd || 0);
+  const payDays = serverConfig.paymentDeadlineDays || 3;
+  const steps = [
+    [`Nạp ví từ ${deposit}`, 'Đây là tiền cọc. Không thắng thì hoàn về ví ngay.'],
+    ['Tìm món bạn thích', 'Gõ tiếng Việt hoặc dán link Yahoo vào ô tìm kiếm.'],
+    ['Nhập giá cao nhất bạn chịu trả', 'Omise đấu giá thay bạn và báo khi có người trả hơn.'],
+    ['Thắng thì trả tiền, chờ hàng về', `Thanh toán trong ${payDays} ngày, nhận tại kho hoặc giao tận nơi.`],
+  ];
+
+  // Hàng đang đấu giá (danh mục mặc định) theo 3 tab.
+  const TABS = [['end', 'Sắp hết giờ', { sort: 'ending', type: 'auction' }], ['hot', 'Nhiều người đấu', { sort: 'bids_desc', type: 'auction' }], ['low', 'Giá thấp nhất', { sort: 'price_asc', type: 'auction' }]];
+  let tab = store.get('homeTab', 'end');
+  if (!TABS.some(([k]) => k === tab)) tab = 'end';
+  const tabBar = h('div', { class: 'h-tabs', role: 'tablist' });
+  const grid = h('div', { class: 'h-grid' });
+  const more = h('a', { class: 'btn-outline h-more', 'data-link': true }, 'Xem thêm hàng');
+  const loadTab = async () => {
+    const [, , q] = TABS.find(([k]) => k === tab);
+    const params = new URLSearchParams({ category: String(DEFAULT_CAT), ...q });
+    more.href = `/search?${params}`;
+    setChildren(tabBar, TABS.map(([k, label]) => h('button', { type: 'button', role: 'tab', 'aria-selected': String(k === tab), class: k === tab ? 'on' : null, onclick: () => { if (k !== tab) { tab = k; store.set('homeTab', k); loadTab(); } } }, label)));
+    setChildren(grid, Array.from({ length: 8 }, () => h('div', { class: 'h-card skel' }, h('div', { class: 'skeleton h-img' }), h('div', { class: 'skeleton', style: 'height:14px;margin-top:8px' }), h('div', { class: 'skeleton', style: 'height:18px;width:60%;margin-top:6px' }))));
+    try {
+      const data = await cachedApi(`/api/search?${params}`);
+      if (!document.body.contains(grid)) return;
+      setChildren(grid, data.items.slice(0, 8).map(homeCard));
+      if (!data.items.length) setChildren(grid, h('p', { class: 'muted' }, 'Chưa có hàng để hiện.'));
+    } catch (ex) {
+      setChildren(grid, h('p', { class: 'muted' }, `Chưa tải được hàng từ Yahoo (${ex.message}). `, h('a', { href: more.href, 'data-link': true }, 'Thử mở trang tìm kiếm')));
+    }
+  };
+
+  const shipBox = h('div', { class: 'h-side-block', id: 'phi-ship' }, h('h2', {}, 'Phí ship Nhật – Việt'), h('div', { class: 'skeleton', style: 'height:90px' }));
+  cachedApi('/api/shipping-rates').then((d) => {
+    const rows = [...new DOMParser().parseFromString(d.html || '', 'text/html').querySelectorAll('table tbody tr')]
+      .map((tr) => [...tr.querySelectorAll('td')].map((td) => td.textContent.trim()))
+      .filter((c) => c.length >= 2 && /^\d/.test(c[0]) && /kg/i.test(c[0]) && /₫|đ/.test(c[1]))
+      .slice(0, 4);
+    setChildren(shipBox, h('h2', {}, 'Phí ship Nhật – Việt'),
+      rows.length ? h('table', { class: 'h-ship' }, h('tbody', {}, rows.map(([w, r]) => h('tr', {}, h('th', { scope: 'row' }, w.replace(/kg\s*[–-]\s*/i, ' – ').replace(/\s*trở lên/i, '+')), h('td', {}, r))))) : null,
+      h('p', { class: 'h-note' }, 'Dưới 1 kg tính 1 kg. Điện thoại, máy ảnh, laptop… có phụ thu. ', h('a', { href: '/shipping', 'data-link': true }, 'Xem bảng đầy đủ')));
+  }).catch(() => setChildren(shipBox, h('h2', {}, 'Phí ship Nhật – Việt'), h('a', { href: '/shipping', 'data-link': true }, 'Xem bảng giá ship')));
+
+  setChildren(app, h('div', { class: 'home v2' },
+    h('section', { class: 'h-how', id: 'cach-mua' },
+      h('div', { class: 'h-how-head' }, h('h1', {}, 'Mua đồ Nhật trên Yahoo! Auctions, không cần biết tiếng Nhật'), h('a', { href: '/process', 'data-link': true }, 'Xem hướng dẫn đầy đủ')),
+      h('ol', {}, steps.map(([t, d], i) => h('li', {}, h('span', { class: 'h-num' }, i + 1), h('div', {}, h('strong', {}, t), h('div', { class: 'h-sub' }, d)))))),
+    h('div', { class: 'h-cols' },
+      h('nav', { class: 'h-cats', 'aria-label': 'Danh mục' },
+        h('h2', {}, 'Danh mục'),
+        h('div', {}, CATEGORIES.map(([id, name]) => h('a', { href: `/search?category=${id}`, 'data-link': true }, name)))),
+      h('section', { class: 'h-main', 'aria-label': 'Hàng đang đấu giá' },
+        tabBar, grid, more,
+        recent.length
+          ? h('div', { class: 'h-recent' },
+              h('div', { class: 'section-head' }, h('h2', {}, 'Đã xem gần đây'),
+                h('button', { class: 'link-btn small', type: 'button', onclick: () => { store.set('recent', []); renderHome(); } }, 'Xóa lịch sử')),
+              h('div', { class: 'hscroll' }, recent.map(miniCard)))
+          : null),
+      h('aside', { class: 'h-side' },
+        serverConfig.zaloPhone
+          ? h('div', { class: 'h-help' }, h('h2', {}, 'Lần đầu mua hàng Nhật?'), h('p', {}, 'Gửi link món hàng qua Zalo, Omise xem giúp và báo giá cho bạn.'),
+            h('a', { class: 'btn-blue', href: zaloUrl(serverConfig.zaloPhone), target: '_blank', rel: 'noopener' }, 'Hỏi Omise qua Zalo'))
+          : null,
+        h('div', { class: 'h-side-block' }, h('h2', {}, 'Từ hay gặp'),
+          h('dl', { class: 'h-terms' },
+            h('dt', {}, 'Giá hiện tại'), h('dd', {}, 'Giá cao nhất lúc này. Có thể còn tăng.'),
+            h('dt', {}, 'Mua ngay'), h('dd', {}, 'Trả đúng giá này là mua được, không phải đấu.'),
+            h('dt', {}, 'Giá tối đa'), h('dd', {}, 'Mức cao nhất bạn chịu trả cho món hàng.'))),
+        shipBox))));
+  loadTab();
+}
+
+// Thẻ sản phẩm trang chủ: giá tiền Việt nổi bật, yên và ship ở dòng phụ.
+function homeCard(it) {
+  const left = timeLeftShort(it.endTime);
+  const today = left && !left.ended && new Date(it.endTime).toDateString() === new Date().toDateString();
+  const ship = it.freeShipping ? 'free ship Nhật' : it.shipFeeJpy ? `+ ship ${yen(it.shipFeeJpy)}` : 'ship trả sau';
+  return h('a', { class: 'h-card', href: `/item/${it.id}`, 'data-link': true, title: it.title },
+    h('span', { class: 'h-img' }, it.image ? img(it.image) : null, today ? h('span', { class: 'h-today' }, 'Hết hạn hôm nay') : null),
+    h('span', { class: 'h-name' }, it.title),
+    h('strong', { class: 'h-vnd' }, vnd(it.price)),
+    h('span', { class: 'h-yen' }, `${yen(it.price)} · ${ship}`),
+    h('span', { class: 'h-meta' }, it.isFixedPrice ? 'Mua ngay' : `${it.bids} lượt`, left ? (left.ended ? ' · đã kết thúc' : ` · còn ${left.text}`) : ''));
 }
 
 // ---- Nhánh 2: trang chủ Yahoo!フリマ ------------------------------------------------
@@ -837,7 +940,7 @@ const SORT_OPTIONS = [
 ];
 const FM_SORT_OPTIONS = [['recommended', 'Đề xuất'], ['newest', 'Mới đăng'], ['price_asc', 'Giá thấp nhất'], ['price_desc', 'Giá cao nhất'], ['likes', 'Nhiều lượt thích']];
 const isMobile = () => matchMedia('(max-width: 760px)').matches;
-const viewMode = () => store.get('view', 'grid');
+const viewMode = () => store.get('view2', 'list'); // giao diện mới: mặc định dạng danh sách
 
 let searchSeq = 0;
 async function renderSearch(params) {
@@ -987,11 +1090,14 @@ async function renderSearch(params) {
   const filterBtn = h('button', { class: 'btn btn-sm filter-btn', type: 'button', onclick: openDrawer, 'aria-controls': 'filters' },
     '⚙ Bộ lọc', activeCount ? ` (${activeCount})` : '');
 
-  const grid = h('div', { class: `grid${viewMode() === 'list' ? ' list' : ''}` }, data.items.map(productCard));
+  const fillGrid = (mode) => setChildren(grid, data.items.map(mode === 'list' ? resultRow : productCard));
+  const grid = h('div', { class: `grid${viewMode() === 'list' ? ' rows' : ''}` });
+  fillGrid(viewMode());
   const viewBtns = [['grid', '', 'Lưới'], ['list', '', 'Danh sách']].map(([mode, icon, label]) =>
     h('button', { type: 'button', title: label, 'aria-label': label, 'aria-pressed': String(viewMode() === mode), onclick: () => {
-      store.set('view', mode);
-      grid.classList.toggle('list', mode === 'list');
+      store.set('view2', mode);
+      grid.classList.toggle('rows', mode === 'list');
+      fillGrid(mode);
       viewBtns.forEach((b) => b.setAttribute('aria-pressed', String(b === viewBtns[mode === 'grid' ? 0 : 1])));
     } }, h('i', { class: `ic ic-${mode}`, 'aria-hidden': 'true' })));
 
@@ -1062,14 +1168,16 @@ async function renderSearch(params) {
     sidebar,
     h('div', {},
       jaBox, qviFailed,
+      h('nav', { class: 'crumbs', 'aria-label': 'Đường dẫn' }, h('a', { href: '/', 'data-link': true }, 'Trang chủ'), ' › ', q ? `Tìm “${q}”` : curCatName || 'Sản phẩm'),
       h('div', { class: 'results-head' },
         h('h1', {}, heading),
-        h('div', { class: 'sub' }, data.fallback ? `Trang ${page}` : `${fmtCount(data.total)} sản phẩm · trang ${page}/${totalPages}`)),
+        h('div', { class: 'sub' }, data.fallback ? `Trang ${page}` : `${fmtCount(data.total)} món đang bán trên Yahoo · trang ${page}/${totalPages}`)),
       quickChips,
       h('div', { class: 'result-panel' },
         typeTabs,
         h('div', { class: 'toolbar' }, filterBtn, sortSelect, h('div', { class: 'view-toggle', role: 'group', 'aria-label': 'Kiểu hiển thị' }, viewBtns)),
       activeFilters.length ? h('div', { class: 'active-filters' }, activeFilters) : null,
+      fm ? null : h('div', { class: 'type-hint' }, { auction: 'Đấu giá: ai trả cao nhất khi hết giờ thì được mua.', buynow: 'Mua ngay: trả đúng giá này là mua được, không cần chờ hết giờ.' }[curType] || 'Đấu giá: ai trả cao nhất khi hết giờ thì được mua. Mua ngay: trả đúng giá là mua được.'),
       notice,
       data.fallback ? h('div', { class: 'notice fm-fallback' },
         'Yahoo!フリマ đang tạm không trả kết quả tìm kiếm cho Omise, nên đây là hàng Yahoo!フリマ tìm qua Yahoo! Auctions (có thể ít hơn trên Yahoo!フリマ). Bạn cũng có thể ',
@@ -1139,6 +1247,29 @@ function productCard(it) {
         : h('div', { class: 'card-meta' },
         h('span', {}, h('i', { class: 'ic ic-bid', 'aria-hidden': 'true' }), it.isFixedPrice ? '–' : it.bids),
         left ? h('span', { class: left.soon ? 'soon' : null }, h('i', { class: 'ic ic-time', 'aria-hidden': 'true' }), left.ended ? 'Đã kết thúc' : left.text) : null)));
+}
+
+// Hàng kết quả tìm kiếm dạng danh sách (giao diện mới): ảnh trái, tên, tình trạng, thời gian; giá tiền Việt bên phải.
+function resultRow(it) {
+  const left = timeLeftShort(it.endTime);
+  const fixed = it.isFixedPrice || isFmId(it.id);
+  const ship = it.shipFeeType === 'FREE' || it.shipFeeJpy === 0 ? 'free ship Nhật' : it.shipFeeJpy ? `ship Nhật ${yen(it.shipFeeJpy)}` : 'ship Nhật trả sau';
+  const href = `/item/${it.id}`;
+  return h('article', { class: 'rrow' },
+    h('a', { class: 'rrow-img', href, 'data-link': true, tabindex: '-1', 'aria-hidden': 'true' }, it.image ? img(it.image) : null),
+    h('div', { class: 'rrow-main' },
+      h('a', { class: 'rrow-name', href, 'data-link': true, title: it.title }, it.title),
+      h('span', { class: 'rrow-mprice' }, vnd(it.price), h('small', {}, fixed ? `Mua ngay · ${yen(it.price)}` : `${yen(it.price)} · ${it.bids} lượt`)),
+      h('span', { class: 'rrow-info' }, [it.conditionVi || null, ship].filter(Boolean).join(' · ')),
+      left ? h('span', { class: `rrow-left${left.soon ? ' soon' : ''}` }, left.ended ? 'Đã kết thúc' : `Còn ${left.text}`) : null,
+      h('div', { class: 'badges' }, cardBadges(it))),
+    h('div', { class: 'rrow-price' },
+      h('span', { class: 'rrow-kind' }, fixed ? 'Giá mua ngay' : 'Giá hiện tại'),
+      h('strong', {}, vnd(it.price)),
+      h('span', { class: 'rrow-sub' }, fixed ? yen(it.price) : `${yen(it.price)} · ${it.bids} lượt đấu`),
+      !fixed && it.buyNowPrice ? h('span', { class: 'rrow-sub' }, `Mua ngay ${yen(it.buyNowPrice)}`) : null,
+      h('a', { class: `rrow-cta${fixed ? ' buy' : ''}`, href, 'data-link': true }, fixed ? 'Mua ngay' : 'Đặt giá'),
+      cartToggle({ id: it.id, title: it.title, images: it.image ? [{ thumb: it.image }] : [], price: it.price, endTime: it.endTime }, { compact: true })));
 }
 
 // ---- Đồng bộ giá trên trang sản phẩm (mỗi phút) ------------------------------------
@@ -3132,6 +3263,9 @@ const ZALO_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="curren
 function renderZalo() {
   document.querySelector('.fab-zalo')?.remove();
   const phone = serverConfig.zaloPhone;
+  const fc = document.querySelector('#footer-contact ul');
+  if (fc) setChildren(fc, phone ? h('li', {}, h('a', { href: zaloUrl(phone), target: '_blank', rel: 'noopener' }, `Zalo ${phone}`)) : h('li', { class: 'muted' }, '—'));
+  document.getElementById('footer-contact')?.toggleAttribute('hidden', !phone);
   if (!phone) return;
   const a = h('a', { class: 'fab-zalo', href: zaloUrl(phone), target: '_blank', rel: 'noopener', title: `Chat Zalo với chúng tôi: ${phone}`, 'aria-label': `Liên hệ Zalo ${phone}` });
   const ico = h('span', { class: 'fz-ico' });
@@ -3653,18 +3787,30 @@ function renderUserMenu() {
   bar.classList.toggle('logged', !!currentUser);
   if (currentUser) {
     setChildren(bar,
-      hbtn({ icon: '💰', label: [fmtShort(currentUser.balanceVnd), rate() ? h('small', { class: 'hb-sub' }, `~${shortYen(balJpy(currentUser.balanceVnd))}¥`) : null], href: '/account#wallet', title: `Số dư ví: ${fmtBal(currentUser.balanceVnd)} – bấm để nạp tiền`, cls: 'hb-wallet' }),
-      ordersButton(),
-      currentUser.role === 'admin' ? hbtn({ icon: '🛠', label: 'Quản trị', href: '/admin', link: false }) : null,
-      cartButton(),
-      hbtn({ icon: '👤', label: 'Tài khoản', href: '/account', title: `${currentUser.name} (${currentUser.email})` }),
-      hbtn({ icon: '⎋', label: 'Thoát', onclick: logout, title: 'Đăng xuất', cls: 'hb-logout' }));
+      h('a', { class: 'hlink hl-wallet', href: '/account#wallet', 'data-link': true, title: `Số dư ví: ${fmtBal(currentUser.balanceVnd)} – bấm để nạp tiền` }, 'Ví: ', h('b', {}, fmtVnd(currentUser.balanceVnd))),
+      withOpen(h('a', { class: 'hlink hl-orders', href: '/orders', 'data-link': true, 'aria-current': location.pathname === '/orders' ? 'page' : null }, 'Đơn của tôi')),
+      withCount(h('a', { class: 'hlink hl-cart', href: '/cart', 'data-link': true, 'aria-current': location.pathname === '/cart' ? 'page' : null }, 'Giỏ hàng'), cartCountNow()),
+      currentUser.role === 'admin' ? h('a', { class: 'hlink hl-admin', href: '/admin' }, 'Quản trị') : null,
+      h('a', { class: 'hlink hl-account', href: '/account', 'data-link': true, title: `${currentUser.name} (${currentUser.email})`, 'aria-current': location.pathname === '/account' ? 'page' : null }, 'Tài khoản'),
+      h('button', { class: 'hlink hl-logout', type: 'button', onclick: logout, title: 'Đăng xuất' }, 'Thoát'));
   } else {
     setChildren(bar,
-      hbtn({ icon: '👤', label: 'Đăng nhập', href: loginHref, cls: 'hb-primary' }),
-      serverConfig.allowRegistration ? hbtn({ icon: '✚', label: 'Đăng ký', href: registerHref }) : null,
-      cartButton());
+      h('a', { class: 'hlink hl-login', href: loginHref, 'data-link': true }, 'Đăng nhập'),
+      withCount(h('a', { class: 'hlink hl-cart', href: '/cart', 'data-link': true }, 'Giỏ hàng'), cartCountNow()),
+      serverConfig.allowRegistration ? h('a', { class: 'hl-register', href: registerHref, 'data-link': true }, 'Đăng ký miễn phí') : null);
   }
+  renderTabbar();
+}
+// Số nhỏ cạnh liên kết header (giỏ hàng) / số đơn đang xử lý + chấm thông báo chưa đọc.
+function withCount(el, n) {
+  if (n > 0) el.append(h('span', { class: 'hl-count' }, n > 99 ? '99+' : n));
+  return el;
+}
+function withOpen(el) {
+  const open = Number(currentUser?.openOrders) || 0;
+  if (open > 0) el.append(h('span', { class: 'hl-count', title: `${open} đơn đang xử lý` }, open > 99 ? '99+' : open));
+  if (unreadCount > 0) el.append(h('span', { class: 'hb-dot', 'aria-label': `${unreadCount} thông báo mới` }));
+  return el;
 }
 
 async function logout() {

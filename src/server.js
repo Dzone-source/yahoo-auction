@@ -143,6 +143,7 @@ export function createApp() {
         emailVerifyRequired: s.emailVerifyRequired,
         bidDepositVnd: s.bidDepositVnd,
         bidMinBalanceVnd: s.bidMinBalanceVnd,
+        paymentDeadlineDays: s.paymentDeadlineDays,
         orderRetentionDays: s.orderRetentionDays,
         bidFeePercent: tier ? tier.feePercent : s.bidFeePercent,
         bidFeeFixedVnd: tier ? tier.feeFixedVnd : s.bidFeeFixedVnd,
