@@ -12,7 +12,13 @@ const MAX_ITEMS = 200;
 
 const toMysql = (isoStr) => (isoStr ? new Date(isoStr).toISOString().slice(0, 19).replace('T', ' ') : null);
 
+/** Giỏ hàng chỉ giữ sản phẩm còn đang bán: phiên đã kết thúc thì tự xóa khỏi giỏ. */
+export async function purgeEnded(userId) {
+  await query('DELETE FROM cart_items WHERE user_id = ? AND end_time IS NOT NULL AND end_time <= UTC_TIMESTAMP()', [userId]);
+}
+
 export async function cartCount(userId) {
+  await purgeEnded(userId);
   return Number((await one('SELECT COUNT(*) AS n FROM cart_items WHERE user_id = ?', [userId])).n);
 }
 
@@ -37,12 +43,17 @@ export function cartRouter() {
 
   // Danh sách giỏ hàng kèm giá hiện tại trên Yahoo (đồng bộ theo chu kỳ giá).
   r.get('/', wrap(async (req, res) => {
+    await purgeEnded(req.user.id);
     const rows = await query('SELECT * FROM cart_items WHERE user_id = ? ORDER BY end_time IS NULL, end_time ASC, id DESC', [req.user.id]);
-    const open = rows.filter((x) => !x.end_time || new Date(x.end_time).getTime() > Date.now() - 3600 * 1000);
-    const live = await liveInfo(open.map((x) => x.auction_id));
+    const live = await liveInfo(rows.map((x) => x.auction_id));
     const items = [];
     for (const x of rows) {
       const l = live.get(x.auction_id);
+      // Yahoo báo phiên đã kết thúc (sớm hơn giờ dự kiến / đã bán): bỏ khỏi giỏ luôn.
+      if ((l?.status && l.status !== 'open') || (l?.endTime && new Date(l.endTime).getTime() <= Date.now())) {
+        await query('DELETE FROM cart_items WHERE id = ?', [x.id]);
+        continue;
+      }
       if (l && (l.price !== x.price_jpy || toMysql(l.endTime) !== toMysql(x.end_time))) {
         await query('UPDATE cart_items SET price_jpy = ?, end_time = ? WHERE id = ?', [l.price, toMysql(l.endTime), x.id]);
       }
@@ -50,13 +61,14 @@ export function cartRouter() {
         auctionId: x.auction_id, title: x.title, image: x.image_url, addedAt: iso(x.created_at),
         price: l?.price ?? x.price_jpy, priceTaxIn: l?.priceTaxIn ?? null, taxPercent: l?.taxPercent ?? 0, bids: l?.bids ?? null, buyNowPrice: l?.buyNowPrice ?? null,
         endTime: l?.endTime ?? iso(x.end_time), status: l?.status ?? null,
-        ended: (l?.status && l.status !== 'open') || (x.end_time && new Date(l?.endTime || x.end_time).getTime() <= Date.now()),
+        ended: false,
       });
     }
     res.json({ items });
   }));
 
   r.get('/ids', wrap(async (req, res) => {
+    await purgeEnded(req.user.id);
     const rows = await query('SELECT auction_id FROM cart_items WHERE user_id = ?', [req.user.id]);
     res.json({ ids: rows.map((x) => x.auction_id) });
   }));

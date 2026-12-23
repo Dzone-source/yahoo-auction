@@ -84,3 +84,20 @@ test('gộp giỏ hàng lưu trên trình duyệt khi đăng nhập (bỏ mã l�
   await other.post('/api/auth/register', { name: 'O', email: 'o@example.com', password: 'secret123', phone: '0912345678', acceptTerms: true });
   assert.equal((await other.get('/api/cart')).data.items.length, 0);
 });
+
+test('phiên đã kết thúc tự bỏ khỏi giỏ hàng', async () => {
+  const { query, one } = await import('../src/db.js');
+  const u = await one("SELECT id FROM users WHERE email = 'k@example.com'");
+  await query(
+    `INSERT INTO cart_items (user_id, auction_id, title, price_jpy, end_time, created_at)
+     VALUES (?, 'x2222222222', 'Hết giờ', 100, UTC_TIMESTAMP() - INTERVAL 1 MINUTE, UTC_TIMESTAMP())`,
+    [u.id],
+  );
+  const before = Number((await one('SELECT COUNT(*) AS n FROM cart_items WHERE user_id = ?', [u.id])).n);
+  assert.equal(before, 3);
+  const list = (await cust.get('/api/cart')).data.items;
+  assert.ok(!list.some((x) => x.auctionId === 'x2222222222'));
+  assert.equal(list.length, 2);
+  assert.equal((await cust.get('/api/config')).data.user.cartCount, 2);
+  assert.equal(Number((await one("SELECT COUNT(*) AS n FROM cart_items WHERE auction_id = 'x2222222222'")).n), 0);
+});

@@ -2238,3 +2238,11 @@ table.tbl th, .tx-table th { background: var(--surface-2); }
   .site-header.v2 .hl-wallet b { color: var(--link); }
   .site-header.v2 .hl-register .hl-long { display: none; }
 }
+
+/* Điện thoại: header hiện Ví + Giỏ hàng (Đơn nằm ở thanh tab dưới) */
+@media (max-width: 760px) {
+  .site-header.v2 .hdr-actions .hl-cart { display: inline-flex; }
+  .site-header.v2 .hdr-actions.logged { flex-direction: column; align-items: flex-end; gap: 2px; }
+  .site-header.v2 .hdr-actions.logged .hlink { padding: 2px 0; }
+  .site-header.v2 .hl-wallet, .site-header.v2 .hl-wallet b { color: var(--text); font-size: 14px; }
+}

@@ -3064,7 +3064,13 @@ function renderError(message, id, status) {
 // ---- Giỏ hàng (lưu sản phẩm để xem lại / đặt giá sau) -------------------------------------------
 // Đã đăng nhập: lưu trên máy chủ. Chưa đăng nhập: lưu trên trình duyệt, đăng nhập xong tự gộp vào tài khoản.
 const cart = { ids: new Set(), ready: false, loading: null };
-const guestCart = () => store.get('guestCart', []);
+// Giỏ hàng chỉ giữ sản phẩm còn đang bán: phiên đã kết thúc thì tự bỏ khỏi giỏ.
+const guestCart = () => {
+  const all = store.get('guestCart', []);
+  const live = all.filter((x) => !x.endTime || new Date(x.endTime).getTime() > Date.now());
+  if (live.length !== all.length) store.set('guestCart', live);
+  return live;
+};
 const cartCountNow = () => cart.ids.size;
 
 function loadCart() {
@@ -3213,19 +3219,14 @@ async function renderCart() {
     try {
       const bids = (await cachedApi('/api/bids?live=0')).bids;
       const byItem = new Map();
-      // Mỗi sản phẩm lấy đơn quan trọng nhất: đã thắng/đã thanh toán > đang đấu (đơn mới nhất trước).
-      const rank = (st) => (['won', 'completed'].includes(st) ? 2 : OPEN_BID.includes(st) ? 1 : 0);
-      for (const b of bids) {
-        if (!rank(b.status)) continue;
-        const cur = byItem.get(b.auctionId);
-        if (!cur || rank(b.status) > rank(cur.status)) byItem.set(b.auctionId, b);
-      }
+      // Sản phẩm khách đang đấu: hiện giá tối đa và nút "Đổi giá" thay cho "Đặt giá".
+      for (const b of bids) if (OPEN_BID.includes(b.status) && !byItem.has(b.auctionId)) byItem.set(b.auctionId, b);
       items.forEach((it) => (it.order = byItem.get(it.auctionId) || null));
     } catch {
       /* bỏ qua */
     }
   } else {
-    items = guestCart().map((x) => ({ auctionId: x.id, title: x.title, image: x.image, price: x.price, endTime: x.endTime, ended: x.endTime && new Date(x.endTime).getTime() <= Date.now() }));
+    items = guestCart().map((x) => ({ auctionId: x.id, title: x.title, image: x.image, price: x.price, endTime: x.endTime, ended: false }));
   }
   const remove = async (it, card) => {
     await toggleCart({ id: it.auctionId });
@@ -3233,8 +3234,7 @@ async function renderCart() {
     if (!document.querySelector('.cart-item')) renderCart();
   };
   const cards = items.map((it) => {
-    const won = ['won', 'completed'].includes(it.order?.status);
-    if (won) it.ended = true; // đã thắng: phiên đã kết thúc, không đặt giá nữa
+    const won = false;
     const left = it.endTime ? timeLeftShort(it.endTime) : null;
     const card = h('article', { class: `order-card cart-item${it.ended ? ' ended' : ''}` },
       h('a', { class: 'order-img', href: `/item/${it.auctionId}`, 'data-link': true }, it.image ? img(it.image) : null),
@@ -3266,17 +3266,12 @@ async function renderCart() {
           h('button', { class: 'btn btn-sm', type: 'button', onclick: () => remove(it, card) }, 'Xóa'))));
     return card;
   });
-  const endedCount = items.filter((x) => x.ended).length;
   setChildren(app, h('div', { class: 'orders' },
-    h('div', { class: 'orders-head' }, h('h1', {}, `🛒 Giỏ hàng (${items.length})`),
-      endedCount ? h('button', { class: 'btn btn-sm', type: 'button', onclick: async () => {
-        for (const it of items.filter((x) => x.ended)) await toggleCart({ id: it.auctionId });
-        renderCart();
-      } }, `Xóa ${endedCount} sản phẩm đã kết thúc`) : null),
-    currentUser ? h('p', { class: 'muted small' }, 'Giá được cập nhật từ Yahoo mỗi 3 phút. Sắp kết thúc xếp trước.')
+    h('div', { class: 'orders-head' }, h('h1', {}, `Giỏ hàng (${items.length})`)),
+    currentUser ? h('p', { class: 'muted small' }, 'Sản phẩm bạn lưu để xem lại. Phiên kết thúc thì sản phẩm tự bỏ khỏi giỏ. Sắp kết thúc xếp trước.')
       : h('p', { class: 'notice small' }, 'Giỏ hàng đang lưu trên trình duyệt này. ', h('a', { href: '/login?next=%2Fcart', 'data-link': true }, 'Đăng nhập'), ' để lưu vào tài khoản và đặt giá.'),
     cards.length ? h('div', { class: 'order-list' }, cards)
-      : h('div', { class: 'error-box' }, h('h2', {}, 'Giỏ hàng trống'), h('p', { class: 'muted' }, 'Bấm "🛒 Thêm vào giỏ hàng" ở trang sản phẩm để lưu lại xem sau.'),
+      : h('div', { class: 'error-box' }, h('h2', {}, 'Giỏ hàng trống'), h('p', { class: 'muted' }, 'Bấm "🛒 Thêm vào giỏ hàng" ở trang sản phẩm để lưu lại xem sau. Phiên kết thúc thì sản phẩm tự bỏ khỏi giỏ.'),
           h('a', { class: 'btn btn-primary', href: '/', 'data-link': true }, 'Xem sản phẩm'))));
   // Giỏ hàng không tự làm mới (chỉ trang Đơn tự làm mới mỗi 3 phút).
   clearTimeout(nearEndTimer);
