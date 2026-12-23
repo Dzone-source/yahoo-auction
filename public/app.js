@@ -1249,6 +1249,14 @@ function productCard(it) {
         left ? h('span', { class: left.soon ? 'soon' : null }, h('i', { class: 'ic ic-time', 'aria-hidden': 'true' }), left.ended ? 'Đã kết thúc' : left.text) : null)));
 }
 
+// Nút giỏ hàng nhỏ ở góc mỗi hàng kết quả (điện thoại): bấm để lưu / bỏ lưu.
+function rowCartBtn(it) {
+  const btn = cartToggle({ id: it.id, title: it.title, images: it.image ? [{ thumb: it.image }] : [], price: it.price, endTime: it.endTime }, { compact: true });
+  btn.className = `rrow-cart${btn.classList.contains('in-cart') ? ' in-cart' : ''}`;
+  btn.querySelector('.cart-ico').innerHTML = CART_SVG; // biểu tượng tĩnh
+  return btn;
+}
+
 // Hàng kết quả tìm kiếm dạng danh sách (giao diện mới): ảnh trái, tên, tình trạng, thời gian; giá tiền Việt bên phải.
 function resultRow(it) {
   const left = timeLeftShort(it.endTime);
@@ -1263,6 +1271,7 @@ function resultRow(it) {
       h('span', { class: 'rrow-info' }, [it.conditionVi || null, ship].filter(Boolean).join(' · ')),
       left ? h('span', { class: `rrow-left${left.soon ? ' soon' : ''}` }, left.ended ? 'Đã kết thúc' : `Còn ${left.text}`) : null,
       h('div', { class: 'badges' }, cardBadges(it))),
+    rowCartBtn(it),
     h('div', { class: 'rrow-price' },
       h('span', { class: 'rrow-kind' }, fixed ? 'Giá mua ngay' : 'Giá hiện tại'),
       h('strong', {}, vnd(it.price)),
