@@ -3822,7 +3822,7 @@ function renderUserMenu() {
     setChildren(bar,
       h('a', { class: 'hlink hl-login', href: loginHref, 'data-link': true }, 'Đăng nhập'),
       withCount(h('a', { class: 'hlink hl-cart', href: '/cart', 'data-link': true }, 'Giỏ hàng'), cartCountNow()),
-      serverConfig.allowRegistration ? h('a', { class: 'hl-register', href: registerHref, 'data-link': true }, 'Đăng ký miễn phí') : null);
+      serverConfig.allowRegistration ? h('a', { class: 'hl-register', href: registerHref, 'data-link': true }, 'Đăng ký', h('span', { class: 'hl-long' }, ' miễn phí')) : null);
   }
   renderTabbar();
 }

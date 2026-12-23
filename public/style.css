@@ -2229,3 +2229,12 @@ table.tbl th, .tx-table th { background: var(--surface-2); }
   .site-header.v2 .hdr-actions.logged { gap: 4px; }
   .site-header.v2 .hdr-actions.logged .hlink { padding: 3px 0; }
 }
+
+/* Điện thoại: header chỉ giữ "Ví" (như demo); "Đơn" đã có ở thanh tab dưới, kèm số đơn */
+@media (max-width: 760px) {
+  .site-header.v2 .hdr-actions .hl-orders { display: none; }
+  .site-header.v2 .hdr-actions.logged { flex-direction: row; align-items: center; }
+  .site-header.v2 .hl-wallet { color: var(--link); padding: 10px 0; font-size: 15px; }
+  .site-header.v2 .hl-wallet b { color: var(--link); }
+  .site-header.v2 .hl-register .hl-long { display: none; }
+}
