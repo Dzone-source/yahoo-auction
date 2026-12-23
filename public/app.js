@@ -1591,6 +1591,7 @@ async function renderItem(id) {
         ? h('button', { class: 'btn btn-bid', type: 'button', onclick: () => bidBox.scrollIntoView({ behavior: 'smooth', block: 'center' }) }, isBuyNowOnly ? 'Mua ngay' : 'Đặt giá')
         : h('button', { class: 'btn', type: 'button', disabled: true }, closed ? (fm ? 'Đã bán' : 'Đã kết thúc') : 'Tạm ngừng đặt giá'));
   document.body.classList.add('has-mobile-bar');
+  requestAnimationFrame(() => { if (mobileBar.offsetHeight) document.body.style.setProperty('--mb-h', `${mobileBar.offsetHeight}px`); });
 
   if (!closed) startLiveSync(item, bidBox);
   setChildren(app,
@@ -1770,7 +1771,13 @@ function bidStepper(min, { placeholder, label = 'Giá tối đa (¥)', onChange,
   const fmt = (n) => (n ? Number(n).toLocaleString('vi-VN') : '');
   const typed = () => Number(input.value.replace(/\D/g, '') || 0);
   const hint = h('div', { class: 'bs-hint' });
+  const quickPrices = []; // [số bước, ô hiện giá] – giá tương ứng hiện ngay trên nút
   const cur = () => (typed() && back(typed()) >= min ? back(typed()) : null);
+  const after = (n) => {
+    let v = cur() ?? min;
+    for (let i = 0; i < n; i++) v += bidIncrement(v);
+    return v;
+  };
   const set = (v) => {
     input.value = fmt(show(Math.max(min, Math.round(v))));
     paint();
@@ -1779,6 +1786,7 @@ function bidStepper(min, { placeholder, label = 'Giá tối đa (¥)', onChange,
   const paint = () => {
     const v = cur() ?? min;
     setChildren(hint, 'Bước giá: ', h('b', {}, yen(show(v + bidIncrement(v)) - show(v))), ' · tối thiểu ', h('b', {}, yen(show(min))));
+    for (const [n, el] of quickPrices) el.textContent = yen(show(n ? after(n) : min));
   };
   const step = (dir) => {
     const v = cur();
@@ -1786,11 +1794,7 @@ function bidStepper(min, { placeholder, label = 'Giá tối đa (¥)', onChange,
     if (dir < 0) return set(v - bidIncrement(v - 1));
     return set(v + bidIncrement(v));
   };
-  const plus = (n) => {
-    let v = cur() ?? min;
-    for (let i = 0; i < n; i++) v += bidIncrement(v);
-    set(v);
-  };
+  const plus = (n) => set(after(n));
   input.addEventListener('input', () => {
     // Giữ dấu chấm phân cách khi gõ, đặt lại con trỏ sau đúng số chữ số đã gõ.
     const pos = input.selectionStart ?? input.value.length;
@@ -1811,16 +1815,19 @@ function bidStepper(min, { placeholder, label = 'Giá tối đa (¥)', onChange,
     input.value = fmt(show(Math.max(min, Math.round(initial))));
     input.dataset.auto = input.value;
   }
-  paint();
   const el = h('div', { class: 'bid-stepper' },
     h('div', { class: 'bs-row' },
       h('button', { type: 'button', class: 'bs-btn', 'aria-label': 'Giảm một bước giá', onclick: () => step(-1) }, '−'),
       input,
       h('button', { type: 'button', class: 'bs-btn', 'aria-label': 'Tăng một bước giá', onclick: () => step(1) }, '+')),
     h('div', { class: 'bs-quick' },
-      h('button', { type: 'button', onclick: () => set(min) }, 'Tối thiểu'),
-      [1, 2, 5, 10].map((n) => h('button', { type: 'button', onclick: () => plus(n) }, `+${n} bước`))),
+      [0, 1, 2, 5, 10].map((n) => {
+        const price = h('b', { class: 'bs-qp' });
+        quickPrices.push([n, price]);
+        return h('button', { type: 'button', onclick: () => (n ? plus(n) : set(min)) }, h('span', {}, n ? `+${n} bước` : 'Tối thiểu'), price);
+      })),
     hint);
+  paint();
   return { el, input, value: cur };
 }
 

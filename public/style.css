@@ -2213,3 +2213,19 @@ table.tbl th, .tx-table th { background: var(--surface-2); }
 }
 @media (min-width: 480px) and (max-width: 760px) { .h-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 .btn-lg { max-width: 100%; white-space: normal; }
+
+/* Nút bước giá: hiện luôn mức giá tương ứng */
+.bs-quick { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+.bs-quick button { display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 5px 2px; line-height: 1.25; min-width: 0; }
+.bs-quick button span { font-size: 11.5px; color: var(--muted); white-space: nowrap; }
+.bs-quick .bs-qp { font-size: 13px; font-weight: 700; color: var(--text); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.bs-quick button:hover .bs-qp { color: inherit; }
+@media (max-width: 380px) { .bs-quick .bs-qp { font-size: 11.5px; } .bs-quick button span { font-size: 10.5px; } }
+
+/* Điện thoại: nút Zalo / dịch không đè lên thanh "Đặt giá" ở trang sản phẩm */
+@media (max-width: 760px) {
+  body.has-mobile-bar .fab-zalo { bottom: calc(58px + var(--mb-h, 64px) + 12px + env(safe-area-inset-bottom)) !important; }
+  body.has-mobile-bar .fab-tr { bottom: calc(58px + var(--mb-h, 64px) + 66px + env(safe-area-inset-bottom)) !important; }
+  .site-header.v2 .hdr-actions.logged { gap: 4px; }
+  .site-header.v2 .hdr-actions.logged .hlink { padding: 3px 0; }
+}
