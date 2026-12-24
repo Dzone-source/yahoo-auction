@@ -2283,3 +2283,32 @@ table.tbl th, .tx-table th { background: var(--surface-2); }
   .rrow-cart.in-cart::before { content: "✓"; font-size: 15px; }
   .rrow-cart .cart-ico { width: 22px; height: 22px; }
 }
+
+/* ===== Yêu thích (trái tim) thay cho giỏ hàng ở header và cạnh sản phẩm ===== */
+.heart-ico svg, .hl-cart-ico svg, .rrow-cart .cart-ico svg { display: block; width: 100%; height: 100%; }
+.heart-ico { display: inline-flex; width: 20px; height: 20px; font-size: 0; }
+.in-cart .heart-ico .heart, .rrow-cart.in-cart .heart { fill: currentColor; }
+/* Nút trên trang sản phẩm */
+.cart-btn { border-color: var(--accent); color: var(--accent); }
+.cart-btn.in-cart { background: #fff4f5; border-color: var(--accent); color: var(--accent); }
+.cart-btn .heart-ico { width: 20px; height: 20px; }
+/* Nút tròn trên ảnh (lưới sản phẩm) */
+.cart-pin .cart-ico.heart-ico { -webkit-mask: none; mask: none; background: none; color: #fff; width: 18px; height: 18px; }
+.cart-pin.in-cart { background: #fff; }
+.cart-pin.in-cart .heart-ico { color: var(--accent); }
+/* Header */
+.hl-cart-ico { color: var(--accent); }
+.hl-cart:hover .hl-cart-ico { transform: scale(1.12); }
+.hl-cart[aria-current="page"] .hl-cart-ico .heart { fill: currentColor; }
+/* Nút cạnh mỗi sản phẩm trong danh sách (điện thoại): chỉ trái tim, như Yahoo */
+@media (max-width: 760px) {
+  .rrow-cart { width: 38px; height: 38px; padding: 0; justify-content: center; border-radius: 50%; border: 1px solid var(--border); background: var(--surface); color: var(--muted); }
+  .rrow-cart::before, .rrow-cart.in-cart::before, .rrow-cart::after, .rrow-cart.in-cart::after { content: none; }
+  .rrow-cart .cart-ico { width: 22px; height: 22px; }
+  .rrow-cart.in-cart { background: #fff4f5; border-color: #f1c3cb; color: var(--accent); }
+  .rrow-cart.in-cart .cart-ico svg path:first-child { stroke: currentColor; }
+}
+@keyframes heart-pop { 0% { transform: scale(1); } 40% { transform: scale(1.3); } 100% { transform: scale(1); } }
+.in-cart .heart-ico, .rrow-cart.in-cart .cart-ico { animation: heart-pop .3s ease-out; }
+@media (prefers-reduced-motion: reduce) { .in-cart .heart-ico, .rrow-cart.in-cart .cart-ico { animation: none; } }
+@media (max-width: 760px) { .rrow-cart.in-cart .cart-ico svg path:first-child { fill: currentColor; stroke: currentColor; } }

@@ -1253,8 +1253,8 @@ function productCard(it) {
 function rowCartBtn(it) {
   const btn = cartToggle({ id: it.id, title: it.title, images: it.image ? [{ thumb: it.image }] : [], price: it.price, endTime: it.endTime }, { compact: true });
   btn.className = `rrow-cart${btn.classList.contains('in-cart') ? ' in-cart' : ''}`;
-  btn.querySelector('.cart-ico').innerHTML = CART_SVG; // biểu tượng tĩnh
-  btn.setAttribute('aria-label', 'Thêm vào giỏ hàng');
+  btn.querySelector('.cart-ico').innerHTML = HEART_SVG; // biểu tượng tĩnh
+  btn.setAttribute('aria-label', 'Thêm vào yêu thích');
   return btn;
 }
 
@@ -3117,8 +3117,8 @@ function paintCart() {
     el.classList.toggle('in-cart', on);
     el.setAttribute('aria-pressed', String(on));
     const label = el.querySelector('.cart-label');
-    if (label) label.textContent = on ? 'Đã lưu vào giỏ' : 'Thêm vào giỏ hàng';
-    el.title = on ? 'Đã lưu trong giỏ hàng – bấm để bỏ ra' : 'Thêm vào giỏ hàng để xem lại sau';
+    if (label) label.textContent = on ? 'Đã thích' : 'Thêm vào yêu thích';
+    el.title = on ? 'Đã thêm vào yêu thích – bấm để bỏ' : 'Thêm vào yêu thích để xem lại sau';
   });
 }
 
@@ -3137,7 +3137,7 @@ async function toggleCart(item) {
     if (on) cart.ids.delete(id);
     else cart.ids.add(id);
     paintCart();
-    toast(on ? 'Đã bỏ khỏi giỏ hàng.' : 'Đã thêm vào giỏ hàng 🛒');
+    toast(on ? 'Đã bỏ khỏi yêu thích.' : 'Đã thêm vào yêu thích ♥');
   } catch (ex) {
     toast(ex.message, true);
   }
@@ -3150,11 +3150,11 @@ function cartToggle(item, { icon = false, compact = false } = {}) {
     e.preventDefault();
     e.stopPropagation();
     toggleCart(item);
-  } }, h('span', { class: 'cart-ico', 'aria-hidden': 'true' }, '🛒'), icon || compact ? null : h('span', { class: 'cart-label' }, 'Thêm vào giỏ hàng'));
-  el.setAttribute('aria-label', 'Thêm vào giỏ hàng');
+  } }, h('span', { class: 'cart-ico heart-ico', 'aria-hidden': 'true', html: HEART_SVG }), icon || compact ? null : h('span', { class: 'cart-label' }, 'Thêm vào yêu thích'));
+  el.setAttribute('aria-label', 'Thêm vào yêu thích');
   const on = cart.ids.has(item.id);
   el.classList.toggle('in-cart', on);
-  if (!icon && !compact) el.querySelector('.cart-label').textContent = on ? 'Đã lưu vào giỏ' : 'Thêm vào giỏ hàng';
+  if (!icon && !compact) el.querySelector('.cart-label').textContent = on ? 'Đã thích' : 'Thêm vào yêu thích';
   return el;
 }
 
@@ -3831,14 +3831,16 @@ function renderUserMenu() {
   }
   renderTabbar();
 }
+// Trái tim "Yêu thích" (giống nút theo dõi của Yahoo): viền khi chưa thích, tô đỏ khi đã thích.
+const HEART_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path class="heart" d="M12 20.6s-7.6-4.6-9.3-9.4C1.6 8.1 3.5 4.6 7 4.6c2 0 3.3 1.1 5 3 1.7-1.9 3-3 5-3 3.5 0 5.4 3.5 4.3 6.6-1.7 4.8-9.3 9.4-9.3 9.4z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/></svg>';
 // Liên kết giỏ hàng có biểu tượng xe đẩy nhỏ; số món nằm trên biểu tượng.
 const CART_SVG = '<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M3 6h3.2l3 13.2a2 2 0 0 0 2 1.6h11.6a2 2 0 0 0 2-1.5L27.5 11H8" fill="#fff4f5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="12" cy="26" r="2.3" fill="currentColor"/><circle cx="22" cy="26" r="2.3" fill="currentColor"/><path d="M14.2 14.6c.4.9 1.2 1.4 2.1 1.4s1.7-.5 2.1-1.4" fill="none" stroke="#c8102e" stroke-width="1.8" stroke-linecap="round"/><circle cx="13" cy="13" r=".9" fill="#c8102e"/><circle cx="19.6" cy="13" r=".9" fill="#c8102e"/></svg>';
 function cartLink() {
   const n = cartCountNow();
   const ico = h('span', { class: 'hl-cart-ico' });
-  ico.innerHTML = CART_SVG; // biểu tượng tĩnh
+  ico.innerHTML = HEART_SVG; // biểu tượng tĩnh
   if (n > 0) ico.append(h('span', { class: 'hl-cart-n', 'aria-label': `${n} sản phẩm` }, n > 99 ? '99+' : n));
-  return h('a', { class: 'hlink hl-cart', href: '/cart', 'data-link': true, 'aria-current': location.pathname === '/cart' ? 'page' : null, title: 'Giỏ hàng – sản phẩm đã lưu' }, ico, h('span', {}, 'Giỏ hàng'));
+  return h('a', { class: 'hlink hl-cart', href: '/cart', 'data-link': true, 'aria-current': location.pathname === '/cart' ? 'page' : null, title: 'Yêu thích – sản phẩm đã lưu' }, ico, h('span', {}, 'Yêu thích'));
 }
 // Số nhỏ cạnh liên kết header (giỏ hàng) / số đơn đang xử lý + chấm thông báo chưa đọc.
 function withCount(el, n) {
