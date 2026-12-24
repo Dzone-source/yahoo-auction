@@ -180,18 +180,21 @@ test('estimate: tiền hàng + ship + phí (phí % chỉ tính trên tiền hàn
   assert.equal(estimate(10000, 170, 5, 30000, null).shipVnd, 0);
 });
 
-test('parseSearchHtml bỏ hàng Yahoo!フリマ / ショッピング (không phải đấu giá, không có trang sản phẩm)', () => {
+test('parseSearchHtml bỏ hàng Yahoo!フリマ / ショッピング không đấu giá; giữ phiên đấu giá của shop', () => {
   const html = fs.readFileSync(new URL('./fixtures/search.html', import.meta.url), 'utf8')
     .replace(/(<script id="__NEXT_DATA__"[^>]*>)(.*?)(<\/script>)/s, (m, a, json, c) => {
       const d = JSON.parse(json);
       const items = d.props.pageProps.initialState.search.items.listing.items;
       items[1].isFleamarketItem = true;
-      items[2].isShoppingItem = true;
+      items[2].isShoppingItem = true; // hàng ショッピング: "kết thúc" sau cả năm -> bỏ
+      items[2].endTime = '2027-11-29T23:12:11+09:00';
+      items[3].isShoppingItem = true; // phiên đấu giá thật của shop (kết thúc sau vài ngày) -> giữ
       return a + JSON.stringify(d) + c;
     });
   const r = parseSearchHtml(html);
   assert.equal(r.items.length, 3);
   assert.ok(!r.items.some((it) => ['1254156799', 'r1253738404'].includes(it.id)));
+  assert.ok(r.items.some((it) => it.id === 'v1253732670'));
 });
 
 test('mô tả: link phiên Yahoo -> trang sản phẩm trên web; link Yahoo khác -> chữ thường', () => {

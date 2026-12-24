@@ -226,6 +226,16 @@ export function parseFleaFromAuctionsHtml(html) {
   return { total: numOrNull(listing.totalResultsAvailable) ?? items.length, pageSize: PAGE_SIZE, items, categories: [], currentCategory: null };
 }
 
+// Phiên đấu giá Yahoo kéo dài tối đa vài tuần; hàng "kết thúc" xa hơn 30 ngày là hàng ショッピング, không đấu giá được.
+const MAX_AUCTION_DAYS = 30;
+function isRealAuctionWindow(it) {
+  const end = Date.parse(it.endTime || '');
+  if (!Number.isFinite(end)) return false;
+  const start = Date.parse(it.startTime || '');
+  const from = Number.isFinite(start) ? start : Date.now();
+  return end - from <= MAX_AUCTION_DAYS * 86400e3;
+}
+
 export function parseSearchHtml(html) {
   const data = extractNextData(html);
   const state = data?.props?.pageProps?.initialState ?? data?.props?.initialState;
@@ -233,9 +243,10 @@ export function parseSearchHtml(html) {
   if (!listing) throw new YahooError('Không tìm thấy danh sách sản phẩm trong trang Yahoo.', 502);
 
   const items = (listing.items || [])
-    // Bỏ hàng Yahoo!フリマ (PayPayフリマ) và Yahoo!ショッピング lẫn trong kết quả: không phải phiên đấu giá,
-    // không có trang /jp/auction/ (bấm vào báo không tồn tại) và thời gian "kết thúc" rất xa.
-    .filter((it) => it && it.auctionId && !it.isFleamarketItem && !it.isShoppingItem)
+    // Bỏ hàng Yahoo!フリマ (PayPayフリマ) lẫn trong kết quả. Hàng gắn cờ Yahoo!ショッピング thì chỉ bỏ loại
+    // không phải phiên đấu giá (thời gian "kết thúc" rất xa, không có trang /jp/auction/); phiên đấu giá thật
+    // của shop (cũng gắn cờ này, kết thúc sau vài ngày) vẫn giữ.
+    .filter((it) => it && it.auctionId && !it.isFleamarketItem && !(it.isShoppingItem && !isRealAuctionWindow(it)))
     .map((it) => ({
       id: it.auctionId,
       title: it.title ?? '',
